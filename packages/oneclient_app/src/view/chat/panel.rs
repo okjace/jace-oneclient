@@ -172,7 +172,7 @@ impl Component for SocialPanel {
             .content(Content::Flex)
             .color(colors::fg_primary());
 
-        let body = if social_tab == SocialTab::Party {
+        let body = if PARTIES && social_tab == SocialTab::Party {
             PartyTab.into_element()
         } else if self.expanded {
             root.child(list).child(detail).into_element()
@@ -196,7 +196,7 @@ impl Component for SocialPanel {
                 username,
                 connected: chat.connected,
             })
-            .child(social_tabs(social_tab))
+            .maybe_child(PARTIES.then(|| social_tabs(social_tab)))
             .child(
                 rect()
                     .width(Size::fill())
@@ -206,6 +206,10 @@ impl Component for SocialPanel {
             .into_element()
     }
 }
+
+/// Parties ran on Polyfrost's Poly+ servers. Jace Social has no parties yet, so the
+/// Party tab stays hidden until it does.
+const PARTIES: bool = false;
 
 fn social_tabs(current: SocialTab) -> Element {
     let dispatch = use_dispatch();

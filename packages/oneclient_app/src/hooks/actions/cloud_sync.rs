@@ -90,8 +90,15 @@ fn quiet(err: &LauncherError) -> bool {
     )
 }
 
+const CLOUD_SYNC: bool = false;
+
 impl Actions {
     pub fn start_cloud_sync(&self) {
+        // Cloud sync stored clusters on Polyfrost's Poly+ servers. Jace has no such
+        // service, so Jace OneClient doesn't start it (and saves the background task).
+        if !CLOUD_SYNC {
+            return;
+        }
         let (tx, rx) = mpsc::unbounded_channel();
         if SIGNALS.set(tx).is_err() {
             return;

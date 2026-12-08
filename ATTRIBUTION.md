@@ -1,5 +1,23 @@
 # Attribution
 
+Jace OneClient is a fork of OneClient (github.com/Polyfrost/OneLauncher) by Polyfrost and its
+contributors, under the same license, the GNU General Public License, version 3 only. The
+OneLauncher and OneClient notices below are Polyfrost's and are kept as they were. Jace's changes:
+
+```txt
+Jace OneClient - a fork of OneClient for Jace
+Copyright (C) 2026  Jace
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 3 of the License.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+```
+
+Polyfrost's branding (described under "Polyfrost branding" below) is not part of Jace OneClient:
+its icons, logos and background art were replaced with Jace's own.
+
+
 The source code of this repository is licensed under the GNU General Public License, Version 3 only, which is provided in the file [LICENSE](./LICENSE), with a header provided below. Certain files in our library wrappers may be under a different license or [require credit](#additional-libraries), with their specific headers outlined in the below non-exhaustive list.
 
 ## OneLauncher

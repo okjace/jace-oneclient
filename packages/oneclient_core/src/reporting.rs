@@ -51,15 +51,15 @@ pub fn init(enabled: bool) -> Option<ClientInitGuard> {
         return None;
     }
 
-    if cfg!(debug_assertions) && option_env!("ONECLIENT_SENTRY_DSN").is_none() {
-        tracing::debug!("crash reporting skipped: debug build without an explicit DSN");
+    let Some(dsn) = SENTRY_DSN else {
+        tracing::debug!("crash reporting off: this build has no Sentry project (JACE_SENTRY_DSN)");
         return None;
-    }
+    };
 
     let guard = sentry::init((
-        SENTRY_DSN,
+        dsn,
         ClientOptions::new()
-            .release(format!("oneclient@{}", env!("CARGO_PKG_VERSION")))
+            .release(format!("jace-oneclient@{}", env!("CARGO_PKG_VERSION")))
             .environment(ENVIRONMENT)
             .attach_stacktrace(true)
             .send_default_pii(false)

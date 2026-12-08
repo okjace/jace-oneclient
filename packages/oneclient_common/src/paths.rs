@@ -1,12 +1,13 @@
-use directories::{BaseDirs, ProjectDirs};
+use directories::BaseDirs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::domain::{ContentType, ProviderId};
 use crate::error::{PathsError, PathsResult};
 
-const QUALIFIER: &str = "org";
-const ORGANIZATION: &str = "Polyfrost";
+// Its own folder, so Jace OneClient never shares data with an install of Polyfrost's OneClient
+const QUALIFIER: &str = "company";
+const ORGANIZATION: &str = "Jace";
 
 #[cfg(not(debug_assertions))]
 const APPLICATION: &str = "OneClient";
@@ -38,8 +39,9 @@ fn organization_dir() -> PathsResult<PathBuf> {
 
 #[must_use]
 pub fn legacy_dir() -> Option<PathBuf> {
-    ProjectDirs::from(QUALIFIER, ORGANIZATION, APPLICATION)
-        .map(|dirs| dirs.data_local_dir().to_path_buf())
+    // OneClient's old folder was named after the app alone (on Linux ~/.local/share/oneclient),
+    // so it could be Polyfrost's OneClient's. Jace OneClient never had one, and never adopts it.
+    None
 }
 
 fn resolve_default_dir() -> PathsResult<PathBuf> {
@@ -320,7 +322,7 @@ mod tests {
         assert_eq!(
             tail,
             vec![OsStr::new(APPLICATION), OsStr::new(ORGANIZATION)],
-            "every Polyfrost product shares one folder and takes a single name inside it"
+            "every Jace app shares one folder and takes a single name inside it"
         );
     }
 

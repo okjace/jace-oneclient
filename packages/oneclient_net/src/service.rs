@@ -60,7 +60,7 @@ fn apply_curseforge_auth(
     const API_KEY_HEADER: reqwest::header::HeaderName =
         reqwest::header::HeaderName::from_static("x-api-key");
 
-    if !is_curseforge_host(request.url()) {
+    if api_key.is_empty() || !is_curseforge_host(request.url()) {
         return Ok(());
     }
 

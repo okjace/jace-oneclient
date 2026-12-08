@@ -1,0 +1,200 @@
+name: Build
+
+# Every push builds Windows, macOS (Apple Silicon and Intel) and Linux. Download the
+# installers from the run's Artifacts. A tag like v2.14.1-jace.1 also makes a GitHub
+# release with them (only push a tag when you mean to release).
+#
+# Builds use thin LTO and 16 codegen units: almost all of the speed of the fat-LTO
+# profile in Cargo.toml for a fraction of the build time, and the Rust cache below
+# keeps compiled dependencies between runs, so later builds take minutes.
+#
+# Optional settings (Settings > Secrets and variables > Actions). Each feature stays
+# off in builds without its value; see docs/JACE.md:
+#   variables: JACE_MICROSOFT_CLIENT_ID, JACE_DISCORD_CLIENT_ID, JACE_UPDATER_PUBKEY, JACE_SENTRY_DSN
+#   secrets:   JACE_CURSEFORGE_API_KEY
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_RELEASE_LTO: thin
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+  JACE_MICROSOFT_CLIENT_ID: ${{ vars.JACE_MICROSOFT_CLIENT_ID }}
+  JACE_DISCORD_CLIENT_ID: ${{ vars.JACE_DISCORD_CLIENT_ID }}
+  JACE_UPDATER_PUBKEY: ${{ vars.JACE_UPDATER_PUBKEY }}
+  JACE_SENTRY_DSN: ${{ vars.JACE_SENTRY_DSN }}
+  JACE_CURSEFORGE_API_KEY: ${{ secrets.JACE_CURSEFORGE_API_KEY }}
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            formats: nsis
+            arch: x64
+          - name: macOS (Apple Silicon)
+            os: macos-latest
+            target: aarch64-apple-darwin
+            formats: app,dmg
+            arch: arm64
+          - name: macOS (Intel)
+            os: macos-latest
+            target: x86_64-apple-darwin
+            formats: app,dmg
+            arch: x64
+            macos_deployment_target: "10.14"
+          - name: Linux
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            formats: deb,appimage
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: (macOS Intel) Pin the oldest supported macOS
+        if: matrix.macos_deployment_target != ''
+        shell: bash
+        run: echo "MACOSX_DEPLOYMENT_TARGET=${{ matrix.macos_deployment_target }}" >> "$GITHUB_ENV"
+
+      - name: (Linux) Libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            build-essential cmake pkg-config clang python3 \
+            libfontconfig-dev libfreetype-dev \
+            libgl1-mesa-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libdbus-1-dev \
+            libfuse2
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      # Keeps compiled crates (and cargo-packager) between runs
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+          cache-on-failure: false
+
+      - name: Install cargo-packager
+        uses: ./.github/actions/install-cargo-tool
+        with:
+          tool: cargo-packager
+          version: 0.11.8
+
+      - name: Build
+        shell: bash
+        run: cargo build --release --bin jace-oneclient --target ${{ matrix.target }}
+
+      - name: (macOS) App icon catalog
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="packages/oneclient_app/icons/generated"
+          mkdir -p "$out"
+          xcrun actool packages/oneclient_app/icons/JaceOneClient.icon \
+            --compile "$out" --app-icon JaceOneClient \
+            --output-partial-info-plist "$out/partial.plist" \
+            --platform macosx --minimum-deployment-target 26.0 --errors --warnings
+          rm -f "$out/JaceOneClient.icns"
+          test -f "$out/Assets.car"
+
+      - name: (Windows) Bundle the Visual C++ runtime
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python distribution/windows/bundle-crt.py --arch x64
+
+      # cargo-packager writes AppRun as 0764; appimagetool wants 0755
+      - name: (Linux) AppRun with the right mode
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          dir="$HOME/.cache/.cargo-packager/AppImage"
+          mkdir -p "$dir"
+          curl -fsSL -o "$dir/AppRun-x86_64" https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+          chmod 755 "$dir/AppRun-x86_64"
+
+      - name: Package
+        shell: bash
+        env:
+          CI: "true"
+        run: cargo packager --release --formats ${{ matrix.formats }} --target ${{ matrix.target }}
+
+      - name: Name the installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dir="target/${{ matrix.target }}/release"
+          mkdir -p out
+          for f in "$dir"/*-setup.exe; do cp "$f" "out/JaceOneClient-windows-${{ matrix.arch }}-setup.exe"; done
+          for f in "$dir"/*.dmg; do cp "$f" "out/JaceOneClient-macos-${{ matrix.arch }}.dmg"; done
+          for f in "$dir"/*.AppImage; do cp "$f" "out/JaceOneClient-linux-${{ matrix.arch }}.AppImage"; done
+          for f in "$dir"/*.deb; do cp "$f" "out/JaceOneClient-linux-${{ matrix.arch }}.deb"; done
+          ls -la out
+          test -n "$(ls out)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JaceOneClient-${{ runner.os }}-${{ matrix.arch }}
+          path: out/*
+          if-no-files-found: error
+
+  test:
+    name: Tests (Linux)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            build-essential cmake pkg-config clang python3 libfontconfig-dev libfreetype-dev \
+            libgl1-mesa-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libdbus-1-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tests
+      - run: cargo test -p oneclient_polyplus -p oneclient_common -p oneclient_mc --lib
+      - run: cargo test -p oneclient_core --lib versions
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la out
+          gh release create "${GITHUB_REF_NAME}" out/* --repo "${GITHUB_REPOSITORY}" \
+            --title "Jace OneClient ${GITHUB_REF_NAME#v}" --generate-notes

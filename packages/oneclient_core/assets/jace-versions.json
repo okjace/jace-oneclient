@@ -1,0 +1,11 @@
+{
+  "_comment": "Versions Jace OneClient offers on top of the list it downloads. Same shape as metadata.json. 26.4: Mojang release 2026-12-08, Java 25 (java-runtime-epsilon), Fabric Loader 0.20.1.",
+  "clusters": [
+    {
+      "major_version": 26,
+      "entries": [
+        { "minor_version": 4, "loader": "fabric" }
+      ]
+    }
+  ]
+}

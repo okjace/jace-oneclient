@@ -10,6 +10,8 @@ use crate::data::{AccountKind, MinecraftAccount};
 use crate::error::{AuthError, AuthResult};
 use crate::offline::{offline_account, validate_offline_username};
 
+pub const LINKED_ACCOUNT_FILE: &str = "linked-account.json";
+
 #[derive(Debug, serde::Serialize, serde::Deserialize, Default)]
 pub struct CredentialsStore {
     pub users: HashMap<Uuid, MinecraftAccount>,
@@ -76,7 +78,34 @@ impl CredentialsStore {
 
         polyio::write_json_atomic_private(&path, &*self).await?;
         self.disk_stamp = stamp(&path);
+        self.write_linked_account(&path).await;
         Ok(())
+    }
+
+    /// Writes `linked-account.json` beside the credentials: only the signed-in player's
+    /// name and ID, never a token. Other programs, like the Jace Games Launcher, read it
+    /// to show which Minecraft account is linked.
+    async fn write_linked_account(&self, auth_file: &Path) {
+        let Some(dir) = auth_file.parent() else { return };
+        let file = dir.join(LINKED_ACCOUNT_FILE);
+        let account = self
+            .default_user
+            .and_then(|id| self.users.get(&id))
+            .filter(|account| account.is_microsoft() && !account.needs_sign_in());
+        let result = match account {
+            Some(account) => {
+                let linked = serde_json::json!({
+                    "username": account.username,
+                    "uuid": account.id.simple().to_string(),
+                });
+                polyio::write_json_atomic_private(&file, &linked).await.map_err(|e| e.to_string())
+            }
+            None if file.exists() => std::fs::remove_file(&file).map_err(|e| e.to_string()),
+            None => Ok(()),
+        };
+        if let Err(err) = result {
+            tracing::warn!("could not update {LINKED_ACCOUNT_FILE}: {err}");
+        }
     }
 
     pub fn has_microsoft_account(&self) -> bool {

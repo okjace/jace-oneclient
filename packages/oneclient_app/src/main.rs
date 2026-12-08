@@ -182,7 +182,14 @@ fn main() {
     let cli = cli::parse();
 
     let mut builder = Builder::new_multi_thread();
-    builder.enable_all().max_blocking_threads(64);
+    // A launcher waits on the network and disk; it doesn't need one async worker per core
+    // (16 to 32 on big machines). Hashing, unzipping and other blocking work still gets
+    // the separate pool of up to 64 blocking threads.
+    let workers = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 4));
+    builder
+        .enable_all()
+        .worker_threads(workers)
+        .max_blocking_threads(64);
 
     // Debug builds emit unoptimized async code that can overflow the default 2MB stack
     #[cfg(debug_assertions)]
@@ -208,7 +215,13 @@ fn main() {
     let mut unprotected = None;
     match rt.block_on(ipc::claim(&cli)) {
         Claim::Forwarded => return,
-        Claim::Primary(listener) => ipc::listen(listener),
+        Claim::Primary(listener) => {
+            ipc::listen(listener);
+            if cli.sign_in {
+                // handled once the window's router is up (layout/ipc_commands.rs)
+                ipc::send(ipc::IpcCommand::SignIn);
+            }
+        }
         Claim::Solo(reason) => unprotected = Some(reason),
     }
 
@@ -307,8 +320,13 @@ fn main() {
                 .unwrap_or(128 * 1024 * 1024),
         )
         .with_plugin(freya::borderless::BorderlessPlugin::new())
-        .with_plugin(freya::metrics::MetricsPlugin::default())
         .with_default_font(theme::DEFAULT_FONT);
+
+    // The frame-timing overlay is a developer tool, and it times every frame even when
+    // hidden, so release builds only load it on request
+    if cfg!(debug_assertions) || std::env::var_os("JACE_ONECLIENT_METRICS").is_some() {
+        launch_config = launch_config.with_plugin(freya::metrics::MetricsPlugin::default());
+    }
 
     #[cfg(target_os = "windows")]
     {

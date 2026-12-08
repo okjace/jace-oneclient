@@ -40,6 +40,12 @@ pub fn use_ipc_commands() {
             while let Some(command) = inbox.recv().await {
                 match command {
                     IpcCommand::Focus => platform::focus_window(),
+                    IpcCommand::SignIn => {
+                        platform::focus_window();
+                        if let Some(router) = window_router() {
+                            let _ = router.push(Route::SettingsAccounts {});
+                        }
+                    }
                     IpcCommand::Launch(folder) => {
                         platform::focus_window();
                         dispatch.request_launch_by_folder(folder);

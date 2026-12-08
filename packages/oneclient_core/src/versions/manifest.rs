@@ -300,7 +300,46 @@ fn art_url(path: &Option<String>, meta_url_base: &str) -> Option<String> {
     path.as_ref().map(|p| format!("{meta_url_base}{p}"))
 }
 
+/// Jace OneClient's own versions (assets/jace-versions.json), for releases the
+/// downloaded list doesn't have yet, like Minecraft 26.4.
+const JACE_VERSIONS: &str = include_str!("../../assets/jace-versions.json");
+
 impl VersionsManifest {
+    /// Adds the built-in Jace versions the downloaded list is missing. Ones it already
+    /// has are left as they are, so its names, art and descriptions win.
+    #[must_use]
+    pub fn with_jace_versions(mut self) -> Self {
+        let builtin: Self = match serde_json::from_str(JACE_VERSIONS) {
+            Ok(builtin) => builtin,
+            Err(err) => {
+                tracing::error!("built-in Jace versions are unreadable: {err}");
+                return self;
+            }
+        };
+        for cluster in builtin.clusters {
+            match self
+                .clusters
+                .iter_mut()
+                .find(|existing| existing.major_version == cluster.major_version)
+            {
+                Some(existing) => {
+                    for entry in cluster.entries {
+                        let known = existing.entries.iter().any(|e| {
+                            e.minor_version == entry.minor_version
+                                && e.patch_version == entry.patch_version
+                                && e.loader == entry.loader
+                        });
+                        if !known {
+                            existing.entries.push(entry);
+                        }
+                    }
+                }
+                None => self.clusters.push(cluster),
+            }
+        }
+        self
+    }
+
     pub fn metadata(&self, meta_url_base: &str) -> Vec<VersionMetadata> {
         let mut out = Vec::new();
 
@@ -346,6 +385,21 @@ impl VersionsManifest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jace_adds_26_4_with_fabric_to_the_2026_cluster() {
+        let downloaded = versions(r#"{"minor_version":3,"loader":"fabric","name":"Wilderness Bound"}"#);
+        let merged = downloaded.with_jace_versions();
+        assert_eq!(merged.clusters.len(), 1);
+        let minors: Vec<_> = merged.clusters[0].entries.iter().map(|e| e.minor_version).collect();
+        assert_eq!(minors, vec![3, 4]);
+        assert_eq!(merged.clusters[0].entries[1].loader.as_deref(), Some("fabric"));
+        assert_eq!(merged.clusters[0].entries[0].name.as_deref(), Some("Wilderness Bound"));
+
+        let twice = merged.clone().with_jace_versions();
+        assert_eq!(twice, merged);
+        assert!(VersionsManifest::default().with_jace_versions().clusters[0].major_version == 26);
+    }
 
     #[test]
     fn manifest_without_migrations_key_parses() {

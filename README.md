@@ -1,108 +1,68 @@
-<div align="center">
+# Jace OneClient
 
-<img src=".github/media/RepoBanner.png" alt="Repository Banner" />
+Jace OneClient is an open source Minecraft launcher. It is a fork of
+[OneClient](https://github.com/Polyfrost/OneLauncher) by **Polyfrost and its contributors**,
+changed to work with Jace:
 
-# OneClient  |  OneLauncher
-The monorepo containing the code for OneLauncher, OneClient, and their core backend.
+- **Jace Social** for friends, messages and your online status, in place of Polyfrost's Poly+ service.
+- **Minecraft 26.4** with Fabric, on top of the versions OneClient already offers.
+- None of Polyfrost's service keys, branding or paid features. Polyfrost's cosmetics store,
+  parties, cloud sync and cluster sharing are turned off rather than copied.
+- Lighter on memory and CPU (see [docs/JACE.md](docs/JACE.md#speed-and-memory)).
 
-OneClient is a Minecraft client featuring fully 100% open-source components, offering many packaged and pre-configured mods in one click.
+The Jace Games Launcher can link your Minecraft account and open Jace OneClient, which stays a
+separate program.
 
-</div>
+> Polyfrost does not make, run or support Jace OneClient. Please report problems with it
+> [here](https://github.com/okjace/jace-oneclient/issues), not to Polyfrost.
 
-## Installing
+## License and credit
 
-You can install the latest release of OneClient from our website: [https://polyfrost.org/projects/oneclient](https://polyfrost.org/projects/oneclient)
-as well as our [GitHub releases](https://github.com/Polyfrost/OneLauncher/releases/latest).
+Jace OneClient is free software under the **GNU General Public License, version 3 only**, the
+same license as OneClient. See [LICENSE](LICENSE). OneClient is © 2023-2026 Polyfrost and
+contributors; the changes for Jace are © 2026 Jace. [ATTRIBUTION.md](ATTRIBUTION.md) lists the
+libraries and code OneClient builds on.
 
-| Windows (x86_64 & ARM64) | macOS (Intel & Apple Silicon) | Linux (x86_64)                                          |
-|--------------------------|-------------------------------|---------------------------------------------------------|
-| Installer 🔄      | DMG 🔄                        | AppImage 🔄                                             |
-|                  | App Bundle 🔄                 | DEB                                                     |
-|                  |                               | RPM                                                     |
-|                  |                               | *[RPM (COPR)](https://copr.fedorainfracloud.org/coprs/polyfrost/OneClient/) 🔄 |
-|                  |                               | [AUR](https://aur.archlinux.org/packages/oneclient-bin)|
-|                  |                               | Flatpak|
+Polyfrost's logos, names and artwork are Polyfrost's and are not used as this app's branding.
+The app's icons and pictures are Jace's own.
 
-> 🔄 = Has support for autoupdating built-in
+## Building
 
-<details>
-
-<summary><h3>Flatpak Installation</h3></summary>
-
-On most big distros, you can just double-click the .flatpak file to install it. You can also:
-1. First, navigate to the folder the .flatpak was downloaded in: (e.g. Downloads)
-```
-cd Downloads
-```
-2. You can then install the package: (change filename with the one you downloaded)
-```
-flatpak install ./OneClient_2.11.0_linux_x86_64.flatpak 
-```
-</details>
-<details>
-
-<summary><h3>COPR Installation</h3></summary>
-
-On supported distributions (RHEL, Fedora, etc.), you can make use of the Fedora COPR instead of using the AppImage or manually installing the RPM file.
-1. First, you have to enable the repository:
-```
-sudo dnf copr enable polyfrost/OneClient
-```
-2. You can then install the package:
-```
-sudo dnf install oneclient-bin
-```
-
-</details>
-
-## Contributing
-
-We welcome contributions! Please read our [contributing guidelines](CONTRIBUTING.md) before getting started.
-
-
-### Requirements
-
-The project targets **Rust 1.97** or later. You can install Rust via [rustup](https://rustup.rs/).
-
-
-### Building & Running
+You need [Rust](https://rustup.rs) 1.97 or newer. On Linux you also need the usual graphics
+and font libraries (on Debian or Ubuntu: `libfontconfig-dev libfreetype-dev libgl1-mesa-dev
+libxkbcommon-dev libwayland-dev libdbus-1-dev`).
 
 ```sh
-# Run the app
-cargo run -p oneclient_app
+# Run it
+cargo run -p oneclient_app --bin jace-oneclient
 
-# Build a release binary
-cargo build -p oneclient_app --release
+# A release build (target/release/jace-oneclient)
+cargo build --release -p oneclient_app --bin jace-oneclient
 ```
 
-
-### Packaging / Releasing
-
-Installers are produced with [**cargo-packager**](https://github.com/crabnebula-dev/cargo-packager)
-(the standalone bundler spun out of the Tauri bundler). Config lives in
-[`packages/oneclient_app/Cargo.toml`](./packages/oneclient_app/Cargo.toml) under
-`[package.metadata.packager]`.
+Installers are made with [cargo-packager](https://github.com/crabnebula-dev/cargo-packager):
 
 ```sh
 cargo install cargo-packager --locked
-
-# Build the binary, then bundle it for the current OS:
-cargo build --release -p oneclient_app
-cargo packager --release -p oneclient_app --formats <targets>
-#   Windows: nsis      macOS: app,dmg      Linux: deb,appimage
+cargo packager --release -p oneclient_app --formats deb,appimage   # Linux
+cargo packager --release -p oneclient_app --formats app,dmg        # macOS
+cargo packager --release -p oneclient_app --formats nsis           # Windows
 ```
 
+GitHub Actions builds all of them on every push ([.github/workflows/build.yml](.github/workflows/build.yml)).
 
-### Versioning
+### Settings a build can take
 
-The workspace shares a single version, defined in the root [`Cargo.toml`](./Cargo.toml) under `[workspace.package]`.
+Each one is read when the app is built (`JACE_MICROSOFT_CLIENT_ID` also when it runs). A build
+without one simply leaves that feature off.
 
-Versions and release notes come from [Knope](https://knope.tech) change files in [`.changeset/`](./.changeset).
-Add one per user-facing change with `knope document-change` (installed via `cargo install knope`). The
-`OneClient Release Build` workflow consumes them, bumps the version, writes [`CHANGELOG.md`](./CHANGELOG.md),
-and uses the new entry as the GitHub release body, which is what the launcher's changelog page shows.
+| Variable | What it turns on |
+| --- | --- |
+| `JACE_MICROSOFT_CLIENT_ID` | Signing in with Microsoft. Needs Jace's own Azure app, approved by Mojang. See [docs/JACE.md](docs/JACE.md#microsoft-sign-in). |
+| `JACE_CURSEFORGE_API_KEY` | CurseForge search and downloads (Modrinth always works). |
+| `JACE_DISCORD_CLIENT_ID` | Discord Rich Presence. |
+| `JACE_UPDATER_PUBKEY` | Automatic updates from this repository's releases, signed with Jace's key. |
+| `JACE_SENTRY_DSN` | Crash reports to a Sentry project of Jace's. |
+| `JACE_SOCIAL_URL` | Point the app at a local or test Jace Social server (at run time). |
 
-
-## Code signing
-
-This program uses free code signing provided by [SignPath.io](https://signpath.io?utm_source=foundation&utm_medium=github&utm_campaign=0install), and a certificate by the [SignPath Foundation](https://signpath.org?utm_source=foundation&utm_medium=github&utm_campaign=0install). We thank them very much to their contributions to OSS software!
+More about how it works, what changed from OneClient and why: [docs/JACE.md](docs/JACE.md).

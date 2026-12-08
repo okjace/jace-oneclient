@@ -1,6 +1,7 @@
 pub mod api;
 pub mod colors;
 pub mod instances;
+mod jace;
 mod models;
 mod packets;
 pub mod party;
@@ -29,6 +30,7 @@ pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 static STARTED: AtomicBool = AtomicBool::new(false);
 static SOCIAL_ALLOWED: AtomicBool = AtomicBool::new(false);
+static APPEAR_OFFLINE: AtomicBool = AtomicBool::new(false);
 static BASE_URL: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
 static CLIENT: std::sync::OnceLock<Arc<PlusClient>> = std::sync::OnceLock::new();
 
@@ -40,31 +42,34 @@ pub enum PlusError {
     #[error("no Microsoft account is signed in")]
     NoAccount,
 
-    #[error("Mojang rejected the Poly+ session join (HTTP {status})")]
+    #[error("Mojang didn't confirm the Jace Social sign-in (HTTP {status})")]
     JoinRejected { status: u16 },
 
-    #[error("Poly+ rejected the login for {username} (HTTP {status})")]
+    #[error("Jace Social couldn't sign in {username} (HTTP {status})")]
     LoginRejected { username: String, status: u16 },
 
-    #[error("Poly+ is off because the Terms of Service and Privacy Policy were declined")]
+    #[error("Jace Social is off because the terms were declined")]
     ConsentRequired,
 
-    #[error("Poly+ needs a Microsoft account")]
+    #[error("Jace Social needs a Microsoft account")]
     OfflineAccount,
 
-    #[error("Poly+ request failed (HTTP {status}): {body}")]
+    #[error("Jace Social request failed (HTTP {status}): {body}")]
     Api { status: u16, body: String },
 
-    #[error("the Poly+ session isn't connected")]
+    #[error("Jace OneClient isn't connected to Jace Social")]
     NotConnected,
 
-    #[error("Poly+ refused the request ({code}): {message}")]
+    #[error("{message}")]
     Rejected { code: String, message: String },
 
-    #[error("could not build the Poly+ client: {0}")]
+    #[error("This was a Poly+ feature by Polyfrost, and it isn't available in Jace OneClient")]
+    Unavailable,
+
+    #[error("could not build the Jace Social client: {0}")]
     Client(String),
 
-    #[error("could not read the Poly+ asset: {0}")]
+    #[error("could not read the asset: {0}")]
     Asset(String),
 
     #[error(transparent)]
@@ -182,7 +187,7 @@ pub fn start(auth: Arc<oneclient_auth::AuthService>, events: EventBus) -> Arc<Pl
 
     if !STARTED.swap(true, Ordering::SeqCst) {
         if plus_blocked() {
-            tracing::info!("[plus] session stays off: terms and privacy policy declined");
+            tracing::info!("[jace] Jace Social stays off: terms declined");
         } else {
             session::spawn(Arc::clone(client));
         }
@@ -224,6 +229,16 @@ pub fn set_social_allowed(allowed: bool) {
     }
 }
 
+/// "Appear offline": Jace Social is told the launcher closed and isn't told otherwise.
+pub fn set_appear_offline(offline: bool) {
+    APPEAR_OFFLINE.store(offline, Ordering::SeqCst);
+}
+
+#[must_use]
+pub fn appear_offline() -> bool {
+    APPEAR_OFFLINE.load(Ordering::SeqCst)
+}
+
 #[must_use]
 pub fn social_allowed() -> bool {
     SOCIAL_ALLOWED.load(Ordering::SeqCst)
@@ -240,9 +255,9 @@ pub fn set_base_url(url: &str) {
 }
 
 pub fn base_url() -> String {
-    let local = cfg!(debug_assertions)
-        .then(|| std::env::var("ONECLIENT_PLUS_URL").ok())
-        .flatten()
+    // JACE_SOCIAL_URL points a build at a local or staging Jace Social
+    let local = std::env::var("JACE_SOCIAL_URL")
+        .ok()
         .filter(|url| !url.trim().is_empty());
     local
         .or_else(|| BASE_URL.read().ok().and_then(|url| url.clone()))

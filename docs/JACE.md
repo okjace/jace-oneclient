@@ -1,0 +1,173 @@
+# Jace OneClient: how it works and what changed
+
+Jace OneClient is a fork of OneClient ([Polyfrost/OneLauncher](https://github.com/Polyfrost/OneLauncher),
+GPL-3.0-only), taken from upstream commit `77933b3a` (OneClient 2.14.1, December 2026).
+
+## How OneClient is built
+
+OneClient is no longer the Tauri and React app it once was. Polyfrost rewrote it in plain Rust:
+the window is drawn by [Freya](https://freyaui.dev) (a Rust UI toolkit that draws with Skia), with
+no web view. It is one Cargo workspace (`packages/*`, about 230,000 lines of Rust):
+
+| Crate | What it does |
+| --- | --- |
+| `oneclient_app` | The program and all its screens (Freya). Binary: `jace-oneclient`. |
+| `oneclient_core` | Clusters (instances), launching the game, settings, the version list, crash help |
+| `oneclient_auth` | Microsoft, Xbox and Minecraft sign-in; offline accounts |
+| `oneclient_mc` | Minecraft and mod-loader metadata, downloads, JVM arguments |
+| `oneclient_java` | Finding and installing Java |
+| `oneclient_content` | Mods: Modrinth, CurseForge, mod bundles |
+| `oneclient_polyplus` | Was Poly+ (see below). Now Jace Social for friends and messages. |
+| `oneclient_db` | SQLite (sqlx, prepared queries in `.sqlx/`) |
+| `oneclient_net`, `polyio`, `oneclient_events`, … | HTTP, files, the event bus |
+
+Build: `cargo build --release -p oneclient_app --bin jace-oneclient` (Rust 1.97 or newer). Skia
+comes prebuilt, so no C++ toolchain is needed on the common systems. Installers come from
+`cargo packager` (NSIS, app and DMG, deb and AppImage); its settings are in
+`packages/oneclient_app/Cargo.toml`.
+
+The release profile uses fat LTO and one codegen unit. That is slow to build and needs a lot of
+memory, so CI and local test builds override it with thin LTO and 16 codegen units, which keeps
+almost all of the speed:
+
+```sh
+CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+  cargo build --release -p oneclient_app --bin jace-oneclient
+```
+
+## Microsoft sign-in
+
+`packages/oneclient_auth/src/msa.rs`. OneClient signs in to Microsoft's consumer OAuth endpoint
+(`login.microsoftonline.com/consumers/oauth2/v2.0`) as a public client with the scope
+`XboxLive.SignIn XboxLive.offline_access`. It runs two flows at once and uses whichever finishes
+first:
+
+1. **Browser**: authorization code with PKCE, redirected to a loopback address
+   (`http://127.0.0.1:<random port>`).
+2. **Device code**: a code to type at microsoft.com/link.
+
+The Microsoft token is then exchanged with Xbox Live (user token, then an XSTS token for
+`rp://api.minecraftservices.com/`), and that with Minecraft services (`login_with_xbox`), which
+gives the Minecraft token and profile. Refresh tokens are kept in `auth.json` in the app's
+folder, readable only by the user.
+
+**Whose app ID**: upstream ships Polyfrost's Azure app ID (`9419b7ee-…`). A fork must not sign
+people in as Polyfrost, so Jace OneClient ships **no** ID. It reads `JACE_MICROSOFT_CLIENT_ID` when
+it is built (a GitHub Actions variable) or when it runs. Without one, "Sign in with Microsoft"
+says plainly that this build isn't set up for it.
+
+### What Jace needs to register
+
+1. In the [Azure portal](https://portal.azure.com) (Microsoft Entra ID, App registrations), make a
+   new registration, for example "Jace OneClient":
+   - Supported account types: **Personal Microsoft accounts only**.
+   - Platform: **Mobile and desktop applications**, redirect URI `http://127.0.0.1` (the app
+     listens on `http://127.0.0.1:<random port>`; Microsoft ignores the port for loopback
+     addresses). If the portal won't take that form, add it in the app's Manifest under
+     `replyUrlsWithType` with type `InstalledClient`. The device code flow works without it.
+   - Under Authentication, turn on **Allow public client flows** (for the device code).
+   - No client secret. The app is a public client.
+2. Ask Mojang to allow the app to use the Minecraft API, with the form at
+   <https://aka.ms/mce-reviewappid>. Until Mojang approves it, Xbox sign-in works but Minecraft's
+   `login_with_xbox` refuses the app ("Invalid app registration"). Approval is per app ID and can
+   take a while.
+3. Put the app (client) ID in the GitHub variable `JACE_MICROSOFT_CLIENT_ID`. It is not a secret.
+   To try a local build before that: `JACE_MICROSOFT_CLIENT_ID=<id> ./jace-oneclient`.
+
+One app ID can serve both Jace OneClient and Jace Launcher. Jace Launcher (`jace/accounts.py`) uses
+an Azure ID from its settings when it has one, and otherwise signs in with Microsoft's own
+Minecraft Launcher ID through the old login.live.com flow. Jace OneClient doesn't fall back to
+someone else's ID.
+
+## Minecraft versions
+
+OneClient doesn't keep its version list in the code. It downloads
+`https://data-v2.polyfrost.org/oneclient/versions/metadata.json` (clusters by major version, each
+with entries for a minor version, patch and loader), caches it, and shows those versions. Mod
+loaders and game files come from Polyfrost's metadata mirror (`meta.polyfrost.org`, a copy of
+Mojang's, Fabric's, NeoForge's and others' lists), falling back to Mojang directly for vanilla.
+Version numbers from 26 on are written `26.x` (`oneclient_common::version::format_mc_version`).
+
+Polyfrost's list ends at 26.3, so Jace OneClient keeps its own list too:
+`packages/oneclient_core/assets/jace-versions.json`, merged into the downloaded one
+(`VersionsManifest::with_jace_versions`). The downloaded list wins for anything both have.
+
+**Minecraft 26.4** (checked against Mojang's version manifest on 2026-12-08, its release day):
+release, main class `net.minecraft.client.main.Main`, **Java 25** (`java-runtime-epsilon`), the
+same Java as 26.1 to 26.3, which OneClient already installs. Fabric Loader 0.20.1 supports it, and
+Polyfrost's mirror already lists 26.4 for vanilla and Fabric. NeoForge had only `26.4.0.0-beta`,
+which the mirror doesn't list yet, so 26.4 is offered with Fabric. Polyfrost publishes no mod
+bundle for 26.4, so a 26.4 cluster starts with no preinstalled mods. Add mods from the browser.
+
+To add a version later, add an entry to `jace-versions.json`.
+
+## What "Poly+" was, and Jace Social
+
+Nothing public explains Poly+ (also written PolyPlus). In the source it is Polyfrost's online
+service and in-game mod, at `https://plus.polyfrost.org`:
+
+- **Sign-in** the way Minecraft servers check players: the launcher gets a server ID, tells
+  Mojang's session server it joined it, and Poly+ asks Mojang `hasJoined`. Poly+ then hands out
+  its own token, which the launcher also passes to the Poly+ mod in the game.
+- **Social**: friends, friend requests, blocking, direct and group chats, "special chat",
+  presence and status, over REST (`/v1/groups`, `/social/...`) and a websocket (`/websocket`).
+- **Parties and world invites**: game sessions shared through Epic Online Services, joined from
+  the launcher.
+- **Cosmetics** (paid): capes, wings, hats and other items, outfits, skins, particle colors, a
+  store with checkout, gift codes and transactions (the Wardrobe page).
+- **Cloud sync and cluster sharing**: clusters kept on Poly+ (`instances`).
+- **Playtime** tracking, through the mod.
+
+In Jace OneClient:
+
+- **Friends, messages and status use Jace Social** (`https://jace-social.vercel.app`,
+  `packages/oneclient_polyplus/src/jace.rs`). Jace Social signs players in the same Mojang way
+  (`POST /api/v1/auth/start`, Mojang `session/minecraft/join`, `POST /api/v1/auth/finish`), so
+  there is nothing extra to sign in to, and the Minecraft token never goes to Jace. Then:
+  `GET /api/v1/friends`, `GET|POST /api/v1/messages`, `PATCH|DELETE /api/v1/messages/direct/:id`,
+  `POST /api/v1/messages/read`, `POST|DELETE /api/v1/friends`, `POST /api/v1/friends/respond`,
+  `POST /api/v1/presence` (every 2 minutes while open). Instead of a websocket it reads
+  `/api/v1/friends` every 20 seconds and turns changes into the events the chat screens already
+  use.
+- Jace Social's `/api/v1/integrations/games/*` routes are server-to-server: they need a shared app
+  key, which an open source desktop app can't keep secret. So the app uses the player API above.
+- **Not available, and not copied**: the cosmetics store and Wardrobe, outfits and skins, parties
+  and world invites, group chats, blocking (block in the Jace Social app instead), cloud sync and
+  cluster sharing. They were Polyfrost services. Their tab and buttons are hidden, and any
+  remaining call says "This was a Poly+ feature by Polyfrost, and it isn't available in Jace
+  OneClient". Jace OneClient never hands a Poly+ token to the game.
+- The "Custom Poly+ Endpoint" setting is now the Jace Social server (also `JACE_SOCIAL_URL`).
+
+## Other things a fork must not ship
+
+| Upstream had | Jace OneClient |
+| --- | --- |
+| Polyfrost's Azure, CurseForge, Discord and Sentry keys | None. Each comes from the build environment, and its feature is off without it. |
+| Self-update from Polyfrost's GitHub releases, checked with Polyfrost's key | Updates from `okjace/jace-oneclient` releases, only with `JACE_UPDATER_PUBKEY`. Off otherwise. |
+| Polyfrost's terms, downloaded, to accept | A short built-in notice (`oneclient_core/src/tos.rs`) pointing to Jace Social's legal page |
+| Data in `…/Polyfrost/OneClient`, `oneclient://` links, `org.polyfrost.*` IDs | `…/Jace/OneClient`, `jace-oneclient://`, `company.jace.*`. It never shares data with an installed OneClient. |
+| Polyfrost's icons, logo and background (all rights reserved) | Jace's icon, a Jace wordmark and a new background |
+| AUR, COPR, Flathub, Crowdin and SignPath publishing | Removed. One workflow builds every system (`.github/workflows/build.yml`). |
+
+Still Polyfrost's, and public: the version list, loader mirror, mod bundles and version art
+(`data-v2.polyfrost.org`, `meta.polyfrost.org`), translations (`translations.r2.polyfrost.org`,
+which can still say "OneClient" or "Poly+" in languages other than English), and the crash
+pattern list on GitHub. If Polyfrost ever objects, or Jace wants its own, these are the
+`METADATA_API_URL` and `META_URL_BASE` constants in `oneclient_common/src/constants.rs`.
+
+## Speed and memory
+
+SPEED_SECTION
+
+## The Jace Games Launcher
+
+The Jace Games Launcher (MIT) doesn't include any OneClient code. It treats Jace OneClient as a
+separate program:
+
+- It finds the installed program (`jace-oneclient`, `Jace OneClient.app`, the AppImage, or the
+  `JACE_ONECLIENT` environment variable) and lists it under "Found on this computer".
+- **Link Minecraft account** starts `jace-oneclient --sign-in`, which opens the Accounts page (or
+  brings an open Jace OneClient forward on it). Signing in happens in Jace OneClient.
+- Jace OneClient writes `linked-account.json` in its folder (`<data dir>/Jace/OneClient`) whenever
+  accounts change: the player's name and ID only, never a token. The launcher reads it to show
+  "Linked Minecraft account: …".

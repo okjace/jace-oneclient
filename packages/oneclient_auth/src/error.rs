@@ -17,6 +17,10 @@ pub enum MinecraftAuthStep {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MinecraftAuthError {
+    #[error(
+        "Microsoft sign-in isn't set up in this build of Jace OneClient. It needs Jace's own Azure app ID (JACE_MICROSOFT_CLIENT_ID)."
+    )]
+    NoClientId,
     #[error("failed to serialize JSON during MSA step {step:?}: {source}")]
     SerializeError {
         step: MinecraftAuthStep,

@@ -142,6 +142,10 @@ fn can_self_update() -> bool {
 }
 
 fn check_for_update() -> anyhow::Result<Option<Update>> {
+    if UPDATER_PUBKEY.is_empty() {
+        tracing::info!("updates are off: this build has no Jace signing key (JACE_UPDATER_PUBKEY)");
+        return Ok(None);
+    }
     let current: cargo_packager_updater::semver::Version = env!("CARGO_PKG_VERSION").parse()?;
     let config = Config {
         endpoints: vec![UPDATER_ENDPOINT.parse()?],

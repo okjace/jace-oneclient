@@ -1,6 +1,6 @@
 [package]
 name = "oneclient_app"
-description = "OneClient Freya App"
+description = "Jace OneClient, a fork of OneClient by Polyfrost"
 version = { workspace = true }
 license = { workspace = true }
 edition = { workspace = true }
@@ -9,6 +9,11 @@ documentation = { workspace = true }
 readme = { workspace = true }
 homepage = { workspace = true }
 authors = { workspace = true }
+
+# The program is called jace-oneclient, so it never clashes with Polyfrost's oneclient_app
+[[bin]]
+name = "jace-oneclient"
+path = "src/main.rs"
 
 [features]
 default = []
@@ -98,15 +103,15 @@ windows = { version = "=0.62.2", features = [
 winresource = "=0.1.31"
 
 [package.metadata.packager]
-product-name = "OneClient"
-identifier = "org.polyfrost.OneClient"
+product-name = "Jace OneClient"
+identifier = "company.jace.OneClient"
 category = "Game"
-publisher = "Polyfrost Inc."
-copyright = "© 2026 Polyfrost Inc."
-homepage = "https://polyfrost.org/projects/oneclient"
-long-description = "Next-generation open source Minecraft launcher"
+publisher = "Jace"
+copyright = "Jace OneClient: GPL-3.0. Based on OneClient, © 2023-2026 Polyfrost and contributors"
+homepage = "https://github.com/okjace/jace-oneclient"
+long-description = "Open source Minecraft launcher. A fork of OneClient by Polyfrost, with Jace Social for friends and messages."
 formats = ["nsis", "app", "dmg", "deb", "appimage"]
-binaries = [{ path = "oneclient_app", main = true }]
+binaries = [{ path = "jace-oneclient", main = true }]
 icons = [
   "icons/32x32.png",
   "icons/64x64.png",
@@ -127,7 +132,7 @@ entitlements = "distribution/App.entitlements"
 info-plist-path = "distribution/Info.plist"
 
 [package.metadata.packager.dmg]
-background = "distribution/dmg-background.tiff"
+background = "distribution/dmg-background.png"
 window-size = { width = 600, height = 400 }
 app-position = { x = 160, y = 190 }
 application-folder-position = { x = 440, y = 190 }
@@ -138,7 +143,7 @@ timestamp-url = "https://timestamp.digicert.com"
 
 [package.metadata.packager.nsis]
 preinstall-section = """
-Section "-OneClientWaitForExit"
+Section "-JaceOneClientWaitForExit"
   ; The updater starts this installer unattended and then quits. The packager's own
   ; running-app check kills and sleeps a fixed 500 ms without confirming the exit, so
   ; give the launcher up to 10 s to close by itself first. Interactive installs skip
@@ -146,24 +151,16 @@ Section "-OneClientWaitForExit"
   ${If} $PassiveMode = 1
   ${OrIf} ${Silent}
     StrCpy $R1 0
-    oneclient_wait:
+    jace_wait:
       nsis_tauri_utils::FindProcess "${MAINBINARYNAME}.exe"
       Pop $R0
       ${If} $R0 = 0
       ${AndIf} $R1 < 40
         IntOp $R1 $R1 + 1
         Sleep 250
-        Goto oneclient_wait
+        Goto jace_wait
       ${EndIf}
   ${EndIf}
-SectionEnd
-
-Section "-OneClientTauriMigration"
-  ; Stale Tauri root start-menu shortcut (this build only writes the sub-folder one).
-  Delete "$SMPROGRAMS\\${PRODUCTNAME}.lnk"
-  ; Old Tauri main binary (renamed OneClient.exe -> oneclient_app.exe). Locked while
-  ; the outdated app is running during an auto-update, so fall back to reboot removal.
-  Delete /REBOOTOK "$INSTDIR\\OneClient.exe"
 SectionEnd
 
 ; >>> VC_REDIST_SECTION >>>
@@ -179,7 +176,7 @@ Section "-VCRedist"
   ${EndIf}
 
   ${If} $PassiveMode != 1
-    MessageBox MB_OK|MB_ICONEXCLAMATION "This build of OneClient needs the Microsoft Visual C++ Redistributable (x64) 14.40 or newer. Install it from https://aka.ms/vs/17/release/vc_redist.x64.exe, then run this installer again."
+    MessageBox MB_OK|MB_ICONEXCLAMATION "This build of Jace OneClient needs the Microsoft Visual C++ Redistributable (x64) 14.40 or newer. Install it from https://aka.ms/vs/17/release/vc_redist.x64.exe, then run this installer again."
   ${EndIf}
 
   vcredist_done:
@@ -189,7 +186,7 @@ SectionEnd
 
 [package.metadata.packager.deb]
 depends = ["libdecor-0-plugin-1-cairo"]
-desktop-template = "distribution/linux/org.polyfrost.oneclient.template"
+desktop-template = "distribution/linux/company.jace.oneclient.template"
 
 [package.metadata.packager.appimage]
 # desktop entry generated from the deb template above via the linux config
@@ -198,11 +195,11 @@ excluded-libraries = ["libwayland-*"]
 [package.metadata.generate-rpm]
 auto-req = "builtin"
 assets = [
-  { source = "target/release/oneclient_app", dest = "/usr/bin/oneclient_app", mode = "755" },
-  { source = "target/release/oneclient_app.desktop", dest = "/usr/share/applications/oneclient_app.desktop", mode = "644" },
-  { source = "icons/32x32.png", dest = "/usr/share/icons/hicolor/32x32/apps/oneclient_app.png", mode = "644" },
-  { source = "icons/64x64.png", dest = "/usr/share/icons/hicolor/64x64/apps/oneclient_app.png", mode = "644" },
-  { source = "icons/128x128.png", dest = "/usr/share/icons/hicolor/128x128/apps/oneclient_app.png", mode = "644" },
-  { source = "icons/512x512.png", dest = "/usr/share/icons/hicolor/512x512/apps/oneclient_app.png", mode = "644" },
+  { source = "target/release/jace-oneclient", dest = "/usr/bin/jace-oneclient", mode = "755" },
+  { source = "target/release/jace-oneclient.desktop", dest = "/usr/share/applications/jace-oneclient.desktop", mode = "644" },
+  { source = "icons/32x32.png", dest = "/usr/share/icons/hicolor/32x32/apps/jace-oneclient.png", mode = "644" },
+  { source = "icons/64x64.png", dest = "/usr/share/icons/hicolor/64x64/apps/jace-oneclient.png", mode = "644" },
+  { source = "icons/128x128.png", dest = "/usr/share/icons/hicolor/128x128/apps/jace-oneclient.png", mode = "644" },
+  { source = "icons/512x512.png", dest = "/usr/share/icons/hicolor/512x512/apps/jace-oneclient.png", mode = "644" },
 ]
 

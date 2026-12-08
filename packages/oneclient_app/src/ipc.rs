@@ -15,6 +15,8 @@ pub enum IpcCommand {
     Launch(String),
     ImportShare(String),
     Focus,
+    /// Open Accounts to sign in to Minecraft (from `--sign-in`, used by the Jace Games Launcher)
+    SignIn,
     Close,
     Logs,
     Stop,
@@ -33,6 +35,7 @@ impl IpcCommand {
             Self::Launch(folder) => format!("LAUNCH {folder}"),
             Self::ImportShare(code) => format!("SHARE {code}"),
             Self::Focus => "FOCUS".to_string(),
+            Self::SignIn => "SIGNIN".to_string(),
             Self::Close => "CLOSE".to_string(),
             Self::Logs => "LOGS".to_string(),
             Self::Stop => "STOP".to_string(),
@@ -51,6 +54,7 @@ impl IpcCommand {
         }
         match line {
             "FOCUS" => Some(Self::Focus),
+            "SIGNIN" => Some(Self::SignIn),
             "CLOSE" => Some(Self::Close),
             "LOGS" => Some(Self::Logs),
             "STOP" => Some(Self::Stop),
@@ -65,6 +69,7 @@ pub fn request_for(cli: &Cli) -> IpcCommand {
     match (&cli.launch, &cli.share) {
         (Some(folder), _) => IpcCommand::Launch(folder.clone()),
         (None, Some(code)) => IpcCommand::ImportShare(code.clone()),
+        (None, None) if cli.sign_in => IpcCommand::SignIn,
         (None, None) => IpcCommand::Focus,
     }
 }
@@ -179,9 +184,9 @@ mod imp {
     use tokio::sync::mpsc::UnboundedSender;
 
     #[cfg(not(debug_assertions))]
-    const ENDPOINT: &str = r"\\.\pipe\org.polyfrost.OneClient.ipc";
+    const ENDPOINT: &str = r"\\.\pipe\company.jace.OneClient.ipc";
     #[cfg(debug_assertions)]
-    const ENDPOINT: &str = r"\\.\pipe\org.polyfrost.OneClient-dev.ipc";
+    const ENDPOINT: &str = r"\\.\pipe\company.jace.OneClient-dev.ipc";
 
     const ERROR_ACCESS_DENIED: i32 = 5;
     const ERROR_PIPE_BUSY: i32 = 231;

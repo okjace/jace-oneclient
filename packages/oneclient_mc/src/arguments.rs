@@ -481,7 +481,7 @@ pub fn parse_minecraft_argument(
         .replace("${uuid}", &uuid.simple().to_string())
         .replace(
             "${clientid}",
-            oneclient_common::constants::MICROSOFT_CLIENT_ID,
+            &oneclient_common::constants::microsoft_client_id().unwrap_or_default(),
         )
         .replace("${user_properties}", "{}")
         .replace("${user_type}", "msa")

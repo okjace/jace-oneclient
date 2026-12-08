@@ -16,7 +16,12 @@ use uuid::Uuid;
 
 use super::data::{AccountKind, BrowserLogin, DeviceCodeLogin, LoginPageCopy, MinecraftAccount};
 use super::error::{MinecraftAuthError, MinecraftAuthStep, friendly_xbox_error};
-use oneclient_common::constants::{MICROSOFT_CLIENT_ID, MINECRAFT_SCOPES};
+use oneclient_common::constants::{MINECRAFT_SCOPES, microsoft_client_id};
+
+/// The Azure app this build signs in with, or a clear error when it has none.
+fn client_id() -> Result<String, MinecraftAuthError> {
+    microsoft_client_id().ok_or(MinecraftAuthError::NoClientId)
+}
 use oneclient_common::escape_markup;
 
 const DEVICE_CODE_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode";
@@ -116,9 +121,10 @@ pub async fn begin_browser_login(
     let code_challenge = pkce_challenge(&pkce_verifier);
     let csrf_state = random_token();
 
+    let client_id = client_id()?;
     let mut url = Url::parse(AUTHORIZE_URL).expect("authorize url is valid");
     url.query_pairs_mut()
-        .append_pair("client_id", MICROSOFT_CLIENT_ID)
+        .append_pair("client_id", &client_id)
         .append_pair("response_type", "code")
         .append_pair("redirect_uri", &redirect_uri)
         .append_pair("response_mode", "query")
@@ -307,8 +313,9 @@ async fn exchange_auth_code(
     code: &str,
     pending: &PendingBrowserLogin,
 ) -> Result<MsaToken, MinecraftAuthError> {
+    let client_id = client_id()?;
     let body = [
-        ("client_id", MICROSOFT_CLIENT_ID),
+        ("client_id", client_id.as_str()),
         ("grant_type", "authorization_code"),
         ("code", code),
         ("redirect_uri", pending.redirect_uri.as_str()),
@@ -360,8 +367,9 @@ pub async fn refresh_microsoft_account(
 
 #[tracing::instrument(level = "debug", skip_all)]
 async fn request_device_code(client: &Client) -> Result<DeviceCodeLogin, MinecraftAuthError> {
+    let client_id = client_id()?;
     let body = [
-        ("client_id", MICROSOFT_CLIENT_ID),
+        ("client_id", client_id.as_str()),
         ("scope", MINECRAFT_SCOPES),
     ];
 
@@ -389,6 +397,8 @@ async fn poll_device_token(
     let deadline = Utc::now() + chrono::TimeDelta::seconds(flow.expires_in as i64);
     let mut interval_secs = flow.interval.max(5);
 
+    let client_id = client_id()?;
+
     loop {
         if Utc::now() >= deadline {
             return Err(MinecraftAuthError::DeviceAuthorizationExpired);
@@ -396,7 +406,7 @@ async fn poll_device_token(
 
         let body = [
             ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-            ("client_id", MICROSOFT_CLIENT_ID),
+            ("client_id", client_id.as_str()),
             ("device_code", flow.device_code.as_str()),
         ];
 
@@ -468,8 +478,9 @@ async fn refresh_msa_token(
     client: &Client,
     refresh_token: &str,
 ) -> Result<MsaToken, MinecraftAuthError> {
+    let client_id = client_id()?;
     let body = [
-        ("client_id", MICROSOFT_CLIENT_ID),
+        ("client_id", client_id.as_str()),
         ("refresh_token", refresh_token),
         ("grant_type", "refresh_token"),
         ("scope", MINECRAFT_SCOPES),

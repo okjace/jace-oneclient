@@ -21,7 +21,7 @@ impl VersionsManager {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            manifest: RwLock::new(VersionsManifest::default()),
+            manifest: RwLock::new(VersionsManifest::default().with_jace_versions()),
             arts: RwLock::new(ArtsManifest::default()),
             syncing: Mutex::new(()),
             added: std::sync::Mutex::new(Vec::new()),
@@ -35,7 +35,7 @@ impl VersionsManager {
         let (manifest, arts) = tokio::join!(Self::cached_manifest(), Self::cached_arts());
 
         Self {
-            manifest: RwLock::new(manifest.unwrap_or_default()),
+            manifest: RwLock::new(manifest.unwrap_or_default().with_jace_versions()),
             arts: RwLock::new(arts.unwrap_or_default()),
             syncing: Mutex::new(()),
             added: std::sync::Mutex::new(Vec::new()),
@@ -88,6 +88,7 @@ impl VersionsManager {
             tracing::debug!("skipping versions sync; no remote or cached manifest available");
             return Ok(changed);
         };
+        let manifest = manifest.with_jace_versions();
         let mut current = self.manifest.write().await;
         let added = added_release_targets(&current, &manifest);
         *current = manifest;

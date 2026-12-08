@@ -5,10 +5,10 @@ fn main() {
         res.set_icon("icons/icon.ico");
 
         let version = env!("CARGO_PKG_VERSION");
-        res.set("CompanyName", "Polyfrost Inc.");
-        res.set("ProductName", "OneClient");
-        res.set("FileDescription", "OneClient");
-        res.set("LegalCopyright", "© 2026 Polyfrost Inc.");
+        res.set("CompanyName", "Jace");
+        res.set("ProductName", "Jace OneClient");
+        res.set("FileDescription", "Jace OneClient, a fork of OneClient by Polyfrost");
+        res.set("LegalCopyright", "GPL-3.0. Jace OneClient by Jace; OneClient © 2023-2026 Polyfrost and contributors");
         res.set("OriginalFilename", "oneclient_app.exe");
         res.set("InternalName", "oneclient_app");
         res.set("FileVersion", version);

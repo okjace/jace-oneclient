@@ -4,6 +4,8 @@ use crate::protocol::launch_folder;
 pub struct Cli {
     pub launch: Option<String>,
     pub share: Option<String>,
+    /// `--sign-in`: open Accounts to sign in to Minecraft (the Jace Games Launcher's "Link")
+    pub sign_in: bool,
 }
 
 impl Cli {
@@ -12,7 +14,9 @@ impl Cli {
         let mut args = args.into_iter();
 
         while let Some(arg) = args.next() {
-            if let Some(value) = arg.strip_prefix("--launch=") {
+            if arg == "--sign-in" {
+                cli.sign_in = true;
+            } else if let Some(value) = arg.strip_prefix("--launch=") {
                 cli.launch = launch_folder(value);
             } else if arg == "--launch" {
                 cli.launch = args.next().as_deref().and_then(launch_folder);
@@ -51,6 +55,13 @@ mod tests {
     #[test]
     fn no_arguments_is_an_ordinary_start() {
         assert_eq!(parse(&[]).launch, None);
+        assert!(!parse(&[]).sign_in);
+    }
+
+    #[test]
+    fn sign_in_asks_for_the_accounts_page() {
+        assert!(parse(&["--sign-in"]).sign_in);
+        assert_eq!(crate::ipc::request_for(&parse(&["--sign-in"])), crate::ipc::IpcCommand::SignIn);
     }
 
     #[test]

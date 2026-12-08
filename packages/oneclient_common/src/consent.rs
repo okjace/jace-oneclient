@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Hosts that are out of bounds for someone who didn't accept TOS
-const GATED_DOMAINS: &[&str] = &["polyfrost.org", "sentry.io"];
+const GATED_DOMAINS: &[&str] = &["jace-social.vercel.app", "polyfrost.org", "sentry.io"];
 
 /// Hosts that are allowed even if someone didn't accept TOS
 const ALLOWED_HOSTS: &[&str] = &[

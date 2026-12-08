@@ -1,10 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{LauncherError, LauncherResult};
+use crate::LauncherResult;
 use oneclient_common::constants;
-use oneclient_common::paths;
 use oneclient_net::RequestClient;
-use oneclient_net::{EtagPolicy, fetch_cached};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TermsDocument {
@@ -48,18 +46,35 @@ impl TermsDocument {
     }
 }
 
-#[tracing::instrument(level = "debug", skip(net))]
-pub async fn fetch_terms(net: &RequestClient) -> LauncherResult<TermsDocument> {
-    let url = format!("{}/oneclient/tos.json", net.config().meta_url_base);
-    let cache_path = paths::caches_dir()?.join("TERMS.json");
+/// Jace OneClient's own notice. It is built in rather than downloaded, so the app never
+/// asks anyone to accept another company's terms.
+const JACE_TERMS: &str = "\
+Jace OneClient is free software under the GNU General Public License, version 3. \
+It is a fork of OneClient by Polyfrost and its contributors. Polyfrost does not run \
+or support this version.
 
-    let fetched = fetch_cached(net, &url, &cache_path, EtagPolicy::CommitNow)
-        .await?
-        .ok_or_else(|| LauncherError::InvalidSettingsProfile {
-            reason: "terms are unavailable and not cached".to_string(),
-        })?;
+Jace OneClient connects to these services:
 
-    Ok(fetched.json()?)
+- Jace Social (jace-social.vercel.app), for friends, messages and your online status. \
+It signs you in with your Minecraft account; your password and Minecraft token are never sent to Jace.
+- Microsoft, Xbox and Mojang, to sign in to Minecraft and download the game.
+- Modrinth and CurseForge, to find and download mods.
+- Polyfrost's public version and loader lists, which say which versions and mod loaders exist.
+
+Declining turns Jace Social off in this app. You can still play.";
+
+#[allow(clippy::unused_async)]
+#[tracing::instrument(level = "debug", skip(_net))]
+pub async fn fetch_terms(_net: &RequestClient) -> LauncherResult<TermsDocument> {
+    Ok(TermsDocument {
+        version: 1,
+        privacy_version: Some(1),
+        updated_at: Some("2026-12-08".to_string()),
+        terms: JACE_TERMS.to_string(),
+        privacy: None,
+        terms_url: Some(constants::TOS_URL.to_string()),
+        privacy_url: Some(constants::PRIVACY_URL.to_string()),
+    })
 }
 
 #[cfg(test)]

@@ -104,7 +104,8 @@ impl Worker {
     fn new(enabled: bool) -> Self {
         Self {
             client: DiscordIpcClient::new(DISCORD_CLIENT_ID),
-            enabled,
+            // Rich Presence needs a Discord app of Jace's own (JACE_DISCORD_CLIENT_ID)
+            enabled: enabled && !DISCORD_CLIENT_ID.is_empty(),
             connected: false,
             ever_connected: false,
             presence: Presence::Idle,
@@ -160,6 +161,7 @@ impl Worker {
     }
 
     fn set_enabled(&mut self, enabled: bool) {
+        let enabled = enabled && !DISCORD_CLIENT_ID.is_empty();
         if self.enabled == enabled {
             return;
         }
