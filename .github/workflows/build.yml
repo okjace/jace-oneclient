@@ -111,12 +111,40 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          out="packages/oneclient_app/icons/generated"
+          icons="packages/oneclient_app/icons"
+          out="$icons/generated"
           mkdir -p "$out"
-          xcrun actool packages/oneclient_app/icons/JaceOneClient.icon \
-            --compile "$out" --app-icon JaceOneClient \
-            --output-partial-info-plist "$out/partial.plist" \
-            --platform macosx --minimum-deployment-target 26.0 --errors --warnings
+          # The macOS 26 icon needs Xcode 26; use the newest Xcode on this machine
+          newest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$newest" ]; then sudo xcode-select -s "$newest"; fi
+          xcodebuild -version || true
+          if xcrun actool "$icons/JaceOneClient.icon" \
+              --compile "$out" --app-icon JaceOneClient \
+              --output-partial-info-plist "$out/partial.plist" \
+              --platform macosx --minimum-deployment-target 26.0 --errors --warnings \
+              && [ -f "$out/Assets.car" ]; then
+            echo "Built the macOS 26 icon"
+          else
+            # Older Xcode: a classic app icon from the PNGs (macOS 26 shows it in a tile)
+            echo "::notice::No Xcode 26 here; using the classic Mac icon"
+            rm -rf "$out"; mkdir -p "$out"
+            set_dir="$RUNNER_TEMP/Icons.xcassets/JaceOneClient.appiconset"
+            mkdir -p "$set_dir"
+            echo '{"info":{"version":1,"author":"xcode"}}' > "$RUNNER_TEMP/Icons.xcassets/Contents.json"
+            images=""
+            for size in 16 32 128 256 512; do
+              for scale in 1 2; do
+                px=$((size * scale))
+                sips -z "$px" "$px" "$icons/512x512.png" --out "$set_dir/icon_${size}@${scale}x.png" >/dev/null 2>&1 \
+                  || sips -z "$px" "$px" "$icons/icon.png" --out "$set_dir/icon_${size}@${scale}x.png" >/dev/null
+                images="$images{\"idiom\":\"mac\",\"size\":\"${size}x${size}\",\"scale\":\"${scale}x\",\"filename\":\"icon_${size}@${scale}x.png\"},"
+              done
+            done
+            echo "{\"images\":[${images%,}],\"info\":{\"version\":1,\"author\":\"xcode\"}}" > "$set_dir/Contents.json"
+            xcrun actool "$RUNNER_TEMP/Icons.xcassets" --compile "$out" --app-icon JaceOneClient \
+              --output-partial-info-plist "$out/partial.plist" \
+              --platform macosx --minimum-deployment-target 10.14 --errors --warnings
+          fi
           rm -f "$out/JaceOneClient.icns"
           test -f "$out/Assets.car"
 
