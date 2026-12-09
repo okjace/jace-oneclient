@@ -67,7 +67,7 @@ jobs:
             formats: deb,appimage
             arch: x86_64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: (macOS Intel) Pin the oldest supported macOS
         if: matrix.macos_deployment_target != ''
@@ -154,7 +154,7 @@ jobs:
           ls -la out
           test -n "$(ls out)"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: JaceOneClient-${{ runner.os }}-${{ matrix.arch }}
           path: out/*
@@ -164,7 +164,7 @@ jobs:
     name: Tests (Linux)
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Libraries
         run: |
           sudo apt-get update -q
@@ -187,7 +187,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with:
           path: out
           merge-multiple: true

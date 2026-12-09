@@ -216,7 +216,9 @@ fn unread_growth(previous: &Roster, now: &Roster) -> Vec<(Uuid, u32)> {
     now.chats()
         .filter_map(|person| {
             let was = before.get(&person.id).copied().unwrap_or(0);
-            (person.unread > was).then_some((person.id, person.unread - was))
+            // Read messages make the count go down: that is not new mail
+            let more = person.unread.checked_sub(was).filter(|n| *n > 0)?;
+            Some((person.id, more))
         })
         .collect()
 }
