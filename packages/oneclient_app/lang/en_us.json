@@ -497,6 +497,8 @@
   "oneclient.chat.groups.members_online": "%s/%s online",
   "oneclient.chat.groups.no_friends_to_add": "All your friends are already in this group.",
   "oneclient.chat.groups.options": "Group options",
+  "oneclient.chat.call": "Call on Jace Social",
+  "oneclient.chat.open_on_web": "Open Jace Social on the web",
   "oneclient.chat.groups.rename": "Rename group",
   "oneclient.chat.groups.rename_save": "Save",
   "oneclient.chat.invites.cancelled": "Cancelled",

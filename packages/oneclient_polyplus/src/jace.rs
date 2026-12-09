@@ -179,6 +179,10 @@ pub(crate) struct RawProfile {
     #[serde(default)]
     minecraft_name: Option<String>,
     #[serde(default)]
+    handle: Option<String>,
+    #[serde(default)]
+    jace_name: Option<String>,
+    #[serde(default)]
     unread: u32,
     #[serde(default)]
     deleted: bool,
@@ -195,10 +199,18 @@ pub(crate) struct Profile {
 impl RawProfile {
     fn into_profile(self) -> Option<Profile> {
         let id = parse_id(&self.uuid)?;
-        let name = self
-            .minecraft_name
-            .filter(|name| !name.is_empty())
-            .unwrap_or(self.name);
+        // Minecraft name first (that's what the game shows), then the Jace Social name,
+        // @handle or Jace username: Jace-only accounts have no Minecraft name
+        let name = [
+            self.minecraft_name,
+            Some(self.name),
+            self.handle.map(|h| format!("@{h}")),
+            self.jace_name,
+        ]
+        .into_iter()
+        .flatten()
+        .find(|name| !name.trim().is_empty())
+        .unwrap_or_default();
         remember_name(id, &name);
         (!self.deleted).then_some(Profile {
             id,
@@ -297,15 +309,158 @@ pub(crate) async fn history(
     Ok(json::<History>(account, Method::GET, &path, None).await?.messages)
 }
 
+/// GET /api/v1/groups
+#[derive(Debug, Deserialize)]
+struct RawGroup {
+    id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    members: Vec<RawProfile>,
+    #[serde(default)]
+    unread: u32,
+    #[serde(default)]
+    last_message_at: Option<DateTime<FixedOffset>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Group {
+    pub id: Uuid,
+    pub name: String,
+    pub members: Vec<Uuid>,
+    pub unread: u32,
+    pub last_message_at: Option<DateTime<FixedOffset>>,
+}
+
+/// The player's group chats, newest activity first (as Jace Social sorts them).
+pub(crate) async fn groups(account: &MinecraftAccount) -> Result<Vec<Group>, PlusError> {
+    #[derive(Deserialize)]
+    struct Groups {
+        #[serde(default)]
+        groups: Vec<RawGroup>,
+    }
+    let raw: Groups = json(account, Method::GET, "/api/v1/groups", None).await?;
+    Ok(raw
+        .groups
+        .into_iter()
+        .filter_map(|group| {
+            Some(Group {
+                id: Uuid::parse_str(&group.id).ok()?,
+                name: group.name,
+                members: group
+                    .members
+                    .into_iter()
+                    .filter_map(RawProfile::into_profile)
+                    .map(|p| p.id)
+                    .collect(),
+                unread: group.unread,
+                last_message_at: group.last_message_at,
+            })
+        })
+        .collect())
+}
+
+/// A group chat message (MESSAGE_COLUMNS on the server). System lines ("X started the
+/// group") have no sender.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct RawGroupMessage {
+    pub id: i64,
+    #[serde(default)]
+    pub sender: Option<String>,
+    pub body: String,
+    pub created_at: DateTime<FixedOffset>,
+    #[serde(default)]
+    pub edited_at: Option<DateTime<FixedOffset>>,
+}
+
+impl RawGroupMessage {
+    pub fn sender_id(&self) -> Uuid {
+        self.sender.as_deref().and_then(parse_id).unwrap_or_default()
+    }
+}
+
+/// The newest 50 messages in a group chat before `before`, oldest first.
+pub(crate) async fn group_history(
+    account: &MinecraftAccount,
+    group: Uuid,
+    before: Option<i64>,
+) -> Result<Vec<RawGroupMessage>, PlusError> {
+    #[derive(Deserialize)]
+    struct Page {
+        #[serde(default)]
+        messages: Vec<RawGroupMessage>,
+    }
+    let mut path = format!("/api/v1/channels/{group}/messages");
+    if let Some(before) = before {
+        path.push_str(&format!("?before={before}"));
+    }
+    Ok(json::<Page>(account, Method::GET, &path, None).await?.messages)
+}
+
+/// Someone's name from their Jace Social profile, for people Mojang doesn't know
+/// (Jace-only accounts).
+pub(crate) async fn jace_name(account: &MinecraftAccount, player: Uuid) -> Option<String> {
+    let path = format!("/api/v1/users/{}", player.simple());
+    let raw: RawProfile = json(account, Method::GET, &path, None).await.ok()?;
+    raw.into_profile().map(|p| p.name).filter(|name| !name.is_empty())
+}
+
 /// Jace Social's conversations are one-to-one, each keyed by the other player. The chat
 /// screens key conversations by a number, so each player gets one for as long as the app
 /// runs. Friend requests use the same number.
+/// Group chats get numbers from the same counter, so a number always means one thing.
 #[derive(Default)]
 struct Registry {
+    next: i32,
     ids: HashMap<Uuid, i32>,
     players: HashMap<i32, Uuid>,
+    group_ids: HashMap<Uuid, i32>,
+    groups: HashMap<i32, Uuid>,
     names: HashMap<Uuid, String>,
     by_name: HashMap<String, Uuid>,
+}
+
+impl Registry {
+    fn allocate(&mut self) -> i32 {
+        self.next = self.next.saturating_add(1);
+        self.next
+    }
+}
+
+/// What a chat number stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Chat {
+    Player(Uuid),
+    Group(Uuid),
+}
+
+pub(crate) fn group_chat_id(group: Uuid) -> i32 {
+    let mut registry = registry();
+    if let Some(id) = registry.group_ids.get(&group) {
+        return *id;
+    }
+    let id = registry.allocate();
+    registry.group_ids.insert(group, id);
+    registry.groups.insert(id, group);
+    id
+}
+
+pub(crate) fn chat_for(chat_id: i32) -> Result<Chat, PlusError> {
+    let registry = registry();
+    if let Some(player) = registry.players.get(&chat_id) {
+        return Ok(Chat::Player(*player));
+    }
+    if let Some(group) = registry.groups.get(&chat_id) {
+        return Ok(Chat::Group(*group));
+    }
+    Err(gone())
+}
+
+fn gone() -> PlusError {
+    PlusError::Rejected {
+        code: "not_found".to_string(),
+        message: "That conversation isn't open any more. Refresh and try again.".to_string(),
+    }
 }
 
 static REGISTRY: LazyLock<Mutex<Registry>> = LazyLock::new(|| Mutex::new(Registry::default()));
@@ -319,21 +474,14 @@ pub(crate) fn chat_id(player: Uuid) -> i32 {
     if let Some(id) = registry.ids.get(&player) {
         return *id;
     }
-    let id = i32::try_from(registry.ids.len()).unwrap_or(i32::MAX - 1) + 1;
+    let id = registry.allocate();
     registry.ids.insert(player, id);
     registry.players.insert(id, player);
     id
 }
 
 pub(crate) fn player_for(chat_id: i32) -> Result<Uuid, PlusError> {
-    registry()
-        .players
-        .get(&chat_id)
-        .copied()
-        .ok_or_else(|| PlusError::Rejected {
-            code: "not_found".to_string(),
-            message: "That conversation isn't open any more. Refresh and try again.".to_string(),
-        })
+    registry().players.get(&chat_id).copied().ok_or_else(gone)
 }
 
 pub(crate) fn remember_name(player: Uuid, name: &str) {
@@ -417,7 +565,7 @@ pub(crate) async fn minecraft_name(player: Uuid) -> Option<String> {
     Some(name)
 }
 
-fn urlencode(text: &str) -> String {
+pub(crate) fn urlencode(text: &str) -> String {
     url::form_urlencoded::byte_serialize(text.as_bytes()).collect()
 }
 

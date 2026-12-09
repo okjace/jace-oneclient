@@ -127,6 +127,7 @@ async fn run(
     poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     let mut previous: Option<Roster> = None;
+    let mut previous_groups: Option<Vec<jace::Group>> = None;
     let mut newest: HashMap<Uuid, i64> = HashMap::new();
     let mut polls: u32 = 0;
 
@@ -166,6 +167,99 @@ async fn run(
             }
         }
         previous = Some(roster);
+
+        // Group chats: new ones, renames and new messages. A server without group chats
+        // only costs one failed request a poll.
+        if let Ok(groups) = jace::groups(account).await {
+            if let Some(before) = &previous_groups {
+                for event in group_changes(before, &groups) {
+                    client.events.chat(event);
+                }
+                for (group, arrived) in group_growth(before, &groups) {
+                    new_group_messages(client, account, group, arrived, &mut newest).await;
+                }
+            }
+            previous_groups = Some(groups);
+        }
+    }
+}
+
+/// New or removed group chats refresh the list; a new name is a rename.
+fn group_changes(before: &[jace::Group], now: &[jace::Group]) -> Vec<ChatEvent> {
+    let old: HashMap<Uuid, &jace::Group> = before.iter().map(|g| (g.id, g)).collect();
+    let mut events = Vec::new();
+    let mut membership_changed = before.len() != now.len();
+    for group in now {
+        match old.get(&group.id) {
+            None => membership_changed = true,
+            Some(was) => {
+                if was.name != group.name {
+                    events.push(ChatEvent::GroupRenamed {
+                        group_id: jace::group_chat_id(group.id),
+                        name: group.name.clone(),
+                    });
+                }
+                if was.members != group.members {
+                    membership_changed = true;
+                }
+            }
+        }
+    }
+    if membership_changed {
+        events.push(ChatEvent::RosterChanged);
+    }
+    events
+}
+
+/// Group chats with more unread messages than last time.
+fn group_growth(before: &[jace::Group], now: &[jace::Group]) -> Vec<(Uuid, u32)> {
+    let old: HashMap<Uuid, u32> = before.iter().map(|g| (g.id, g.unread)).collect();
+    now.iter()
+        .filter_map(|group| {
+            let was = old.get(&group.id).copied().unwrap_or(0);
+            let more = group.unread.checked_sub(was).filter(|n| *n > 0)?;
+            Some((group.id, more))
+        })
+        .collect()
+}
+
+async fn new_group_messages(
+    client: &PlusClient,
+    account: &MinecraftAccount,
+    group: Uuid,
+    arrived: u32,
+    newest: &mut HashMap<Uuid, i64>,
+) {
+    let history = match jace::group_history(account, group, None).await {
+        Ok(history) => history,
+        Err(err) => {
+            tracing::debug!("[jace] could not read new messages in group {group}: {err}");
+            return;
+        }
+    };
+    let theirs: Vec<_> = history
+        .into_iter()
+        .filter(|message| message.sender_id() != account.id)
+        .collect();
+    let fresh: Vec<_> = match newest.get(&group) {
+        Some(seen) => theirs.into_iter().filter(|m| m.id > *seen).collect(),
+        None => {
+            let skip = theirs.len().saturating_sub(arrived as usize);
+            theirs.into_iter().skip(skip).collect()
+        }
+    };
+    let group_id = jace::group_chat_id(group);
+    for message in fresh {
+        newest.insert(group, message.id.max(newest.get(&group).copied().unwrap_or(0)));
+        client.events.chat(ChatEvent::MessageReceived {
+            account: account.id,
+            group_id,
+            message_id: message.id,
+            sender: message.sender_id(),
+            content: message.body,
+            invite_id: None,
+            invite_status: None,
+        });
     }
 }
 
@@ -355,6 +449,33 @@ mod tests {
             ..Roster::default()
         };
         assert!(roster_changes(Some(&roster), &roster, Uuid::nil()).is_empty());
+    }
+
+    fn group(id: u128, name: &str, unread: u32) -> jace::Group {
+        jace::Group {
+            id: Uuid::from_u128(id),
+            name: name.to_string(),
+            members: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
+            unread,
+            last_message_at: None,
+        }
+    }
+
+    #[test]
+    fn group_renames_and_new_groups_become_events() {
+        let before = vec![group(10, "Builders", 0)];
+        let now = vec![group(10, "Base builders", 0), group(11, "New", 0)];
+        let events = group_changes(&before, &now);
+        assert!(events.iter().any(|e| matches!(e, ChatEvent::GroupRenamed { name, .. } if name == "Base builders")));
+        assert!(events.iter().any(|e| matches!(e, ChatEvent::RosterChanged)));
+        assert!(group_changes(&now, &now).is_empty());
+    }
+
+    #[test]
+    fn only_growing_group_unread_counts_mean_new_messages() {
+        let before = vec![group(10, "a", 2), group(11, "b", 5)];
+        let now = vec![group(10, "a", 4), group(11, "b", 0)];
+        assert_eq!(group_growth(&before, &now), vec![(Uuid::from_u128(10), 2)]);
     }
 
     #[test]

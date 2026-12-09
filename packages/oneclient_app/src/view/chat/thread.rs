@@ -417,6 +417,7 @@ impl Component for ThreadHeader {
         let online_members = use_chat_online_count(&self.conversation.members);
 
         let title = conversation_title(&self.conversation, counterpart.map(|_| name));
+        let call = oneclient_polyplus::call_link(self.conversation.id, &title);
 
         let sub = match (self.conversation.kind, counterpart) {
             (kind, _) if kind.is_shared() => tf(
@@ -472,6 +473,15 @@ impl Component for ThreadHeader {
                             .max_lines(1)
                             .text_overflow(TextOverflow::Ellipsis),
                     ),
+            )
+            .maybe_child(
+                call.map(|link| {
+                    HeaderButton {
+                        icon: IconType::Phone01,
+                        tooltip: t("oneclient.chat.call"),
+                        on_press: EventHandler::new(move |_| crate::platform::open_url(&link)),
+                    }
+                }),
             )
             .maybe_child(is_group.then(|| {
                 rect()

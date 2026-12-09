@@ -162,6 +162,7 @@ pub enum IconType {
     PaintPour,
     ParagraphWrap,
     Pencil01,
+    Phone01,
     Play,
     Plus,
     RefreshCcw02,

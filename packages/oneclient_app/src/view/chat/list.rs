@@ -242,6 +242,13 @@ impl Component for PanelHeader {
                     .horizontal()
                     .spacing(2.)
                     .cross_align(Alignment::Center)
+                    .child(HeaderButton {
+                        icon: IconType::Globe01,
+                        tooltip: t("oneclient.chat.open_on_web"),
+                        on_press: EventHandler::new(|_| {
+                            crate::platform::open_url(&oneclient_polyplus::web_link());
+                        }),
+                    })
                     .maybe_child((self.mode == PanelMode::Launcher).then(|| HeaderButton {
                         icon: IconType::LinkExternal01,
                         tooltip: t("oneclient.chat.list.pop_out"),

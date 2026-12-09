@@ -25,6 +25,7 @@ pub use models::{
     ResolvedPlayer, SessionInvite, SpecialChatStatus,
 };
 pub use packets::ClientboundPacket;
+pub use rest::{call_link, web_link};
 
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
