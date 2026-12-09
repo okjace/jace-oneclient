@@ -54,11 +54,11 @@ GitHub Actions builds all of them on every push ([.github/workflows/build.yml](.
 ### Settings a build can take
 
 Each one is read when the app is built (`JACE_MICROSOFT_CLIENT_ID` also when it runs). A build
-without one simply leaves that feature off.
+without one leaves that feature off (sign-in falls back as described).
 
 | Variable | What it turns on |
 | --- | --- |
-| `JACE_MICROSOFT_CLIENT_ID` | Signing in with Microsoft. Needs Jace's own Azure app, approved by Mojang. See [docs/JACE.md](docs/JACE.md#microsoft-sign-in). |
+| `JACE_MICROSOFT_CLIENT_ID` | Signing in with Jace's own Azure app, approved by Mojang. Without it, sign-in uses Microsoft's own Minecraft Launcher ID with a code at microsoft.com/link, which works today but isn't guaranteed. See [docs/JACE.md](docs/JACE.md#microsoft-sign-in). |
 | `JACE_CURSEFORGE_API_KEY` | CurseForge search and downloads (Modrinth always works). |
 | `JACE_DISCORD_CLIENT_ID` | Discord Rich Presence. |
 | `JACE_UPDATER_PUBKEY` | Automatic updates from this repository's releases, signed with Jace's key. |

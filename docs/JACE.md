@@ -52,9 +52,19 @@ gives the Minecraft token and profile. Refresh tokens are kept in `auth.json` in
 folder, readable only by the user.
 
 **Whose app ID**: upstream ships Polyfrost's Azure app ID (`9419b7ee-…`). A fork must not sign
-people in as Polyfrost, so Jace OneClient ships **no** ID. It reads `JACE_MICROSOFT_CLIENT_ID` when
-it is built (a GitHub Actions variable) or when it runs. Without one, "Sign in with Microsoft"
-says plainly that this build isn't set up for it.
+people in as Polyfrost, so Jace OneClient doesn't use it. Instead:
+
+- With `JACE_MICROSOFT_CLIENT_ID` (set when it's built, as a GitHub Actions variable, or when it
+  runs), it signs in with Jace's own Azure app, as above.
+- Without one, it uses **Microsoft's own Minecraft Launcher app ID** (`00000000402b5328`) on the
+  older `login.live.com` endpoints, the same fallback Jace Launcher uses. That ID's redirect can't
+  come back to this app, so only the code sign-in works: "Sign in with browser" opens
+  microsoft.com/link with the code already filled in. The Xbox ticket is sent without the `d=`
+  prefix that Azure tokens need. Microsoft hasn't approved this ID for other launchers, so it
+  could stop working at any time. Jace's own approved app ID is the lasting fix.
+
+Accounts signed in one way refresh the same way only while the build keeps that setting. If a
+build switches from the fallback to Jace's app ID, those accounts are asked to sign in again once.
 
 ### What Jace needs to register
 
@@ -74,10 +84,8 @@ says plainly that this build isn't set up for it.
 3. Put the app (client) ID in the GitHub variable `JACE_MICROSOFT_CLIENT_ID`. It is not a secret.
    To try a local build before that: `JACE_MICROSOFT_CLIENT_ID=<id> ./jace-oneclient`.
 
-One app ID can serve both Jace OneClient and Jace Launcher. Jace Launcher (`jace/accounts.py`) uses
-an Azure ID from its settings when it has one, and otherwise signs in with Microsoft's own
-Minecraft Launcher ID through the old login.live.com flow. Jace OneClient doesn't fall back to
-someone else's ID.
+One app ID can serve both Jace OneClient and Jace Launcher. Jace Launcher (`jace/accounts.py`) also
+uses an Azure ID from its settings when it has one, and otherwise Microsoft's launcher ID.
 
 ## Minecraft versions
 
@@ -142,7 +150,7 @@ In Jace OneClient:
 
 | Upstream had | Jace OneClient |
 | --- | --- |
-| Polyfrost's Azure, CurseForge, Discord and Sentry keys | None. Each comes from the build environment, and its feature is off without it. |
+| Polyfrost's Azure, CurseForge, Discord and Sentry keys | None. Each comes from the build environment. Without them, CurseForge, Discord and Sentry are off, and sign-in uses Microsoft's launcher ID. |
 | Self-update from Polyfrost's GitHub releases, checked with Polyfrost's key | Updates from `okjace/jace-oneclient` releases, only with `JACE_UPDATER_PUBKEY`. Off otherwise. |
 | Polyfrost's terms, downloaded, to accept | A short built-in notice (`oneclient_core/src/tos.rs`) pointing to Jace Social's legal page |
 | Data in `…/Polyfrost/OneClient`, `oneclient://` links, `org.polyfrost.*` IDs | `…/Jace/OneClient`, `jace-oneclient://`, `company.jace.*`. It never shares data with an installed OneClient. |

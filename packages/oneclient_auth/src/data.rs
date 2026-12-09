@@ -53,6 +53,8 @@ pub struct DeviceCodeLogin {
     pub verification_uri: String,
     pub expires_in: u64,
     pub interval: u64,
+    /// Azure sends a ready-made sentence; login.live.com doesn't
+    #[serde(default)]
     pub message: String,
 }
 

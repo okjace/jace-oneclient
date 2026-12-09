@@ -2,7 +2,8 @@ pub const DUMMY_REPLACE_NEWLINE: &str = "\n";
 
 // Jace OneClient ships none of Polyfrost's service keys. Each one is read from the
 // build environment (CI secrets or a local shell), and the feature that needs it
-// stays off when it is missing. See docs/JACE.md.
+// stays off when it is missing (Microsoft sign-in falls back to Microsoft's own
+// launcher ID instead, see oneclient_auth::msa). See docs/JACE.md.
 
 /// Azure app (client) ID for "Sign in with Microsoft". It must be Jace's own app,
 /// approved by Mojang for the Minecraft API (https://aka.ms/mce-reviewappid).
@@ -14,7 +15,8 @@ pub const BUILT_IN_MICROSOFT_CLIENT_ID: &str = match option_env!("JACE_MICROSOFT
 };
 pub const MINECRAFT_SCOPES: &str = "XboxLive.SignIn XboxLive.offline_access";
 
-/// The Microsoft client ID in use, or None when this build has none.
+/// Jace's Microsoft client ID, or None when this build has none (sign-in then uses
+/// Microsoft's launcher ID).
 #[must_use]
 pub fn microsoft_client_id() -> Option<String> {
     std::env::var("JACE_MICROSOFT_CLIENT_ID")

@@ -73,8 +73,13 @@ impl AuthService {
         tracing::info!("beginning Microsoft login");
         let client = self.net.http();
 
-        let (browser, pending) = msa::begin_browser_login(page_copy).await?;
+        let (mut browser, pending) = msa::begin_browser_login(page_copy).await?;
         let device = msa::begin_device_login(client).await?;
+        if msa::uses_code_sign_in_only() {
+            // Microsoft's launcher ID can't send the browser back here, so the browser
+            // button opens the code page instead, with the code already filled in
+            browser.auth_url = msa::device_page(&device);
+        }
 
         let mut logins = self.pending_logins.lock().await;
         // A login cancelled before its flow ever started has nobody left to remove

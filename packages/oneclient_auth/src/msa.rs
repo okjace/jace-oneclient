@@ -18,17 +18,66 @@ use super::data::{AccountKind, BrowserLogin, DeviceCodeLogin, LoginPageCopy, Min
 use super::error::{MinecraftAuthError, MinecraftAuthStep, friendly_xbox_error};
 use oneclient_common::constants::{MINECRAFT_SCOPES, microsoft_client_id};
 
-/// The Azure app this build signs in with, or a clear error when it has none.
-fn client_id() -> Result<String, MinecraftAuthError> {
-    microsoft_client_id().ok_or(MinecraftAuthError::NoClientId)
-}
 use oneclient_common::escape_markup;
+
+/// Microsoft's own Minecraft Launcher app ID. Used when a build has no Azure app of
+/// Jace's (`JACE_MICROSOFT_CLIENT_ID`). It only works with the older login.live.com
+/// endpoints and their code sign-in (microsoft.com/link), because its redirect can't
+/// come back to this app. Microsoft hasn't approved it for other launchers, so it could
+/// stop working; Jace's own approved app ID is the long-term answer.
+const LIVE_CLIENT_ID: &str = "00000000402b5328";
+const LIVE_SCOPE: &str = "service::user.auth.xboxlive.com::MBI_SSL";
+const LIVE_DEVICE_CODE_URL: &str = "https://login.live.com/oauth20_connect.srf";
+const LIVE_TOKEN_URL: &str = "https://login.live.com/oauth20_token.srf";
 
 const DEVICE_CODE_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode";
 
 const AUTHORIZE_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize";
 
 const TOKEN_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
+
+/// Which Microsoft app and endpoints this build signs in with.
+struct MsaApp {
+    client_id: String,
+    device_code_url: &'static str,
+    token_url: &'static str,
+    scope: &'static str,
+    /// Prefix for the Xbox Live RPS ticket: `d=` for Azure tokens, none for login.live.com
+    ticket_prefix: &'static str,
+}
+
+fn app() -> MsaApp {
+    match microsoft_client_id() {
+        Some(client_id) => MsaApp {
+            client_id,
+            device_code_url: DEVICE_CODE_URL,
+            token_url: TOKEN_URL,
+            scope: MINECRAFT_SCOPES,
+            ticket_prefix: "d=",
+        },
+        None => MsaApp {
+            client_id: LIVE_CLIENT_ID.to_string(),
+            device_code_url: LIVE_DEVICE_CODE_URL,
+            token_url: LIVE_TOKEN_URL,
+            scope: LIVE_SCOPE,
+            ticket_prefix: "",
+        },
+    }
+}
+
+/// True when this build signs in with Microsoft's launcher ID, which only has the
+/// code sign-in: the "browser" button then opens microsoft.com/link with the code filled in.
+pub fn uses_code_sign_in_only() -> bool {
+    microsoft_client_id().is_none()
+}
+
+/// The page that takes the sign-in code, with the code already filled in.
+pub fn device_page(device: &DeviceCodeLogin) -> String {
+    let mut url = Url::parse(&device.verification_uri)
+        .unwrap_or_else(|_| Url::parse("https://www.microsoft.com/link").expect("valid url"));
+    url.query_pairs_mut().append_pair("otc", &device.user_code);
+    url.to_string()
+}
 
 const AUTH_STEPS: u64 = 5;
 
@@ -121,7 +170,7 @@ pub async fn begin_browser_login(
     let code_challenge = pkce_challenge(&pkce_verifier);
     let csrf_state = random_token();
 
-    let client_id = client_id()?;
+    let client_id = app().client_id;
     let mut url = Url::parse(AUTHORIZE_URL).expect("authorize url is valid");
     url.query_pairs_mut()
         .append_pair("client_id", &client_id)
@@ -313,7 +362,7 @@ async fn exchange_auth_code(
     code: &str,
     pending: &PendingBrowserLogin,
 ) -> Result<MsaToken, MinecraftAuthError> {
-    let client_id = client_id()?;
+    let client_id = app().client_id;
     let body = [
         ("client_id", client_id.as_str()),
         ("grant_type", "authorization_code"),
@@ -367,15 +416,18 @@ pub async fn refresh_microsoft_account(
 
 #[tracing::instrument(level = "debug", skip_all)]
 async fn request_device_code(client: &Client) -> Result<DeviceCodeLogin, MinecraftAuthError> {
-    let client_id = client_id()?;
-    let body = [
-        ("client_id", client_id.as_str()),
-        ("scope", MINECRAFT_SCOPES),
+    let app = app();
+    let mut body = vec![
+        ("client_id", app.client_id.as_str()),
+        ("scope", app.scope),
     ];
+    if app.device_code_url == LIVE_DEVICE_CODE_URL {
+        body.push(("response_type", "device_code"));
+    }
 
     let res = auth_retry(|| {
         client
-            .post(DEVICE_CODE_URL)
+            .post(app.device_code_url)
             .header("Accept", "application/json")
             .form(&body)
             .send()
@@ -397,7 +449,8 @@ async fn poll_device_token(
     let deadline = Utc::now() + chrono::TimeDelta::seconds(flow.expires_in as i64);
     let mut interval_secs = flow.interval.max(5);
 
-    let client_id = client_id()?;
+    let app = app();
+    let client_id = app.client_id.clone();
 
     loop {
         if Utc::now() >= deadline {
@@ -412,7 +465,7 @@ async fn poll_device_token(
 
         let res = auth_retry(|| {
             client
-                .post(TOKEN_URL)
+                .post(app.token_url)
                 .header("Accept", "application/json")
                 .form(&body)
                 .send()
@@ -478,17 +531,17 @@ async fn refresh_msa_token(
     client: &Client,
     refresh_token: &str,
 ) -> Result<MsaToken, MinecraftAuthError> {
-    let client_id = client_id()?;
+    let app = app();
     let body = [
-        ("client_id", client_id.as_str()),
+        ("client_id", app.client_id.as_str()),
         ("refresh_token", refresh_token),
         ("grant_type", "refresh_token"),
-        ("scope", MINECRAFT_SCOPES),
+        ("scope", app.scope),
     ];
 
     let res = auth_retry(|| {
         client
-            .post(TOKEN_URL)
+            .post(app.token_url)
             .header("Accept", "application/json")
             .form(&body)
             .send()
@@ -545,7 +598,7 @@ async fn account_from_msa_token(
     msa: MsaToken,
     on_progress: impl Fn(&str, u64, u64),
 ) -> Result<MinecraftAccount, MinecraftAuthError> {
-    let rps_ticket = format!("d={}", msa.access_token);
+    let rps_ticket = format!("{}{}", app().ticket_prefix, msa.access_token);
     on_progress("Authenticating with Xbox Live", 1, AUTH_STEPS);
     let xbl = xbl_authenticate(client, &rps_ticket).await?;
     on_progress("Authorizing access (XSTS)", 2, AUTH_STEPS);
@@ -865,4 +918,29 @@ where
     }
 
     resp
+}
+
+#[cfg(test)]
+mod live_tests {
+    use super::*;
+
+    #[test]
+    fn the_code_page_has_the_code_filled_in() {
+        let device = DeviceCodeLogin {
+            user_code: "ABCD1234".into(),
+            device_code: "x".into(),
+            verification_uri: "https://www.microsoft.com/link".into(),
+            expires_in: 900,
+            interval: 5,
+            message: String::new(),
+        };
+        assert_eq!(device_page(&device), "https://www.microsoft.com/link?otc=ABCD1234");
+    }
+
+    #[test]
+    fn a_live_device_code_answer_parses_without_a_message() {
+        let raw = r#"{"user_code":"ZM4K39N2","device_code":"d","verification_uri":"https://www.microsoft.com/link","interval":5,"expires_in":900}"#;
+        let device: DeviceCodeLogin = serde_json::from_str(raw).unwrap();
+        assert!(device.message.is_empty());
+    }
 }
