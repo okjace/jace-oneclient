@@ -56,7 +56,8 @@ jobs:
             formats: app,dmg
             arch: arm64
           - name: macOS (Intel)
-            os: macos-latest
+            # GitHub's Intel Macs: a separate queue from macos-latest, and a native build
+            os: macos-15-intel
             target: x86_64-apple-darwin
             formats: app,dmg
             arch: x64
