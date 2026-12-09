@@ -1,23 +1,30 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use tokio::sync::Mutex;
+use uuid::Uuid;
 
 use oneclient_auth::MinecraftAccount;
 
-use crate::session::build_http_client;
+use crate::session::{build_socket_client, login, refresh};
 use crate::{PlusError, REQUEST_TIMEOUT, base_url, plus_blocked};
 
+pub(crate) const TOKEN_LIFETIME: Duration = Duration::from_secs(100 * 60);
+const TOKEN_EXPIRY: Duration = Duration::from_secs(115 * 60);
 const HANDOFF_TIMEOUT: Duration = Duration::from_secs(5);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
 static CLIENT: LazyLock<Result<reqwest::Client, String>> =
-    LazyLock::new(|| build_http_client().map_err(|err| err.to_string()));
+    LazyLock::new(|| build_socket_client().map_err(|err| err.to_string()));
 
+type CachedTokens = HashMap<(String, Uuid), (String, Instant)>;
+
+static TOKENS: LazyLock<Mutex<CachedTokens>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
@@ -257,15 +264,37 @@ pub(crate) fn client() -> Result<&'static reqwest::Client, PlusError> {
         .map_err(|err| PlusError::Client(err.clone()))
 }
 
-/// Poly+'s own sign-in. Everything that used it (cosmetics, the store, parties, cloud
-/// sync and cluster sharing) is a Polyfrost service, so Jace OneClient turns it off
-/// instead of copying or unlocking it. Friends and messages use Jace Social (`jace.rs`).
-#[allow(clippy::unused_async)]
 pub(crate) async fn token_for(
-    _account: &MinecraftAccount,
-    _stale: Option<&str>,
+    account: &MinecraftAccount,
+    stale: Option<&str>,
 ) -> Result<String, PlusError> {
-    Err(PlusError::Unavailable)
+    let key = (base_url(), account.id);
+    let mut tokens = TOKENS.lock().await;
+    let cached = tokens
+        .get(&key)
+        .filter(|(token, _)| stale != Some(token.as_str()))
+        .cloned();
+    if let Some((token, issued)) = &cached
+        && issued.elapsed() < TOKEN_LIFETIME
+    {
+        return Ok(token.clone());
+    }
+
+    let renewable = cached
+        .filter(|(_, issued)| issued.elapsed() < TOKEN_EXPIRY)
+        .map(|(token, _)| token);
+    let token = match renewable {
+        Some(token) => match refresh(client()?, &token).await {
+            Ok(token) => token,
+            Err(err) if err.status().is_some_and(|status| (400..500).contains(&status)) => {
+                login(client()?, account).await?
+            }
+            Err(err) => return Err(err),
+        },
+        None => login(client()?, account).await?,
+    };
+    tokens.insert(key, (token.clone(), Instant::now()));
+    Ok(token)
 }
 
 pub async fn launch_token(account: &MinecraftAccount) -> Option<String> {
@@ -281,6 +310,13 @@ pub async fn launch_token(account: &MinecraftAccount) -> Option<String> {
         }
         Err(_) => None,
     }
+}
+
+pub(crate) async fn forget_token(account: Uuid) {
+    TOKENS
+        .lock()
+        .await
+        .retain(|(_, owner), _| *owner != account);
 }
 
 pub(crate) async fn send_authorized(

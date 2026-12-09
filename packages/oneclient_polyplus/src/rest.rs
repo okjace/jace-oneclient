@@ -1,182 +1,130 @@
-//! The chat screens' calls, answered by Jace Social (see `jace.rs`): friends, direct
-//! messages, group chats and presence. Game invites and "special chat" were Poly+
-//! features Jace Social doesn't have, so those stay empty.
+//! What the chat screens call. Poly+ (Polyfrost's service, as in OneClient) is always
+//! there; Jace Social joins it when the player turns it on. Lists are combined, and
+//! anything about one chat or request goes to the service it came from: Jace Social's
+//! chats have their own numbers (`jace::chat_for`), everything else is Poly+'s.
 
-use chrono::Utc;
-use reqwest::Method;
 use uuid::Uuid;
 
-use oneclient_auth::MinecraftAccount;
-
-use crate::jace::{self, Chat, Group, Profile, RawGroupMessage, RawMessage};
+use crate::jace;
 use crate::models::{
-    BlockedPlayer, CursorPage, Friend, FriendRequest, GroupKind, GroupMessage, GroupSummary,
-    IncomingSessionInvite, PlayerStatus, RelationshipKind, ResolvedPlayer, SpecialChatStatus,
+    BlockedPlayer, CursorPage, Friend, FriendRequest, GroupMessage, GroupSummary,
+    IncomingSessionInvite, PlayerStatus, ResolvedPlayer, SpecialChatStatus,
 };
-use crate::{PlusClient, PlusError, session};
+use crate::{PlusClient, PlusError, jace_blocked};
 
-fn summary(profile: &Profile) -> GroupSummary {
-    GroupSummary {
-        id: jace::chat_id(profile.id),
-        kind: GroupKind::Dm,
-        name: None,
-        members: vec![profile.id],
-        last_message: None,
-        unread: profile.unread > 0,
-        special: false,
-        awaiting_reply: false,
-    }
+/// Which service a chat or friend request number belongs to.
+fn is_jace(id: i32) -> bool {
+    jace::chat_for(id).is_ok()
 }
 
-fn group_summary(group: &Group) -> GroupSummary {
-    GroupSummary {
-        id: jace::group_chat_id(group.id),
-        kind: GroupKind::Group,
-        name: Some(group.name.clone()),
-        members: group.members.clone(),
-        last_message: None,
-        unread: group.unread > 0,
-        special: false,
-        awaiting_reply: false,
-    }
+/// Jace Social is on (and allowed) for this list.
+fn jace_on() -> bool {
+    !jace_blocked()
 }
 
-fn group_message(raw: RawGroupMessage) -> GroupMessage {
-    GroupMessage {
-        id: raw.id,
-        sender: raw.sender_id(),
-        content: raw.body,
-        sent_at: raw.created_at,
-        edited_at: raw.edited_at,
-        session_invite: None,
-    }
+/// A Jace Social failure shouldn't hide the Poly+ part of a list.
+fn or_empty<T: Default>(what: &str, result: Result<T, PlusError>) -> T {
+    result.unwrap_or_else(|err| {
+        tracing::debug!("[jace] {what}: {err}");
+        T::default()
+    })
 }
 
-fn group_path(group: Uuid) -> String {
-    format!("/api/v1/groups/{group}")
-}
-
-fn message(raw: RawMessage) -> GroupMessage {
-    GroupMessage {
-        id: raw.id,
-        sender: raw.sender_id(),
-        content: raw.body,
-        sent_at: raw.created_at,
-        edited_at: raw.edited_at,
-        session_invite: None,
+/// Friends on both services appear once.
+fn merge_friends(mut poly: Vec<Friend>, jace: Vec<Friend>) -> Vec<Friend> {
+    for friend in jace {
+        if !poly.iter().any(|f| f.player == friend.player) {
+            poly.push(friend);
+        }
     }
+    poly
 }
 
 impl PlusClient {
-    /// Every conversation at once (Jace Social doesn't page them): unread first, then
-    /// people who are online, then by name. The Jace bot stays on top.
+    /// Conversations, one page at a time. Jace Social's (when on) come first on the first
+    /// page; later pages are Poly+'s.
     pub async fn groups_page(
         &self,
-        _cursor: Option<&str>,
-        _limit: u64,
+        cursor: Option<&str>,
+        limit: u64,
     ) -> Result<CursorPage<GroupSummary>, PlusError> {
-        let account = self.account().await?;
-        let (roster, groups) = tokio::join!(jace::roster(&account), jace::groups(&account));
-        let roster = roster?;
-        // Group chats are newer than Jace OneClient's first Jace Social version; a server
-        // without them still gives the direct messages
-        let groups = groups.unwrap_or_else(|err| {
-            tracing::debug!("[jace] no group chats: {err}");
-            Vec::new()
-        });
-        let mut people: Vec<&Profile> = roster.friends.iter().chain(roster.others.iter()).collect();
-        people.sort_by(|a, b| {
-            (b.unread > 0)
-                .cmp(&(a.unread > 0))
-                .then(b.online.cmp(&a.online))
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-        });
-        let mut items: Vec<GroupSummary> = roster.jace.iter().map(summary).collect();
-        items.extend(groups.iter().filter(|g| g.unread > 0).map(group_summary));
-        items.extend(people.iter().filter(|p| p.unread > 0).map(|p| summary(p)));
-        items.extend(groups.iter().filter(|g| g.unread == 0).map(group_summary));
-        items.extend(people.iter().filter(|p| p.unread == 0).map(|p| summary(p)));
-        Ok(CursorPage {
-            items,
-            cursor: None,
-        })
+        if !jace_on() || cursor.is_some() {
+            return self.poly_groups_page(cursor, limit).await;
+        }
+        let (poly, jace) = tokio::join!(
+            self.poly_groups_page(cursor, limit),
+            self.jace_groups_page(None, limit)
+        );
+        let jace = or_empty("chats", jace.map(|page| page.items));
+        let mut page = match poly {
+            Ok(page) => page,
+            // Poly+ down or declined: Jace Social's chats still show
+            Err(err) if !jace.is_empty() => {
+                tracing::debug!("[plus] chats: {err}");
+                CursorPage {
+                    items: Vec::new(),
+                    cursor: None,
+                }
+            }
+            Err(err) => return Err(err),
+        };
+        let mut items = jace;
+        items.append(&mut page.items);
+        page.items = items;
+        Ok(page)
     }
 
+    /// A direct message opens on Poly+, or on Jace Social for someone who is only a
+    /// Jace Social friend.
     pub async fn open_direct_message(&self, player: Uuid) -> Result<GroupSummary, PlusError> {
-        let roster = jace::roster(&self.account().await?).await?;
-        let known = roster.chats().find(|profile| profile.id == player).cloned();
-        Ok(summary(&known.unwrap_or(Profile {
-            id: player,
-            name: String::new(),
-            online: false,
-            unread: 0,
-        })))
+        if jace_on() && self.jace_only_friend(player).await {
+            return self.jace_open_direct_message(player).await;
+        }
+        self.poly_open_direct_message(player).await
     }
 
-    /// A group chat with friends (up to 10 people including you). Jace Social names it
-    /// after its members when `name` is empty.
+    /// New group chats go to Poly+, unless every member is a Jace Social friend only.
     pub async fn create_group(
         &self,
         name: &str,
         members: &[Uuid],
     ) -> Result<GroupSummary, PlusError> {
-        #[derive(serde::Deserialize)]
-        struct Created {
-            group: CreatedGroup,
+        if jace_on() && !members.is_empty() {
+            let mut all_jace = true;
+            for member in members {
+                if !self.jace_only_friend(*member).await {
+                    all_jace = false;
+                    break;
+                }
+            }
+            if all_jace {
+                return self.jace_create_group(name, members).await;
+            }
         }
-        #[derive(serde::Deserialize)]
-        struct CreatedGroup {
-            id: Uuid,
-            name: String,
-        }
-        let account = self.account().await?;
-        let body = serde_json::json!({
-            "name": name.trim(),
-            "members": members.iter().map(|m| m.simple().to_string()).collect::<Vec<_>>(),
-        });
-        let created: Created =
-            jace::json(&account, Method::POST, "/api/v1/groups", Some(&body)).await?;
-        let mut everyone = vec![account.id];
-        everyone.extend(members.iter().copied().filter(|m| *m != account.id));
-        Ok(group_summary(&Group {
-            id: created.group.id,
-            name: created.group.name,
-            members: everyone,
-            unread: 0,
-            last_message_at: None,
-        }))
+        self.poly_create_group(name, members).await
     }
 
     pub async fn rename_group(&self, group_id: i32, name: &str) -> Result<(), PlusError> {
-        let group = self.group(group_id)?;
-        let body = serde_json::json!({ "name": name.trim() });
-        jace::send(&self.account().await?, Method::PATCH, &group_path(group), Some(&body)).await?;
-        Ok(())
+        if is_jace(group_id) {
+            self.jace_rename_group(group_id, name).await
+        } else {
+            self.poly_rename_group(group_id, name).await
+        }
     }
 
     pub async fn add_member(&self, group_id: i32, player: Uuid) -> Result<(), PlusError> {
-        let group = self.group(group_id)?;
-        let body = serde_json::json!({ "uuid": player.simple().to_string() });
-        let path = format!("{}/members", group_path(group));
-        jace::send(&self.account().await?, Method::POST, &path, Some(&body)).await?;
-        Ok(())
+        if is_jace(group_id) {
+            self.jace_add_member(group_id, player).await
+        } else {
+            self.poly_add_member(group_id, player).await
+        }
     }
 
-    /// Your own ID leaves the group; the owner can remove anyone else.
     pub async fn remove_member(&self, group_id: i32, player: Uuid) -> Result<(), PlusError> {
-        let group = self.group(group_id)?;
-        let path = format!("{}/members?uuid={}", group_path(group), player.simple());
-        jace::send(&self.account().await?, Method::DELETE, &path, None).await?;
-        Ok(())
-    }
-
-    fn group(&self, group_id: i32) -> Result<Uuid, PlusError> {
-        match jace::chat_for(group_id)? {
-            Chat::Group(group) => Ok(group),
-            Chat::Player(_) => Err(PlusError::Rejected {
-                code: "not_a_group".to_string(),
-                message: "That's a direct message, not a group chat.".to_string(),
-            }),
+        if is_jace(group_id) {
+            self.jace_remove_member(group_id, player).await
+        } else {
+            self.poly_remove_member(group_id, player).await
         }
     }
 
@@ -184,53 +132,25 @@ impl PlusClient {
         &self,
         group_id: i32,
         before: Option<i64>,
-        _limit: Option<u64>,
+        limit: Option<u64>,
     ) -> Result<Vec<GroupMessage>, PlusError> {
-        let account = self.account().await?;
-        Ok(match jace::chat_for(group_id)? {
-            Chat::Player(player) => jace::history(&account, player, before)
-                .await?
-                .into_iter()
-                .map(message)
-                .collect(),
-            Chat::Group(group) => jace::group_history(&account, group, before)
-                .await?
-                .into_iter()
-                .map(group_message)
-                .collect(),
-        })
+        if is_jace(group_id) {
+            self.jace_messages(group_id, before, limit).await
+        } else {
+            self.poly_messages(group_id, before, limit).await
+        }
     }
 
     pub async fn send_message(
         &self,
         group_id: i32,
         content: &str,
-        _idempotency_key: Uuid,
+        idempotency_key: Uuid,
     ) -> Result<GroupMessage, PlusError> {
-        #[derive(serde::Deserialize)]
-        struct Sent {
-            message: RawMessage,
-        }
-        #[derive(serde::Deserialize)]
-        struct SentToGroup {
-            message: RawGroupMessage,
-        }
-        let account = self.account().await?;
-        match jace::chat_for(group_id)? {
-            Chat::Player(player) => {
-                let body =
-                    serde_json::json!({ "to": player.simple().to_string(), "body": content });
-                let sent: Sent =
-                    jace::json(&account, Method::POST, "/api/v1/messages", Some(&body)).await?;
-                Ok(message(sent.message))
-            }
-            Chat::Group(group) => {
-                let body = serde_json::json!({ "body": content });
-                let path = format!("/api/v1/channels/{group}/messages");
-                let sent: SentToGroup =
-                    jace::json(&account, Method::POST, &path, Some(&body)).await?;
-                Ok(group_message(sent.message))
-            }
+        if is_jace(group_id) {
+            self.jace_send_message(group_id, content, idempotency_key).await
+        } else {
+            self.poly_send_message(group_id, content, idempotency_key).await
         }
     }
 
@@ -240,253 +160,223 @@ impl PlusClient {
         message_id: i64,
         content: &str,
     ) -> Result<GroupMessage, PlusError> {
-        let account = self.account().await?;
-        let body = serde_json::json!({ "body": content });
-        jace::send(
-            &account,
-            Method::PATCH,
-            &message_path(group_id, message_id)?,
-            Some(&body),
-        )
-        .await?;
-        let now = Utc::now().fixed_offset();
-        Ok(GroupMessage {
-            id: message_id,
-            sender: account.id,
-            content: content.to_string(),
-            sent_at: now,
-            edited_at: Some(now),
-            session_invite: None,
-        })
+        if is_jace(group_id) {
+            self.jace_edit_message(group_id, message_id, content).await
+        } else {
+            self.poly_edit_message(group_id, message_id, content).await
+        }
     }
 
     pub async fn delete_message(&self, group_id: i32, message_id: i64) -> Result<(), PlusError> {
-        jace::send(
-            &self.account().await?,
-            Method::DELETE,
-            &message_path(group_id, message_id)?,
-            None,
-        )
-        .await?;
-        Ok(())
+        if is_jace(group_id) {
+            self.jace_delete_message(group_id, message_id).await
+        } else {
+            self.poly_delete_message(group_id, message_id).await
+        }
     }
 
-    pub async fn mark_read(&self, group_id: i32, _message_id: i64) -> Result<(), PlusError> {
-        let account = self.account().await?;
-        match jace::chat_for(group_id)? {
-            Chat::Player(player) => {
-                let body = serde_json::json!({ "with": player.simple().to_string() });
-                jace::send(&account, Method::POST, "/api/v1/messages/read", Some(&body)).await?;
-            }
-            Chat::Group(group) => {
-                let path = format!("/api/v1/channels/{group}/read");
-                jace::send(&account, Method::POST, &path, Some(&serde_json::json!({}))).await?;
-            }
+    pub async fn mark_read(&self, group_id: i32, message_id: i64) -> Result<(), PlusError> {
+        if is_jace(group_id) {
+            self.jace_mark_read(group_id, message_id).await
+        } else {
+            self.poly_mark_read(group_id, message_id).await
         }
-        Ok(())
     }
 
     pub async fn friends(&self) -> Result<Vec<Friend>, PlusError> {
-        let roster = jace::roster(&self.account().await?).await?;
-        let now = Utc::now().fixed_offset();
-        Ok(roster
-            .friends
-            .iter()
-            .map(|friend| Friend {
-                player: friend.id,
-                kind: RelationshipKind::Friend,
-                since: now,
-                online: friend.online,
-            })
-            .collect())
+        if !jace_on() {
+            return self.poly_friends().await;
+        }
+        let (poly, jace) = tokio::join!(self.poly_friends(), self.jace_friends());
+        let jace = or_empty("friends", jace);
+        match poly {
+            Ok(poly) => Ok(merge_friends(poly, jace)),
+            Err(err) if !jace.is_empty() => {
+                tracing::debug!("[plus] friends: {err}");
+                Ok(jace)
+            }
+            Err(err) => Err(err),
+        }
     }
 
+    /// Removes them on both services.
     pub async fn remove_friend(&self, player: Uuid) -> Result<(), PlusError> {
-        self.drop_relation(player).await
+        let poly = self.poly_remove_friend(player).await;
+        if jace_on() && self.is_jace_friend(player).await {
+            let jace = self.jace_remove_friend(player).await;
+            return poly.or(jace);
+        }
+        poly
     }
 
     pub async fn incoming_requests(&self) -> Result<Vec<FriendRequest>, PlusError> {
-        let roster = jace::roster(&self.account().await?).await?;
-        Ok(requests(&roster.incoming))
+        let mut requests = self.poly_incoming_requests().await?;
+        if jace_on() {
+            requests.extend(or_empty("requests", self.jace_incoming_requests().await));
+        }
+        Ok(requests)
     }
 
     pub async fn outgoing_requests(&self) -> Result<Vec<FriendRequest>, PlusError> {
-        let roster = jace::roster(&self.account().await?).await?;
-        Ok(requests(&roster.outgoing))
+        let mut requests = self.poly_outgoing_requests().await?;
+        if jace_on() {
+            requests.extend(or_empty("requests", self.jace_outgoing_requests().await));
+        }
+        Ok(requests)
     }
 
-    /// Jace Social takes a Minecraft name (#name) even for players who haven't used it yet,
-    /// so a known name is sent rather than the ID.
+    /// Friend requests go to Poly+, and to Jace Social too when it's on, so the player
+    /// is found on whichever they use. It worked if either took it.
     pub async fn send_friend_request(
         &self,
         player: Uuid,
     ) -> Result<Option<FriendRequest>, PlusError> {
-        let account = self.account().await?;
-        let name = match jace::known_name_for(player) {
-            Some(name) => Some(name),
-            None => jace::minecraft_name(player).await,
-        };
-        let body = match name {
-            Some(name) => serde_json::json!({ "name": format!("#{name}") }),
-            None => serde_json::json!({ "uuid": player.simple().to_string() }),
-        };
-        jace::send(&account, Method::POST, "/api/v1/friends", Some(&body)).await?;
-        Ok(Some(FriendRequest {
-            id: jace::chat_id(player),
-            player,
-            created_at: Utc::now().fixed_offset(),
-        }))
+        let poly = self.poly_send_friend_request(player).await;
+        if !jace_on() {
+            return poly;
+        }
+        let jace = self.jace_send_friend_request(player).await;
+        match (poly, jace) {
+            (Ok(request), _) => Ok(request),
+            (Err(_), Ok(request)) => Ok(request),
+            (Err(err), Err(_)) => Err(err),
+        }
     }
 
     pub async fn accept_request(&self, request_id: i32) -> Result<(), PlusError> {
-        self.respond(request_id, true).await
+        if is_jace(request_id) {
+            self.jace_accept_request(request_id).await
+        } else {
+            self.poly_accept_request(request_id).await
+        }
     }
 
     pub async fn decline_request(&self, request_id: i32) -> Result<(), PlusError> {
-        self.respond(request_id, false).await
-    }
-
-    /// Game invites ran through the Poly+ mod; Jace Social has none.
-    pub async fn incoming_session_invites(&self) -> Result<Vec<IncomingSessionInvite>, PlusError> {
-        Ok(Vec::new())
-    }
-
-    pub async fn decline_session_invite(&self, _invite_id: i32) -> Result<(), PlusError> {
-        Ok(())
+        if is_jace(request_id) {
+            self.jace_decline_request(request_id).await
+        } else {
+            self.poly_decline_request(request_id).await
+        }
     }
 
     pub async fn cancel_request(&self, request_id: i32) -> Result<(), PlusError> {
-        self.drop_relation(jace::player_for(request_id)?).await
+        if is_jace(request_id) {
+            self.jace_cancel_request(request_id).await
+        } else {
+            self.poly_cancel_request(request_id).await
+        }
+    }
+
+    pub async fn incoming_session_invites(&self) -> Result<Vec<IncomingSessionInvite>, PlusError> {
+        self.poly_incoming_session_invites().await
+    }
+
+    pub async fn decline_session_invite(&self, invite_id: i32) -> Result<(), PlusError> {
+        self.poly_decline_session_invite(invite_id).await
     }
 
     pub async fn blocked(&self) -> Result<Vec<BlockedPlayer>, PlusError> {
-        Ok(Vec::new())
+        self.poly_blocked().await
     }
 
-    pub async fn block(&self, _player: Uuid) -> Result<(), PlusError> {
-        Err(PlusError::Rejected {
-            code: "unsupported".to_string(),
-            message: "Blocking isn't in Jace OneClient yet. Remove them as a friend, or block them in the Jace Social app.".to_string(),
-        })
+    /// Blocking is Poly+'s (block on Jace Social in its own app).
+    pub async fn block(&self, player: Uuid) -> Result<(), PlusError> {
+        self.poly_block(player).await
     }
 
-    pub async fn unblock(&self, _player: Uuid) -> Result<(), PlusError> {
-        Ok(())
+    pub async fn unblock(&self, player: Uuid) -> Result<(), PlusError> {
+        self.poly_unblock(player).await
     }
 
     pub async fn special_chat(&self) -> Result<SpecialChatStatus, PlusError> {
-        Ok(SpecialChatStatus::default())
+        self.poly_special_chat().await
     }
 
-    /// Jace Social shows you online while the launcher is open (see `session.rs`).
     pub async fn status(&self) -> Result<PlayerStatus, PlusError> {
-        Ok(if crate::appear_offline() {
-            PlayerStatus::Offline
-        } else {
-            PlayerStatus::Online
-        })
+        self.poly_status().await
     }
 
+    /// Online or appear offline, on both services.
     pub async fn set_status(&self, status: PlayerStatus) -> Result<(), PlusError> {
-        let online = status == PlayerStatus::Online;
-        crate::set_appear_offline(!online);
-        jace::report_presence(&self.account().await?, online).await
+        // remembered even while Jace Social is off, for when it's turned on
+        crate::set_appear_offline(status != PlayerStatus::Online);
+        let poly = self.poly_set_status(status).await;
+        if jace_on() {
+            let _ = or_empty("status", self.jace_set_status(status).await);
+        }
+        poly
     }
 
+    /// Names from Poly+, then Jace Social (and Mojang) for anyone it didn't know.
     pub async fn resolve_players(&self, ids: &[Uuid]) -> Result<Vec<ResolvedPlayer>, PlusError> {
-        let account = self.account().await.ok();
-        let mut resolved = Vec::with_capacity(ids.len());
-        for id in ids {
-            let mut name = jace::name_of(*id);
-            if name.is_none()
-                && let Some(account) = &account
-            {
-                name = jace::jace_name(account, *id).await;
+        let mut resolved = match self.poly_resolve_players(ids).await {
+            Ok(resolved) => resolved,
+            Err(err) if jace_on() => {
+                tracing::debug!("[plus] names: {err}");
+                Vec::new()
             }
-            if name.is_none() {
-                name = jace::minecraft_name(*id).await;
-            }
-            if let Some(username) = name {
-                resolved.push(ResolvedPlayer { id: *id, username });
+            Err(err) => return Err(err),
+        };
+        if jace_on() {
+            let missing: Vec<Uuid> = ids
+                .iter()
+                .copied()
+                .filter(|id| !resolved.iter().any(|r| r.id == *id))
+                .collect();
+            if !missing.is_empty() {
+                resolved.extend(or_empty("names", self.jace_resolve_players(&missing).await));
             }
         }
         Ok(resolved)
     }
 
     pub async fn lookup_username(&self, username: &str) -> Result<Option<Uuid>, PlusError> {
-        jace::minecraft_id(username).await
-    }
-
-    async fn respond(&self, request_id: i32, accept: bool) -> Result<(), PlusError> {
-        let player = jace::player_for(request_id)?;
-        let body = serde_json::json!({ "uuid": player.simple().to_string(), "accept": accept });
-        jace::send(
-            &self.account().await?,
-            Method::POST,
-            "/api/v1/friends/respond",
-            Some(&body),
-        )
-        .await?;
-        Ok(())
-    }
-
-    async fn drop_relation(&self, player: Uuid) -> Result<(), PlusError> {
-        jace::send(
-            &self.account().await?,
-            Method::DELETE,
-            &format!("/api/v1/friends?uuid={}", player.simple()),
-            None,
-        )
-        .await?;
-        Ok(())
-    }
-
-    async fn account(&self) -> Result<MinecraftAccount, PlusError> {
-        session::current_account(&self.auth)
-            .await?
-            .ok_or(PlusError::NoAccount)
-    }
-}
-
-fn requests(people: &[Profile]) -> Vec<FriendRequest> {
-    let now = Utc::now().fixed_offset();
-    people
-        .iter()
-        .map(|person| FriendRequest {
-            id: jace::chat_id(person.id),
-            player: person.id,
-            created_at: now,
-        })
-        .collect()
-}
-
-/// Direct messages and group messages are edited and deleted at different addresses.
-fn message_path(group_id: i32, message_id: i64) -> Result<String, PlusError> {
-    Ok(match jace::chat_for(group_id)? {
-        Chat::Player(_) => format!("/api/v1/messages/direct/{message_id}"),
-        Chat::Group(_) => format!("/api/v1/messages/{message_id}"),
-    })
-}
-
-/// Jace Social in the browser: every chat, group and call, from any computer.
-#[must_use]
-pub fn web_link() -> String {
-    format!("{}/app", crate::base_url().trim_end_matches('/'))
-}
-
-/// A link that starts a call with this chat on the Jace Social website: a direct call to
-/// the friend, or the group chat's voice room. None for a chat the app doesn't know.
-#[must_use]
-pub fn call_link(group_id: i32, title: &str) -> Option<String> {
-    let name = jace::urlencode(title);
-    Some(match jace::chat_for(group_id).ok()? {
-        // #profile opens their profile (with its Call button) on websites from before #call
-        // the Jace bot answers messages, not calls
-        Chat::Player(player) if player == Uuid::from_u128(0xace) => return None,
-        Chat::Player(player) => {
-            let id = player.simple();
-            format!("{}#profile={id}&call={id}&name={name}", web_link())
+        match self.poly_lookup_username(username).await {
+            Ok(Some(id)) => Ok(Some(id)),
+            poly if jace_on() => match self.jace_lookup_username(username).await {
+                Ok(Some(id)) => Ok(Some(id)),
+                _ => poly,
+            },
+            poly => poly,
         }
-        Chat::Group(group) => format!("{}#join_voice={group}&server=&name={name}", web_link()),
-    })
+    }
+
+    async fn is_jace_friend(&self, player: Uuid) -> bool {
+        or_empty("friends", self.jace_friends().await)
+            .iter()
+            .any(|f| f.player == player)
+    }
+
+    /// A Jace Social friend who isn't a Poly+ friend.
+    async fn jace_only_friend(&self, player: Uuid) -> bool {
+        if !self.is_jace_friend(player).await {
+            return false;
+        }
+        !self
+            .poly_friends()
+            .await
+            .is_ok_and(|friends| friends.iter().any(|f| f.player == player))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::RelationshipKind;
+
+    fn friend(id: u128) -> Friend {
+        Friend {
+            player: Uuid::from_u128(id),
+            kind: RelationshipKind::Friend,
+            since: chrono::Utc::now().fixed_offset(),
+            online: false,
+        }
+    }
+
+    #[test]
+    fn friends_on_both_services_appear_once() {
+        let merged = merge_friends(vec![friend(1), friend(2)], vec![friend(2), friend(3)]);
+        let ids: Vec<u128> = merged.iter().map(|f| f.player.as_u128()).collect();
+        assert_eq!(ids, vec![1, 2, 3]);
+    }
 }

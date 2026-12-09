@@ -61,6 +61,8 @@ pub struct LauncherSettings {
     pub auto_update: bool,
     pub crash_reporting: bool,
     pub discord_enabled: bool,
+    /// Jace Social next to Poly+ for friends and chat. Opt-in.
+    pub jace_social: bool,
     pub max_concurrent_requests: usize,
     pub global_game_settings: GameSettingsProfile,
     pub allow_parallel_running_clusters: bool,
@@ -138,6 +140,7 @@ impl Default for LauncherSettings {
             auto_update: true,
             crash_reporting: true,
             discord_enabled: true,
+            jace_social: false,
             max_concurrent_requests: 25,
             global_game_settings: GameSettingsProfile::default_global_profile(),
             allow_parallel_running_clusters: true,

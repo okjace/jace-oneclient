@@ -6,7 +6,6 @@ use crate::domain::{ContentType, ProviderId};
 use crate::error::{PathsError, PathsResult};
 
 // Its own folder, so Jace OneClient never shares data with an install of Polyfrost's OneClient
-const QUALIFIER: &str = "company";
 const ORGANIZATION: &str = "Jace";
 
 #[cfg(not(debug_assertions))]

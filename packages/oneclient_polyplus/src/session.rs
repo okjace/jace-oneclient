@@ -1,26 +1,43 @@
-//! Keeps the chat screens current with Jace Social. Poly+ pushed changes over a
-//! websocket; Jace Social is read every 20 seconds instead (one small request), and
-//! anything that changed is put on the event bus in the shapes the screens expect.
-//! It also tells Jace Social the launcher is open, every 2 minutes, as its API asks.
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use std::time::Duration;
-
+use bytes::Bytes;
+use futures_util::{SinkExt, TryStreamExt};
+use rand::Rng;
+use reqwest::StatusCode;
+use reqwest::header::{HeaderMap, RETRY_AFTER};
+use reqwest_websocket::{Message, Upgrade};
 use uuid::Uuid;
 
 use oneclient_auth::MinecraftAccount;
-use oneclient_events::ChatEvent;
+use oneclient_events::{ChatEvent, EventBus};
+use oneclient_net::RequestError;
 
-use crate::jace::{self, Roster};
-use crate::{PlusClient, PlusError, appear_offline, base_url, plus_blocked, social_allowed};
+use crate::packets::{ClientboundPacket, ServerboundPacket};
+use crate::{
+    PlusClient, PlusError, REQUEST_TIMEOUT, api, base_url, colors, party, plus_blocked, social_allowed,
+};
 
-const POLL_INTERVAL: Duration = Duration::from_secs(20);
-/// Presence every 6 polls: 2 minutes
-const PRESENCE_EVERY: u32 = 6;
+const MOJANG_JOIN_URL: &str = "https://sessionserver.mojang.com/session/minecraft/join";
 
-const RETRY_DELAY: Duration = Duration::from_secs(20);
-const MAX_RETRY_DELAY: Duration = Duration::from_secs(300);
+const PING_INTERVAL: Duration = Duration::from_secs(30);
+
+const RECONNECT_DELAY: Duration = Duration::from_secs(15);
+const MAX_RECONNECT_DELAY: Duration = Duration::from_secs(300);
+
+const DEFAULT_LOGIN_PAUSE: Duration = Duration::from_secs(60);
+const MAX_LOGIN_PAUSE: Duration = Duration::from_secs(300);
+
+static LOGIN_PAUSED_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+
+const MAX_PLAYERS_PER_PACKET: usize = 64;
+const MAX_WATCHED_PLAYERS: usize = 512;
+
+#[derive(serde::Deserialize)]
+struct LoginResponse {
+    token: String,
+}
 
 enum Outcome {
     Connected,
@@ -29,19 +46,44 @@ enum Outcome {
     Restart,
 }
 
+enum Frame {
+    Ping,
+    Restart,
+    Watch,
+    Colors(colors::Request),
+    Message(Option<Message>),
+}
+
+enum Ended {
+    Closed,
+    Restart,
+}
+
 pub(crate) fn spawn(client: Arc<PlusClient>) {
     tokio::spawn(async move {
-        let mut delay = RETRY_DELAY;
+        let socket = match build_socket_client() {
+            Ok(socket) => socket,
+            Err(err) => {
+                tracing::error!("[plus] could not build the websocket client: {err}");
+                return;
+            }
+        };
+
+        let mut delay = RECONNECT_DELAY;
+
         loop {
             if plus_blocked() {
-                tracing::info!("[jace] Jace Social stays off: terms declined");
+                tracing::info!("[plus] ending the session: terms and privacy policy declined");
                 return;
             }
 
             let mut restart = client.restart_signal();
-            let outcome = session(&client, &mut restart).await;
+
+            let outcome = session(&client, &socket, &mut restart).await;
             let restarted = matches!(outcome, Outcome::Restart);
+
             delay = next_delay(&outcome, delay);
+
             if restarted {
                 continue;
             }
@@ -54,23 +96,24 @@ pub(crate) fn spawn(client: Arc<PlusClient>) {
     });
 }
 
-/// The HTTP client for Jace Social and Mojang
-pub(crate) fn build_http_client() -> Result<reqwest::Client, reqwest::Error> {
-    reqwest::Client::builder()
+pub(crate) fn build_socket_client() -> Result<reqwest::Client, reqwest::Error> {
+    let builder = reqwest::Client::builder()
         .tcp_keepalive(Some(Duration::from_secs(15)))
         .connect_timeout(Duration::from_secs(10))
-        .pool_idle_timeout(Duration::from_secs(30))
+        .http1_only()
         .tls_backend_rustls()
         .user_agent(format!(
-            "Jace OneClient {} (+https://github.com/okjace/jace-oneclient)",
-            env!("CARGO_PKG_VERSION")
-        ))
-        .no_hickory_dns()
-        .build()
+            "OneClient {} ({})",
+            env!("CARGO_PKG_VERSION"),
+            env!("CARGO_PKG_HOMEPAGE")
+        ));
+
+    builder.no_hickory_dns().build()
 }
 
 async fn session(
     client: &PlusClient,
+    socket: &reqwest::Client,
     restart: &mut tokio::sync::watch::Receiver<u64>,
 ) -> Outcome {
     let account = match current_account(&client.auth).await {
@@ -81,282 +124,270 @@ async fn session(
         }
         Err(err) => {
             client.set_session_account(None);
-            tracing::warn!("[jace] no account to sign in to Jace Social with: {err}");
+            tracing::warn!("[plus] no account to open a session for: {err}");
             return Outcome::Failed;
         }
     };
     client.set_session_account(Some(account.id));
 
+    let id = account.id;
     let mut connected = false;
-    let ended = run(client, &account, &mut connected, restart).await;
+    let mut restarted = false;
+
+    match run_session(client, socket, &account, &mut connected, restart).await {
+        Ok(Ended::Closed) => tracing::info!("[plus] session for {id} ended"),
+        Ok(Ended::Restart) => {
+            restarted = true;
+            tracing::info!("[plus] restarting the session for {id}");
+        }
+        Err(err) => {
+            if err.is_unauthorized() {
+                api::forget_token(id).await;
+            }
+            tracing::warn!("[plus] session for {id} failed: {err}");
+        }
+    }
 
     if connected {
-        if let Err(err) = jace::report_presence(&account, false).await {
-            tracing::debug!("[jace] could not show {} as offline: {err}", account.id);
-        }
         client
             .events
             .chat(ChatEvent::ConnectionChanged { connected: false });
     }
 
-    match ended {
-        Ok(()) => Outcome::Restart,
-        Err(err) => {
-            if err.is_unauthorized() {
-                jace::forget(account.id).await;
-            }
-            tracing::warn!("[jace] Jace Social for {} stopped: {err}", account.id);
-            if connected {
-                Outcome::Connected
-            } else {
-                Outcome::Failed
-            }
-        }
+    match (restarted, connected) {
+        (true, _) => Outcome::Restart,
+        (_, true) => Outcome::Connected,
+        _ => Outcome::Failed,
     }
 }
 
-/// Polls until the account, the endpoint or the consent changes (Ok) or a request fails.
-async fn run(
+async fn run_session(
     client: &PlusClient,
+    socket: &reqwest::Client,
     account: &MinecraftAccount,
     connected: &mut bool,
     restart: &mut tokio::sync::watch::Receiver<u64>,
-) -> Result<(), PlusError> {
-    let endpoint = base_url();
-    let mut poll = tokio::time::interval(POLL_INTERVAL);
-    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+) -> Result<Ended, PlusError> {
+    let session_url = base_url();
+    let token = api::token_for(account, None).await?;
 
-    let mut previous: Option<Roster> = None;
-    let mut previous_groups: Option<Vec<jace::Group>> = None;
-    let mut newest: HashMap<Uuid, i64> = HashMap::new();
-    let mut polls: u32 = 0;
+    let mut websocket = socket
+        .get(format!("{session_url}/websocket"))
+        .bearer_auth(&token)
+        .upgrade()
+        .send()
+        .await?
+        .into_websocket()
+        .await?;
+
+    *connected = true;
+    client
+        .events
+        .chat(ChatEvent::ConnectionChanged { connected: true });
+    tracing::info!("[plus] websocket connected for {}", account.id);
+    party::connected();
+
+    let account_id = account.id;
+    let mut watched = client.watched_players();
+    let mut requests = colors::open(account_id);
+    let url = session_url.as_str();
+    pump(
+        &mut websocket,
+        &client.events,
+        PING_INTERVAL,
+        account_id,
+        restart,
+        &mut watched,
+        &mut requests,
+        || async move {
+            plus_blocked()
+                || !social_allowed()
+                || base_url() != url
+                || account_changed(&client.auth, account_id).await
+        },
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn pump<F, Fut>(
+    websocket: &mut reqwest_websocket::WebSocket,
+    events: &EventBus,
+    ping_interval: Duration,
+    account_id: Uuid,
+    restart: &mut tokio::sync::watch::Receiver<u64>,
+    watched: &mut tokio::sync::watch::Receiver<Vec<Uuid>>,
+    requests: &mut tokio::sync::mpsc::Receiver<colors::Request>,
+    should_stop: F,
+) -> Result<Ended, PlusError>
+where
+    F: Fn() -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    let mut ping = tokio::time::interval(ping_interval);
+    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    ping.tick().await;
+
+    let mut pending = colors::Pending::default();
+    let mut subscribed = HashSet::new();
+    let wanted = watched.borrow_and_update().clone();
+    sync_watched(websocket, &mut subscribed, &wanted).await?;
 
     loop {
-        tokio::select! {
-            _ = poll.tick() => {}
-            _ = restart.changed() => return Ok(()),
-        }
-        if plus_blocked()
-            || !social_allowed()
-            || base_url() != endpoint
-            || account_changed(&client.auth, account.id).await
-        {
-            return Ok(());
-        }
+        let frame = tokio::select! {
+            _ = ping.tick() => Frame::Ping,
+            _ = restart.changed() => Frame::Restart,
+            Ok(()) = watched.changed() => Frame::Watch,
+            Some(request) = requests.recv() => Frame::Colors(request),
+            message = websocket.try_next() => Frame::Message(message?),
+        };
 
-        if polls % PRESENCE_EVERY == 0 && !appear_offline() {
-            jace::report_presence(account, true).await?;
-        }
-        polls = polls.wrapping_add(1);
-
-        let roster = jace::roster(account).await?;
-        if !*connected {
-            *connected = true;
-            client
-                .events
-                .chat(ChatEvent::ConnectionChanged { connected: true });
-            tracing::info!("[jace] connected to Jace Social as {}", account.username);
-        }
-
-        for event in roster_changes(previous.as_ref(), &roster, account.id) {
-            client.events.chat(event);
-        }
-        if let Some(previous) = &previous {
-            for (player, arrived) in unread_growth(previous, &roster) {
-                new_messages(client, account, player, arrived, &mut newest).await;
-            }
-        }
-        previous = Some(roster);
-
-        // Group chats: new ones, renames and new messages. A server without group chats
-        // only costs one failed request a poll.
-        if let Ok(groups) = jace::groups(account).await {
-            if let Some(before) = &previous_groups {
-                for event in group_changes(before, &groups) {
-                    client.events.chat(event);
+        match frame {
+            Frame::Ping => {
+                if should_stop().await {
+                    tracing::info!("[plus] ending session for {account_id}");
+                    return Ok(Ended::Restart);
                 }
-                for (group, arrived) in group_growth(before, &groups) {
-                    new_group_messages(client, account, group, arrived, &mut newest).await;
-                }
+
+                websocket.send(Message::Ping(Bytes::new())).await?;
             }
-            previous_groups = Some(groups);
+            Frame::Restart => return Ok(Ended::Restart),
+            Frame::Watch => {
+                let wanted = watched.borrow_and_update().clone();
+                sync_watched(websocket, &mut subscribed, &wanted).await?;
+            }
+            Frame::Colors(request) => {
+                websocket.send(Message::Text(pending.begin(request))).await?;
+            }
+            Frame::Message(Some(Message::Text(payload))) => {
+                if let Some(snapshot) = pending.answer(&payload) {
+                    // Saved colors come with a subscription to oneself, which isn't wanted after
+                    if snapshot && !subscribed.contains(&account_id) {
+                        let players = &[account_id];
+                        send(websocket, &ServerboundPacket::UnsubscribePlayers { players }).await?;
+                    }
+                    continue;
+                }
+                dispatch(events, account_id, &payload);
+                party::dispatch(&payload);
+            }
+            Frame::Message(Some(Message::Close { code, reason })) => {
+                tracing::info!("[plus] websocket closed by the server: {code:?} {reason}");
+                break;
+            }
+            Frame::Message(Some(_)) => {}
+            Frame::Message(None) => break,
         }
     }
+
+    Ok(Ended::Closed)
 }
 
-/// New or removed group chats refresh the list; a new name is a rename.
-fn group_changes(before: &[jace::Group], now: &[jace::Group]) -> Vec<ChatEvent> {
-    let old: HashMap<Uuid, &jace::Group> = before.iter().map(|g| (g.id, g)).collect();
-    let mut events = Vec::new();
-    let mut membership_changed = before.len() != now.len();
-    for group in now {
-        match old.get(&group.id) {
-            None => membership_changed = true,
-            Some(was) => {
-                if was.name != group.name {
-                    events.push(ChatEvent::GroupRenamed {
-                        group_id: jace::group_chat_id(group.id),
-                        name: group.name.clone(),
-                    });
-                }
-                if was.members != group.members {
-                    membership_changed = true;
-                }
-            }
-        }
+async fn sync_watched(
+    websocket: &mut reqwest_websocket::WebSocket,
+    subscribed: &mut HashSet<Uuid>,
+    wanted: &[Uuid],
+) -> Result<(), PlusError> {
+    let wanted: HashSet<Uuid> = wanted.iter().copied().take(MAX_WATCHED_PLAYERS).collect();
+
+    let removed: Vec<Uuid> = subscribed.difference(&wanted).copied().collect();
+    let added: Vec<Uuid> = wanted.difference(subscribed).copied().collect();
+
+    for players in removed.chunks(MAX_PLAYERS_PER_PACKET) {
+        send(
+            websocket,
+            &ServerboundPacket::UnsubscribePlayers { players },
+        )
+        .await?;
     }
-    if membership_changed {
-        events.push(ChatEvent::RosterChanged);
+    for players in added.chunks(MAX_PLAYERS_PER_PACKET) {
+        send(websocket, &ServerboundPacket::SubscribePlayers { players }).await?;
     }
-    events
+
+    *subscribed = wanted;
+    Ok(())
 }
 
-/// Group chats with more unread messages than last time.
-fn group_growth(before: &[jace::Group], now: &[jace::Group]) -> Vec<(Uuid, u32)> {
-    let old: HashMap<Uuid, u32> = before.iter().map(|g| (g.id, g.unread)).collect();
-    now.iter()
-        .filter_map(|group| {
-            let was = old.get(&group.id).copied().unwrap_or(0);
-            let more = group.unread.checked_sub(was).filter(|n| *n > 0)?;
-            Some((group.id, more))
-        })
-        .collect()
+async fn send(
+    websocket: &mut reqwest_websocket::WebSocket,
+    packet: &ServerboundPacket<'_>,
+) -> Result<(), PlusError> {
+    let payload = serde_json::to_string(packet)
+        .map_err(|err| PlusError::Request(RequestError::SerializeError(err)))?;
+    websocket.send(Message::Text(payload)).await?;
+    Ok(())
 }
 
-async fn new_group_messages(
-    client: &PlusClient,
-    account: &MinecraftAccount,
-    group: Uuid,
-    arrived: u32,
-    newest: &mut HashMap<Uuid, i64>,
-) {
-    let history = match jace::group_history(account, group, None).await {
-        Ok(history) => history,
+fn dispatch(events: &EventBus, account: Uuid, payload: &str) {
+    let packet = match serde_json::from_str::<ClientboundPacket>(payload) {
+        Ok(packet) => packet,
         Err(err) => {
-            tracing::debug!("[jace] could not read new messages in group {group}: {err}");
+            tracing::warn!("[plus] could not decode a websocket packet: {err}");
             return;
         }
     };
-    let theirs: Vec<_> = history
-        .into_iter()
-        .filter(|message| message.sender_id() != account.id)
-        .collect();
-    let fresh: Vec<_> = match newest.get(&group) {
-        Some(seen) => theirs.into_iter().filter(|m| m.id > *seen).collect(),
-        None => {
-            let skip = theirs.len().saturating_sub(arrived as usize);
-            theirs.into_iter().skip(skip).collect()
-        }
-    };
-    let group_id = jace::group_chat_id(group);
-    for message in fresh {
-        newest.insert(group, message.id.max(newest.get(&group).copied().unwrap_or(0)));
-        client.events.chat(ChatEvent::MessageReceived {
-            account: account.id,
+
+    match packet {
+        ClientboundPacket::GroupMessageReceived {
             group_id,
-            message_id: message.id,
-            sender: message.sender_id(),
-            content: message.body,
-            invite_id: None,
-            invite_status: None,
-        });
-    }
-}
-
-/// Puts messages that arrived since the last look on the bus.
-async fn new_messages(
-    client: &PlusClient,
-    account: &MinecraftAccount,
-    player: Uuid,
-    arrived: u32,
-    newest: &mut HashMap<Uuid, i64>,
-) {
-    let history = match jace::history(account, player, None).await {
-        Ok(history) => history,
-        Err(err) => {
-            tracing::debug!("[jace] could not read new messages from {player}: {err}");
-            return;
-        }
-    };
-    let theirs: Vec<_> = history
-        .into_iter()
-        .filter(|message| message.sender_id() != account.id)
-        .collect();
-    let fresh: Vec<_> = match newest.get(&player) {
-        Some(seen) => theirs.into_iter().filter(|m| m.id > *seen).collect(),
-        None => {
-            let skip = theirs.len().saturating_sub(arrived as usize);
-            theirs.into_iter().skip(skip).collect()
-        }
-    };
-    let group_id = jace::chat_id(player);
-    for message in fresh {
-        newest.insert(player, message.id.max(newest.get(&player).copied().unwrap_or(0)));
-        client.events.chat(ChatEvent::MessageReceived {
-            account: account.id,
-            group_id,
-            message_id: message.id,
-            sender: message.sender_id(),
-            content: message.body,
-            invite_id: None,
-            invite_status: None,
-        });
-    }
-}
-
-/// Who has more unread messages than last time, and how many more.
-fn unread_growth(previous: &Roster, now: &Roster) -> Vec<(Uuid, u32)> {
-    let before: HashMap<Uuid, u32> = previous.chats().map(|p| (p.id, p.unread)).collect();
-    now.chats()
-        .filter_map(|person| {
-            let was = before.get(&person.id).copied().unwrap_or(0);
-            // Read messages make the count go down: that is not new mail
-            let more = person.unread.checked_sub(was).filter(|n| *n > 0)?;
-            Some((person.id, more))
-        })
-        .collect()
-}
-
-/// Presence, friend request and friend list changes between two looks.
-fn roster_changes(previous: Option<&Roster>, now: &Roster, account: Uuid) -> Vec<ChatEvent> {
-    let mut events = Vec::new();
-    let Some(previous) = previous else {
-        for friend in now.friends.iter().filter(|f| f.online) {
-            events.push(ChatEvent::PresenceChanged {
-                player: friend.id,
-                online: true,
-            });
-        }
-        return events;
-    };
-
-    let was_online: HashMap<Uuid, bool> =
-        previous.friends.iter().map(|f| (f.id, f.online)).collect();
-    for friend in &now.friends {
-        if was_online.get(&friend.id).copied().unwrap_or(false) != friend.online {
-            events.push(ChatEvent::PresenceChanged {
-                player: friend.id,
-                online: friend.online,
-            });
-        }
-    }
-
-    let asked_before: HashSet<Uuid> = previous.incoming.iter().map(|p| p.id).collect();
-    for request in now.incoming.iter().filter(|p| !asked_before.contains(&p.id)) {
-        events.push(ChatEvent::FriendRequestReceived {
+            message_id,
+            sender,
+            content,
+            session_invite_id,
+            session_invite_status,
+        } => events.chat(ChatEvent::MessageReceived {
             account,
-            sender: request.id,
-        });
+            group_id,
+            message_id,
+            sender,
+            content,
+            invite_id: session_invite_id,
+            invite_status: session_invite_status,
+        }),
+        ClientboundPacket::GroupMessageEdited {
+            group_id,
+            message_id,
+            content,
+            session_invite_status,
+        } => events.chat(ChatEvent::MessageEdited {
+            group_id,
+            message_id,
+            content,
+            invite_status: session_invite_status,
+        }),
+        ClientboundPacket::GroupMessageDeleted {
+            group_id,
+            message_id,
+        } => events.chat(ChatEvent::MessageDeleted {
+            group_id,
+            message_id,
+        }),
+        ClientboundPacket::GroupRenamed { group_id, name } => {
+            events.chat(ChatEvent::GroupRenamed { group_id, name });
+        }
+        ClientboundPacket::PlayerPresence { player, online } => {
+            events.chat(ChatEvent::PresenceChanged { player, online });
+        }
+        ClientboundPacket::SubscriptionSnapshot { users } => {
+            for player in users {
+                events.chat(ChatEvent::PresenceChanged {
+                    player,
+                    online: true,
+                });
+            }
+        }
+        ClientboundPacket::FriendRequestReceived { sender, .. } => {
+            events.chat(ChatEvent::FriendRequestReceived { account, sender });
+        }
+        ClientboundPacket::FriendRequestUpdated { .. }
+        | ClientboundPacket::FriendRemoved { .. } => events.chat(ChatEvent::RosterChanged),
+        ClientboundPacket::Error {
+            error_code,
+            message,
+            ..
+        } => tracing::warn!("[plus] server error {error_code}: {message}"),
+        ClientboundPacket::Unhandled => {}
     }
-
-    let ids = |people: &[jace::Profile]| people.iter().map(|p| p.id).collect::<HashSet<_>>();
-    if ids(&previous.friends) != ids(&now.friends)
-        || ids(&previous.outgoing) != ids(&now.outgoing)
-        || ids(&previous.incoming) != ids(&now.incoming)
-    {
-        events.push(ChatEvent::RosterChanged);
-    }
-    events
 }
 
 pub(crate) async fn current_account(
@@ -375,8 +406,8 @@ pub(crate) async fn current_account(
 
 fn next_delay(outcome: &Outcome, delay: Duration) -> Duration {
     match outcome {
-        Outcome::Restart | Outcome::Connected | Outcome::NoAccount => RETRY_DELAY,
-        Outcome::Failed => (delay * 2).min(MAX_RETRY_DELAY),
+        Outcome::Restart | Outcome::Connected | Outcome::NoAccount => RECONNECT_DELAY,
+        Outcome::Failed => (delay * 2).min(MAX_RECONNECT_DELAY),
     }
 }
 
@@ -387,7 +418,7 @@ pub(crate) fn usable(account: &MinecraftAccount, allowed: bool) -> bool {
         && !account.access_token.is_empty()
 }
 
-async fn account_changed(auth: &oneclient_auth::AuthService, id: Uuid) -> bool {
+pub(crate) async fn account_changed(auth: &oneclient_auth::AuthService, id: Uuid) -> bool {
     match auth.default_account().await {
         Ok(Some(account)) => account.id != id || account.needs_sign_in(),
         Ok(None) => true,
@@ -395,107 +426,541 @@ async fn account_changed(auth: &oneclient_auth::AuthService, id: Uuid) -> bool {
     }
 }
 
+pub(crate) async fn login(
+    client: &reqwest::Client,
+    account: &MinecraftAccount,
+) -> Result<String, PlusError> {
+    if plus_blocked() {
+        return Err(PlusError::ConsentRequired);
+    }
+
+    let paused = LOGIN_PAUSED_UNTIL
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some_and(|until| Instant::now() < until);
+    if paused {
+        return Err(PlusError::LoginRejected {
+            username: account.username.clone(),
+            status: StatusCode::SERVICE_UNAVAILABLE.as_u16(),
+        });
+    }
+
+    let server_id = generate_server_id();
+
+    let join = client
+        .post(MOJANG_JOIN_URL)
+        .timeout(REQUEST_TIMEOUT)
+        .header("Accept", "application/json")
+        .json(&serde_json::json!({
+            "accessToken": account.access_token,
+            "selectedProfile": account.id.simple().to_string(),
+            "serverId": server_id,
+        }))
+        .send()
+        .await?;
+
+    if !join.status().is_success() {
+        return Err(PlusError::JoinRejected {
+            status: join.status().as_u16(),
+        });
+    }
+
+    let mut url = reqwest::Url::parse(&format!("{}/account/login", base_url()))?;
+    url.query_pairs_mut()
+        .append_pair("username", &account.username)
+        .append_pair("server_id", &server_id);
+
+    let login = client
+        .post(url)
+        .timeout(REQUEST_TIMEOUT)
+        .header("Accept", "application/json")
+        .send()
+        .await?;
+
+    if login.status() == StatusCode::SERVICE_UNAVAILABLE {
+        let pause = login_pause(login.headers());
+        *LOGIN_PAUSED_UNTIL
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now() + pause);
+        tracing::warn!("[plus] sign-in is rate limited by Mojang; pausing logins for {pause:?}");
+    }
+    if !login.status().is_success() {
+        return Err(PlusError::LoginRejected {
+            username: account.username.clone(),
+            status: login.status().as_u16(),
+        });
+    }
+
+    Ok(login.json::<LoginResponse>().await?.token)
+}
+
+pub(crate) async fn refresh(client: &reqwest::Client, token: &str) -> Result<String, PlusError> {
+    let response = client
+        .post(format!("{}/account/refresh", base_url()))
+        .timeout(REQUEST_TIMEOUT)
+        .bearer_auth(token)
+        .header("Accept", "application/json")
+        .send()
+        .await?;
+
+    if !response.status().is_success() {
+        return Err(PlusError::Api {
+            status: response.status().as_u16(),
+            body: response.text().await.unwrap_or_default(),
+        });
+    }
+
+    Ok(response.json::<LoginResponse>().await?.token)
+}
+
+fn login_pause(headers: &HeaderMap) -> Duration {
+    headers
+        .get(RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse().ok())
+        .map_or(DEFAULT_LOGIN_PAUSE, Duration::from_secs)
+        .min(MAX_LOGIN_PAUSE)
+}
+
+fn generate_server_id() -> String {
+    let mut bytes = [0u8; 20];
+    rand::rng().fill_bytes(&mut bytes);
+    polyio::to_hex(&bytes)
+}
+
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use async_tungstenite::tokio::accept_async;
+    use async_tungstenite::tungstenite::Message as ServerMessage;
+    use futures_util::StreamExt;
+    use tokio::net::TcpListener;
+
     use super::*;
-    use crate::jace::Profile;
 
-    fn person(id: u128, online: bool, unread: u32) -> Profile {
-        Profile {
-            id: Uuid::from_u128(id),
-            name: format!("p{id}"),
-            online,
-            unread,
+    #[test]
+    fn failures_back_off_up_to_the_cap_and_any_connection_resets_the_wait() {
+        assert_eq!(next_delay(&Outcome::Failed, RECONNECT_DELAY), RECONNECT_DELAY * 2);
+        assert_eq!(next_delay(&Outcome::Failed, MAX_RECONNECT_DELAY), MAX_RECONNECT_DELAY);
+        assert_eq!(next_delay(&Outcome::Connected, MAX_RECONNECT_DELAY), RECONNECT_DELAY);
+        assert_eq!(next_delay(&Outcome::NoAccount, MAX_RECONNECT_DELAY), RECONNECT_DELAY);
+        assert_eq!(next_delay(&Outcome::Restart, MAX_RECONNECT_DELAY), RECONNECT_DELAY);
+    }
+
+    fn account(kind: oneclient_auth::AccountKind, token: &str, signed_out: bool) -> MinecraftAccount {
+        MinecraftAccount {
+            id: Uuid::from_u128(1),
+            username: "player".to_string(),
+            access_token: token.to_string(),
+            refresh_token: String::new(),
+            expires: chrono::Utc::now(),
+            kind,
+            signed_out,
         }
     }
 
     #[test]
-    fn the_first_look_only_reports_who_is_online() {
-        let now = Roster {
-            friends: vec![person(1, true, 3), person(2, false, 0)],
-            incoming: vec![person(3, false, 0)],
-            ..Roster::default()
-        };
-        let events = roster_changes(None, &now, Uuid::nil());
-        assert_eq!(events.len(), 1);
-        assert!(matches!(events[0], ChatEvent::PresenceChanged { online: true, .. }));
+    fn only_a_signed_in_microsoft_account_with_a_token_is_usable() {
+        use oneclient_auth::AccountKind::{Microsoft, Offline};
+
+        assert!(usable(&account(Microsoft, "token", false), true));
+        assert!(!usable(&account(Microsoft, "token", false), false));
+        assert!(!usable(&account(Microsoft, "token", true), true));
+        assert!(!usable(&account(Microsoft, "", false), true));
+        assert!(!usable(&account(Offline, "token", false), true));
+    }
+
+    async fn ping_counting_server(close_after_pings: usize) -> (String, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let pings = Arc::new(AtomicUsize::new(0));
+
+        tokio::spawn({
+            let pings = Arc::clone(&pings);
+            async move {
+                let (stream, _) = listener.accept().await.expect("accept");
+                let mut server = accept_async(stream).await.expect("handshake");
+
+                while let Some(Ok(message)) = server.next().await {
+                    if let ServerMessage::Ping(_) = message
+                        && pings.fetch_add(1, Ordering::SeqCst) + 1 >= close_after_pings
+                    {
+                        let _ = server.close(None).await;
+                        break;
+                    }
+                }
+            }
+        });
+
+        (format!("ws://127.0.0.1:{port}/websocket"), pings)
+    }
+
+    async fn connect(url: &str) -> reqwest_websocket::WebSocket {
+        build_socket_client()
+            .expect("client")
+            .get(url)
+            .upgrade()
+            .send()
+            .await
+            .expect("upgrade")
+            .into_websocket()
+            .await
+            .expect("websocket")
+    }
+
+    #[tokio::test]
+    async fn pings_on_every_interval_and_stops_when_the_server_closes() {
+        let (url, pings) = ping_counting_server(3).await;
+        let mut websocket = connect(&url).await;
+        let (events, _receiver) = EventBus::channel();
+
+        let restart = tokio::sync::watch::Sender::new(0u64);
+        let mut quiet = restart.subscribe();
+        let watched = tokio::sync::watch::Sender::new(Vec::new());
+        let mut nobody = watched.subscribe();
+
+        let pumped = tokio::time::timeout(
+            Duration::from_secs(10),
+            pump(
+                &mut websocket,
+                &events,
+                Duration::from_millis(50),
+                Uuid::nil(),
+                &mut quiet,
+                &mut nobody,
+                &mut tokio::sync::mpsc::channel(1).1,
+                || async { false },
+            ),
+        )
+        .await
+        .expect("pump should return once the server closes the socket");
+
+        assert!(matches!(
+            pumped.expect("pump should treat a server close as a clean end"),
+            Ended::Closed
+        ));
+        assert_eq!(pings.load(Ordering::SeqCst), 3);
+    }
+
+    async fn text_recording_server(
+        close_after: usize,
+    ) -> (
+        String,
+        tokio::sync::oneshot::Receiver<Vec<serde_json::Value>>,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let (done, received) = tokio::sync::oneshot::channel();
+
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.expect("accept");
+            let mut server = accept_async(stream).await.expect("handshake");
+            let mut texts = Vec::new();
+
+            while let Some(Ok(message)) = server.next().await {
+                if let ServerMessage::Text(text) = message {
+                    texts.push(serde_json::from_str(text.as_str()).expect("json packet"));
+                    if texts.len() >= close_after {
+                        let _ = server.close(None).await;
+                        break;
+                    }
+                }
+            }
+
+            let _ = done.send(texts);
+        });
+
+        (format!("ws://127.0.0.1:{port}/websocket"), received)
+    }
+
+    fn players_of(packet: &serde_json::Value) -> HashSet<Uuid> {
+        serde_json::from_value(packet["players"].clone()).expect("players")
+    }
+
+    #[tokio::test]
+    async fn watched_friends_are_subscribed_and_kept_in_step() {
+        let first = Uuid::from_u128(1);
+        let second = Uuid::from_u128(2);
+        let third = Uuid::from_u128(3);
+
+        let (url, received) = text_recording_server(3).await;
+        let mut websocket = connect(&url).await;
+        let (events, _receiver) = EventBus::channel();
+
+        let restart = tokio::sync::watch::Sender::new(0u64);
+        let mut quiet = restart.subscribe();
+        let watched = tokio::sync::watch::Sender::new(vec![first, second]);
+        let mut friends = watched.subscribe();
+
+        let pumping = tokio::spawn(async move {
+            pump(
+                &mut websocket,
+                &events,
+                Duration::from_secs(60),
+                Uuid::nil(),
+                &mut quiet,
+                &mut friends,
+                &mut tokio::sync::mpsc::channel(1).1,
+                || async { false },
+            )
+            .await
+            .map(|_| ())
+        });
+
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        watched.send_replace(vec![second, third]);
+
+        let texts = tokio::time::timeout(Duration::from_secs(10), received)
+            .await
+            .expect("server should see three packets")
+            .expect("server result");
+        let _ = pumping.await;
+
+        assert_eq!(texts[0]["type"], "SubscribePlayers");
+        assert_eq!(players_of(&texts[0]), HashSet::from([first, second]));
+        assert_eq!(texts[1]["type"], "UnsubscribePlayers");
+        assert_eq!(players_of(&texts[1]), HashSet::from([first]));
+        assert_eq!(texts[2]["type"], "SubscribePlayers");
+        assert_eq!(players_of(&texts[2]), HashSet::from([third]));
+    }
+
+    #[tokio::test]
+    async fn party_packets_reach_the_lobby_over_the_chat_socket() {
+        let party_id = Uuid::from_u128(7);
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.expect("accept");
+            let mut server = accept_async(stream).await.expect("handshake");
+            let packet =
+                format!(r#"{{"type":"PartyLeft","party_id":"{party_id}","reason":"left"}}"#);
+            server
+                .send(ServerMessage::Text(packet.into()))
+                .await
+                .expect("send");
+            let _ = server.close(None).await;
+        });
+
+        let mut lobby = party::subscribe();
+        let mut websocket = connect(&format!("ws://127.0.0.1:{port}/websocket")).await;
+        let (events, mut bus) = EventBus::channel();
+
+        let restart = tokio::sync::watch::Sender::new(0u64);
+        let mut quiet = restart.subscribe();
+        let watched = tokio::sync::watch::Sender::new(Vec::new());
+        let mut nobody = watched.subscribe();
+
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            pump(
+                &mut websocket,
+                &events,
+                Duration::from_secs(60),
+                Uuid::nil(),
+                &mut quiet,
+                &mut nobody,
+                &mut tokio::sync::mpsc::channel(1).1,
+                || async { false },
+            ),
+        )
+        .await
+        .expect("pump should end with the socket")
+        .expect("a clean close");
+
+        let received = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let party::LiveEvent::Packet(packet) = lobby.recv().await.expect("lobby event")
+                    && let party::PartyPacket::PartyLeft { party_id: id, .. } = *packet
+                    && id == party_id
+                {
+                    return id;
+                }
+            }
+        })
+        .await
+        .expect("the lobby should hear the packet");
+
+        assert_eq!(received, party_id);
+        assert!(bus.try_recv().is_err(), "party traffic stays off the chat bus");
+    }
+
+    #[tokio::test]
+    async fn colors_are_read_and_saved_over_the_live_session() {
+        let account = Uuid::from_u128(0xc0105);
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.expect("accept");
+            let mut server = accept_async(stream).await.expect("handshake");
+            let mut packets: Vec<serde_json::Value> = Vec::new();
+            while packets.len() < 3 {
+                let Some(Ok(ServerMessage::Text(text))) = server.next().await else {
+                    break;
+                };
+                let packet: serde_json::Value = serde_json::from_str(text.as_str()).expect("json");
+                let id = &packet["request_id"];
+                let reply = match packet["type"].as_str() {
+                    Some("SubscribePlayers") => Some(format!(
+                        r#"{{"type":"SubscriptionSnapshot","users":["{account}"],"request_id":{id},
+                            "saved_colors":{{"4":{{"felt":255}}}},"saved_colors_active":[4]}}"#
+                    )),
+                    Some("SetCosmeticColors") => Some(format!(
+                        r#"{{"type":"Error","error_code":"bad_request","message":"no","request_id":{id}}}"#
+                    )),
+                    _ => None,
+                };
+                packets.push(packet);
+                if let Some(reply) = reply {
+                    server
+                        .send(ServerMessage::Text(reply.into()))
+                        .await
+                        .expect("send");
+                }
+            }
+            packets
+        });
+
+        let mut websocket = connect(&format!("ws://127.0.0.1:{port}/websocket")).await;
+        let (events, mut bus) = EventBus::channel();
+        let mut requests = colors::open(account);
+        let pumping = tokio::spawn(async move {
+            let restart = tokio::sync::watch::Sender::new(0u64);
+            let watched = tokio::sync::watch::Sender::new(Vec::new());
+            let _ = pump(
+                &mut websocket,
+                &events,
+                Duration::from_secs(60),
+                account,
+                &mut restart.subscribe(),
+                &mut watched.subscribe(),
+                &mut requests,
+                || async { false },
+            )
+            .await;
+        });
+
+        // A signed out account must not read or write another's colors
+        assert!(matches!(
+            colors::saved(Uuid::from_u128(1)).await,
+            Err(PlusError::NotConnected)
+        ));
+        let saved = colors::saved(account).await.expect("saved colors");
+        let felt = colors::Palette::from([("felt".to_string(), 255)]);
+        assert_eq!(saved.worn(4), felt);
+        assert!(matches!(
+            colors::save(account, 4, &colors::Palette::new(), true).await,
+            Err(PlusError::Rejected { code, .. }) if code == "bad_request"
+        ));
+
+        let packets = server.await.expect("server");
+        assert_eq!(packets[0]["players"], serde_json::json!([account]));
+        assert_eq!(packets[1]["type"], "UnsubscribePlayers");
+        assert_eq!(packets[2]["type"], "SetCosmeticColors");
+        assert!(packets[2]["colors"].is_null());
+        pumping.abort();
+        let _ = pumping.await;
+        assert!(bus.try_recv().is_err(), "colors stay off the chat bus");
+        assert!(matches!(colors::saved(account).await, Err(PlusError::NotConnected)));
     }
 
     #[test]
-    fn changes_between_looks_become_events() {
-        let before = Roster {
-            friends: vec![person(1, true, 0), person(2, false, 0)],
-            ..Roster::default()
-        };
-        let now = Roster {
-            friends: vec![person(1, false, 0), person(2, false, 0), person(4, true, 0)],
-            incoming: vec![person(3, false, 0)],
-            ..Roster::default()
-        };
-        let events = roster_changes(Some(&before), &now, Uuid::nil());
-        let presence = events
-            .iter()
-            .filter(|e| matches!(e, ChatEvent::PresenceChanged { .. }))
-            .count();
-        assert_eq!(presence, 2);
-        assert!(events.iter().any(|e| matches!(e, ChatEvent::FriendRequestReceived { sender, .. } if *sender == Uuid::from_u128(3))));
-        assert!(events.iter().any(|e| matches!(e, ChatEvent::RosterChanged)));
+    fn login_pause_follows_retry_after_within_bounds() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(login_pause(&headers), DEFAULT_LOGIN_PAUSE);
+
+        headers.insert(RETRY_AFTER, "30".parse().unwrap());
+        assert_eq!(login_pause(&headers), Duration::from_secs(30));
+
+        headers.insert(RETRY_AFTER, "86400".parse().unwrap());
+        assert_eq!(login_pause(&headers), MAX_LOGIN_PAUSE);
+
+        headers.insert(RETRY_AFTER, "Wed, 21 Oct 2015 07:28:00 GMT".parse().unwrap());
+        assert_eq!(login_pause(&headers), DEFAULT_LOGIN_PAUSE);
     }
 
     #[test]
-    fn nothing_changed_means_no_events() {
-        let roster = Roster {
-            friends: vec![person(1, true, 0)],
-            ..Roster::default()
-        };
-        assert!(roster_changes(Some(&roster), &roster, Uuid::nil()).is_empty());
-    }
-
-    fn group(id: u128, name: &str, unread: u32) -> jace::Group {
-        jace::Group {
-            id: Uuid::from_u128(id),
-            name: name.to_string(),
-            members: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
-            unread,
-            last_message_at: None,
-        }
+    fn server_ids_are_random_20_byte_hex() {
+        let id = generate_server_id();
+        assert_eq!(id.len(), 40);
+        assert!(id.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(id, generate_server_id());
     }
 
     #[test]
-    fn group_renames_and_new_groups_become_events() {
-        let before = vec![group(10, "Builders", 0)];
-        let now = vec![group(10, "Base builders", 0), group(11, "New", 0)];
-        let events = group_changes(&before, &now);
-        assert!(events.iter().any(|e| matches!(e, ChatEvent::GroupRenamed { name, .. } if name == "Base builders")));
-        assert!(events.iter().any(|e| matches!(e, ChatEvent::RosterChanged)));
-        assert!(group_changes(&now, &now).is_empty());
-    }
+    fn group_messages_reach_the_bus() {
+        let (events, mut receiver) = EventBus::channel();
+        let sender = Uuid::nil();
 
-    #[test]
-    fn only_growing_group_unread_counts_mean_new_messages() {
-        let before = vec![group(10, "a", 2), group(11, "b", 5)];
-        let now = vec![group(10, "a", 4), group(11, "b", 0)];
-        assert_eq!(group_growth(&before, &now), vec![(Uuid::from_u128(10), 2)]);
-    }
-
-    #[test]
-    fn only_growing_unread_counts_mean_new_messages() {
-        let before = Roster {
-            jace: Some(person(9, true, 1)),
-            friends: vec![person(1, true, 2), person(2, true, 5)],
-            ..Roster::default()
-        };
-        let now = Roster {
-            jace: Some(person(9, true, 1)),
-            friends: vec![person(1, true, 4), person(2, true, 0)],
-            others: vec![person(7, false, 1)],
-            ..Roster::default()
-        };
-        let mut growth = unread_growth(&before, &now);
-        growth.sort();
-        assert_eq!(
-            growth,
-            vec![(Uuid::from_u128(1), 2), (Uuid::from_u128(7), 1)]
+        dispatch(
+            &events,
+            sender,
+            &format!(
+                r#"{{"type":"GroupMessageReceived","group_id":3,"message_id":9,"sender":"{sender}","content":"hey"}}"#
+            ),
         );
+
+        match receiver
+            .try_recv()
+            .expect("an event should have been emitted")
+        {
+            oneclient_events::Event::Chat(ChatEvent::MessageReceived {
+                account,
+                group_id,
+                message_id,
+                content,
+                ..
+            }) => {
+                assert_eq!(account, sender);
+                assert_eq!(group_id, 3);
+                assert_eq!(message_id, 9);
+                assert_eq!(content, "hey");
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_live_invite_keeps_its_id_and_status() {
+        let (events, mut receiver) = EventBus::channel();
+        let sender = Uuid::nil();
+
+        dispatch(
+            &events,
+            sender,
+            &format!(
+                r#"{{"type":"GroupMessageReceived","group_id":3,"message_id":9,"sender":"{sender}","content":"","session_invite_id":12,"session_invite_status":"pending"}}"#
+            ),
+        );
+
+        match receiver
+            .try_recv()
+            .expect("an event should have been emitted")
+        {
+            oneclient_events::Event::Chat(ChatEvent::MessageReceived {
+                invite_id,
+                invite_status,
+                ..
+            }) => {
+                assert_eq!(invite_id, Some(12));
+                assert_eq!(invite_status.as_deref(), Some("pending"));
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn cosmetic_traffic_stays_off_the_bus() {
+        let (events, mut receiver) = EventBus::channel();
+
+        dispatch(
+            &events,
+            Uuid::nil(),
+            r#"{"type":"PlayerEmoteStopped","player":"00000000-0000-0000-0000-000000000000"}"#,
+        );
+
+        assert!(receiver.try_recv().is_err());
     }
 }

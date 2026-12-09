@@ -56,8 +56,13 @@ pub const META_URL_BASE: &str = "https://data-v2.polyfrost.org";
 pub const TOS_URL: &str = "https://jace-social.vercel.app/legal";
 pub const PRIVACY_URL: &str = "https://jace-social.vercel.app/legal";
 /// Jace Social: friends, messages and presence (it replaces Polyfrost's Poly+ backend)
-pub const PLUS_BACKEND_URL: &str = "https://jace-social.vercel.app";
-pub const JACE_SOCIAL_URL: &str = PLUS_BACKEND_URL;
+/// Poly+, Polyfrost's service for friends and chat (on by default, as in OneClient)
+pub const PLUS_BACKEND_URL: &str = "https://plus.polyfrost.org";
+/// Polyfrost's terms and privacy policy, which cover Poly+
+pub const POLYFROST_TERMS_URL: &str = "https://polyfrost.org/legal/terms";
+pub const POLYFROST_PRIVACY_URL: &str = "https://polyfrost.org/legal/privacy";
+/// Jace Social, which players can turn on next to Poly+
+pub const JACE_SOCIAL_URL: &str = "https://jace-social.vercel.app";
 pub const JACE_URL: &str = "https://jace.company";
 pub const CRASH_DATA_URL: &str =
     "https://raw.githubusercontent.com/Polyfrost/CrashData/refs/heads/main/crashes.json";

@@ -34,6 +34,11 @@ impl Component for SettingsLauncher {
             move || v
         });
 
+        let jace_social = use_state({
+            let v = settings.jace_social;
+            move || v
+        });
+
         let crash_reporting = use_state({
             let v = settings.crash_reporting;
             move || v
@@ -67,6 +72,7 @@ impl Component for SettingsLauncher {
         let mut first = use_state(|| true);
         use_side_effect(move || {
             let discord = *discord_rpc.read();
+            let jace = *jace_social.read();
             let crash = *crash_reporting.read();
             let maximized = *start_maximized.read();
             let background = *run_in_background.read();
@@ -79,6 +85,7 @@ impl Component for SettingsLauncher {
             }
             dispatch.edit_settings(|next| {
                 next.discord_enabled = discord;
+                next.jace_social = jace;
                 next.crash_reporting = crash;
                 next.start_maximized = maximized;
                 next.run_in_background = background;
@@ -111,6 +118,12 @@ impl Component for SettingsLauncher {
                 t("oneclient.settings.launcher.discord_rpc.title"),
                 t("oneclient.settings.launcher.discord_rpc.description"),
                 resettable(toggle(discord_rpc), discord_rpc, defaults.discord_enabled),
+            ))
+            .child(settings_row(
+                IconType::Globe01,
+                t("oneclient.settings.launcher.jace_social.title"),
+                t("oneclient.settings.launcher.jace_social.description"),
+                resettable(toggle(jace_social), jace_social, defaults.jace_social),
             ))
             .child(settings_row(
                 IconType::AlertTriangle,

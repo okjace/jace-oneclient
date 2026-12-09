@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use oneclient_auth::MinecraftAccount;
 
-use crate::{PlusError, REQUEST_TIMEOUT, api, base_url, plus_blocked};
+use crate::{PlusError, REQUEST_TIMEOUT, api, jace_base_url as base_url, jace_blocked as plus_blocked};
 
 const MOJANG_JOIN_URL: &str = "https://sessionserver.mojang.com/session/minecraft/join";
 
@@ -405,9 +405,10 @@ pub(crate) async fn jace_name(account: &MinecraftAccount, player: Uuid) -> Optio
     raw.into_profile().map(|p| p.name).filter(|name| !name.is_empty())
 }
 
-/// Jace Social's conversations are one-to-one, each keyed by the other player. The chat
-/// screens key conversations by a number, so each player gets one for as long as the app
-/// runs. Friend requests use the same number.
+/// The chat screens key conversations by a number. Each Jace Social friend and group chat
+/// gets one for as long as the app runs (friend requests use the friend's).
+const JACE_IDS_FROM: i32 = 1_900_000_000;
+
 /// Group chats get numbers from the same counter, so a number always means one thing.
 #[derive(Default)]
 struct Registry {
@@ -421,8 +422,9 @@ struct Registry {
 }
 
 impl Registry {
+    /// Poly+ numbers its own chats and requests from 1, so Jace Social's start far above
     fn allocate(&mut self) -> i32 {
-        self.next = self.next.saturating_add(1);
+        self.next = self.next.max(JACE_IDS_FROM).saturating_add(1);
         self.next
     }
 }

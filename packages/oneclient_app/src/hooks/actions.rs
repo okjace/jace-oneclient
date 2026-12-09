@@ -239,6 +239,7 @@ impl Actions {
             let loaded =
                 oneclient_core::settings::store::load_settings(Some(&state.services.events)).await;
             let discord_enabled = loaded.discord_enabled;
+            oneclient_polyplus::set_jace_social(loaded.jace_social);
             *state.settings.write() = loaded.clone();
             state.discord.set_enabled(discord_enabled);
 
@@ -308,6 +309,7 @@ impl Actions {
         if let Ok(state) = launcher::state() {
             state.discord.set_enabled(updated.discord_enabled);
         }
+        oneclient_polyplus::set_jace_social(updated.jace_social);
         self.persist();
     }
 

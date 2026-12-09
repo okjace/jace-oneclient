@@ -2,9 +2,12 @@ pub mod api;
 pub mod colors;
 pub mod instances;
 mod jace;
+mod jace_rest;
+mod jace_session;
 mod models;
 mod packets;
 pub mod party;
+mod poly_rest;
 mod rest;
 mod session;
 
@@ -25,13 +28,15 @@ pub use models::{
     ResolvedPlayer, SessionInvite, SpecialChatStatus,
 };
 pub use packets::ClientboundPacket;
-pub use rest::{call_link, web_link};
+pub use jace_rest::{call_link, web_link};
 
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 static STARTED: AtomicBool = AtomicBool::new(false);
 static SOCIAL_ALLOWED: AtomicBool = AtomicBool::new(false);
 static APPEAR_OFFLINE: AtomicBool = AtomicBool::new(false);
+/// Jace Social is opt-in: off until the player turns it on in Settings
+static JACE_SOCIAL: AtomicBool = AtomicBool::new(false);
 static BASE_URL: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
 static CLIENT: std::sync::OnceLock<Arc<PlusClient>> = std::sync::OnceLock::new();
 
@@ -43,31 +48,31 @@ pub enum PlusError {
     #[error("no Microsoft account is signed in")]
     NoAccount,
 
-    #[error("Mojang didn't confirm the Jace Social sign-in (HTTP {status})")]
+    #[error("Mojang didn't confirm the chat sign-in (HTTP {status})")]
     JoinRejected { status: u16 },
 
-    #[error("Jace Social couldn't sign in {username} (HTTP {status})")]
+    #[error("The chat service couldn't sign in {username} (HTTP {status})")]
     LoginRejected { username: String, status: u16 },
 
-    #[error("Jace Social is off because the terms were declined")]
+    #[error("Friends and chat are off because the terms were declined")]
     ConsentRequired,
 
-    #[error("Jace Social needs a Microsoft account")]
+    #[error("Friends and chat need a Microsoft account")]
     OfflineAccount,
 
-    #[error("Jace Social request failed (HTTP {status}): {body}")]
+    #[error("The chat service request failed (HTTP {status}): {body}")]
     Api { status: u16, body: String },
 
-    #[error("Jace OneClient isn't connected to Jace Social")]
+    #[error("Friends and chat aren't connected")]
     NotConnected,
 
     #[error("{message}")]
     Rejected { code: String, message: String },
 
-    #[error("This was a Poly+ feature by Polyfrost, and it isn't available in Jace OneClient")]
+    #[error("This isn't available in Jace OneClient")]
     Unavailable,
 
-    #[error("could not build the Jace Social client: {0}")]
+    #[error("could not build the chat client: {0}")]
     Client(String),
 
     #[error("could not read the asset: {0}")]
@@ -124,6 +129,7 @@ pub struct PlusClient {
     events: EventBus,
     session_account: std::sync::Mutex<Option<Uuid>>,
     restart: tokio::sync::watch::Sender<u64>,
+    jace_restart: tokio::sync::watch::Sender<u64>,
     watched: tokio::sync::watch::Sender<Vec<Uuid>>,
 }
 
@@ -134,6 +140,7 @@ impl PlusClient {
             events,
             session_account: std::sync::Mutex::new(None),
             restart: tokio::sync::watch::Sender::new(0),
+            jace_restart: tokio::sync::watch::Sender::new(0),
             watched: tokio::sync::watch::Sender::new(Vec::new()),
         }
     }
@@ -181,6 +188,17 @@ impl PlusClient {
     pub(crate) fn restart_signal(&self) -> tokio::sync::watch::Receiver<u64> {
         self.restart.subscribe()
     }
+
+    /// Jace Social restarts on its own, so turning it on or off leaves Poly+ connected.
+    pub(crate) fn jace_restart_signal(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.jace_restart.subscribe()
+    }
+
+    pub(crate) fn request_jace_restart(&self) {
+        self.jace_restart.send_modify(|generation| {
+            *generation = generation.wrapping_add(1);
+        });
+    }
 }
 
 pub fn start(auth: Arc<oneclient_auth::AuthService>, events: EventBus) -> Arc<PlusClient> {
@@ -188,10 +206,12 @@ pub fn start(auth: Arc<oneclient_auth::AuthService>, events: EventBus) -> Arc<Pl
 
     if !STARTED.swap(true, Ordering::SeqCst) {
         if plus_blocked() {
-            tracing::info!("[jace] Jace Social stays off: terms declined");
+            tracing::info!("[plus] session stays off: terms and privacy policy declined");
         } else {
             session::spawn(Arc::clone(client));
         }
+        // Jace Social waits until the player turns it on
+        jace_session::spawn(Arc::clone(client));
     }
 
     Arc::clone(client)
@@ -230,6 +250,39 @@ pub fn set_social_allowed(allowed: bool) {
     }
 }
 
+/// Turns Jace Social on or off next to Poly+ (Settings). Its chats join the list, or leave it.
+pub fn set_jace_social(enabled: bool) {
+    if JACE_SOCIAL.swap(enabled, Ordering::SeqCst) != enabled
+        && let Some(client) = client()
+    {
+        client.request_jace_restart();
+        client.events.chat(oneclient_events::ChatEvent::RosterChanged);
+    }
+}
+
+#[must_use]
+pub fn jace_social_enabled() -> bool {
+    JACE_SOCIAL.load(Ordering::SeqCst)
+}
+
+/// Jace Social is off, or its address was declined in the terms.
+#[must_use]
+pub fn jace_blocked() -> bool {
+    !jace_social_enabled() || oneclient_common::consent::blocks_url(&jace_base_url())
+}
+
+/// Jace Social's address. JACE_SOCIAL_URL points a build at a local or test server.
+#[must_use]
+pub fn jace_base_url() -> String {
+    std::env::var("JACE_SOCIAL_URL")
+        .ok()
+        .filter(|url| !url.trim().is_empty())
+        .as_deref()
+        .unwrap_or(constants::JACE_SOCIAL_URL)
+        .trim_end_matches('/')
+        .to_string()
+}
+
 /// "Appear offline": Jace Social is told the launcher closed and isn't told otherwise.
 pub fn set_appear_offline(offline: bool) {
     APPEAR_OFFLINE.store(offline, Ordering::SeqCst);
@@ -256,9 +309,9 @@ pub fn set_base_url(url: &str) {
 }
 
 pub fn base_url() -> String {
-    // JACE_SOCIAL_URL points a build at a local or staging Jace Social
-    let local = std::env::var("JACE_SOCIAL_URL")
-        .ok()
+    let local = cfg!(debug_assertions)
+        .then(|| std::env::var("ONECLIENT_PLUS_URL").ok())
+        .flatten()
         .filter(|url| !url.trim().is_empty());
     local
         .or_else(|| BASE_URL.read().ok().and_then(|url| url.clone()))

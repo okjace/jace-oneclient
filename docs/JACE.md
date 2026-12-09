@@ -126,25 +126,32 @@ service and in-game mod, at `https://plus.polyfrost.org`:
 - **Cloud sync and cluster sharing**: clusters kept on Poly+ (`instances`).
 - **Playtime** tracking, through the mod.
 
-In Jace OneClient:
+In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, Jace Social**:
 
-- **Friends, messages and status use Jace Social** (`https://jace-social.vercel.app`,
-  `packages/oneclient_polyplus/src/jace.rs`). Jace Social signs players in the same Mojang way
-  (`POST /api/v1/auth/start`, Mojang `session/minecraft/join`, `POST /api/v1/auth/finish`), so
-  there is nothing extra to sign in to, and the Minecraft token never goes to Jace. Then:
-  `GET /api/v1/friends`, `GET|POST /api/v1/messages`, `PATCH|DELETE /api/v1/messages/direct/:id`,
-  `POST /api/v1/messages/read`, `POST|DELETE /api/v1/friends`, `POST /api/v1/friends/respond`,
-  `POST /api/v1/presence` (every 2 minutes while open). Instead of a websocket it reads
-  `/api/v1/friends` every 20 seconds and turns changes into the events the chat screens already
-  use.
-- Jace Social's `/api/v1/integrations/games/*` routes are server-to-server: they need a shared app
-  key, which an open source desktop app can't keep secret. So the app uses the player API above.
-- **Not available, and not copied**: the cosmetics store and Wardrobe, outfits and skins, parties
-  and world invites, group chats, blocking (block in the Jace Social app instead), cloud sync and
-  cluster sharing. They were Polyfrost services. Their tab and buttons are hidden, and any
-  remaining call says "This was a Poly+ feature by Polyfrost, and it isn't available in Jace
-  OneClient". Jace OneClient never hands a Poly+ token to the game.
-- The "Custom Poly+ Endpoint" setting is now the Jace Social server (also `JACE_SOCIAL_URL`).
+- **Poly+ is on by default**, as in OneClient: friends, friend requests, blocking, direct
+  and group chats, status, and the websocket that keeps them live (`poly_rest.rs`,
+  `session.rs`, Polyfrost's code as it was). The Poly+ token is handed to the PolyPlus mod in
+  the game, as before. The first-start terms say Polyfrost's terms and privacy policy cover it.
+- **Jace Social is opt-in**: Settings, Launcher, **Use Jace Social**
+  (`https://jace-social.vercel.app`, `jace.rs`, `jace_rest.rs`, `jace_session.rs`). It signs
+  in the same Mojang way (`POST /api/v1/auth/start`, Mojang `session/minecraft/join`,
+  `POST /api/v1/auth/finish`), so there is nothing extra to sign in to, and the Minecraft token
+  never goes to Jace. It reads `/api/v1/friends` and `/api/v1/groups` every 20 seconds and
+  reports presence every 2 minutes.
+- **One list** (`rest.rs`): friends on both appear once; Jace Social's direct messages say
+  "(Jace Social)"; its chats are numbered from 1,900,000,000 so they never clash with Poly+'s,
+  and anything about a chat goes to the service it belongs to. New chats and groups go to
+  Poly+, or to Jace Social when everyone in them is a Jace Social friend only. Friend requests
+  go to both. Blocking is Poly+'s.
+- **Calls**: a Call button in Jace Social chats opens the call on the Jace Social website
+  (`#call=` for a friend, `#join_voice=` for a group). **Open Jace Social on the web** sits in
+  the chat list.
+- Jace Social's `/api/v1/integrations/games/*` routes are server-to-server (a shared app key),
+  so the app uses the player API.
+- **Still off**: the Wardrobe and cosmetics store, parties and world invites, cloud sync and
+  cluster sharing. They are Polyfrost's paid or account features; their screens stay hidden.
+- "Custom Poly+ Endpoint" in Settings points Poly+ elsewhere; `JACE_SOCIAL_URL` does the same
+  for Jace Social.
 
 ## Other things a fork must not ship
 

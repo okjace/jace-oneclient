@@ -4,10 +4,10 @@ Jace OneClient is an open source Minecraft launcher. It is a fork of
 [OneClient](https://github.com/Polyfrost/OneLauncher) by **Polyfrost and its contributors**,
 changed to work with Jace:
 
-- **Jace Social** for friends, messages and your online status, in place of Polyfrost's Poly+ service.
+- **Poly+ and Jace Social** for friends and chat: Poly+ as in OneClient, and Jace Social's friends, chats and group chats in the same list when you turn it on.
 - **Minecraft 26.4** with Fabric, on top of the versions OneClient already offers.
-- None of Polyfrost's service keys, branding or paid features. Polyfrost's cosmetics store,
-  parties, cloud sync and cluster sharing are turned off rather than copied.
+- None of Polyfrost's service keys or branding, and no paid features. The cosmetics store,
+  parties, cloud sync and cluster sharing stay hidden.
 - Lighter on memory and CPU (see [docs/JACE.md](docs/JACE.md#speed-and-memory)).
 
 The Jace Games Launcher can link your Minecraft account and open Jace OneClient, which stays a
@@ -63,6 +63,6 @@ without one leaves that feature off (sign-in falls back as described).
 | `JACE_DISCORD_CLIENT_ID` | Discord Rich Presence. |
 | `JACE_UPDATER_PUBKEY` | Automatic updates from this repository's releases, signed with Jace's key. |
 | `JACE_SENTRY_DSN` | Crash reports to a Sentry project of Jace's. |
-| `JACE_SOCIAL_URL` | Point the app at a local or test Jace Social server (at run time). |
+| `JACE_SOCIAL_URL` | Point the app's Jace Social (Settings, Use Jace Social) at a local or test server (at run time). |
 
 More about how it works, what changed from OneClient and why: [docs/JACE.md](docs/JACE.md).

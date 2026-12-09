@@ -5,6 +5,7 @@ use uuid::Uuid;
 pub const MAX_MESSAGE_LENGTH: usize = 512;
 pub const MAX_PAGE_SIZE: u64 = 200;
 pub const MAX_RESOLVE_BATCH: usize = 100;
+pub const MAX_CURSOR_PAGE_SIZE: u64 = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GroupKind {
@@ -57,6 +58,11 @@ pub struct SpecialChatStatus {
     pub cooldown_until: Option<DateTime<FixedOffset>>,
     #[serde(default)]
     pub is_special_chat_target: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct StatusBody {
+    pub status: PlayerStatus,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -156,9 +162,57 @@ pub struct ResolvedPlayer {
     pub username: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct SendMessageRequest<'a> {
+    pub content: &'a str,
+    pub idempotency_key: Uuid,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct EditMessageRequest<'a> {
+    pub content: &'a str,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct RenameGroupRequest<'a> {
+    pub name: &'a str,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct CreateGroupRequest<'a> {
+    pub name: &'a str,
+    pub members: &'a [Uuid],
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct ResolveRequest<'a> {
+    pub ids: &'a [Uuid],
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub(crate) struct ResolveResponse {
+    pub players: Vec<ResolvedPlayer>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_body_round_trips_with_the_server_shape() {
+        let sent = serde_json::to_value(StatusBody {
+            status: PlayerStatus::Offline,
+        })
+        .expect("status should serialize");
+        assert_eq!(sent, serde_json::json!({ "status": "offline" }));
+
+        let online: StatusBody =
+            serde_json::from_str(r#"{"status":"online"}"#).expect("online should parse");
+        let unknown: StatusBody =
+            serde_json::from_str(r#"{"status":"away"}"#).expect("unknown should parse");
+        assert_eq!(online.status, PlayerStatus::Online);
+        assert_eq!(unknown.status, PlayerStatus::Online);
+    }
 
     #[test]
     fn party_chats_are_their_own_shared_kind() {

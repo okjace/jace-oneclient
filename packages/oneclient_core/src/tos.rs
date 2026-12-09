@@ -55,21 +55,26 @@ or support this version.
 
 Jace OneClient connects to these services:
 
-- Jace Social (jace-social.vercel.app), for friends, messages and your online status. \
-It signs you in with your Minecraft account; your password and Minecraft token are never sent to Jace.
+- Poly+ by Polyfrost (plus.polyfrost.org), for friends, messages and your online status, \
+as in OneClient. It signs you in with your Minecraft account. Polyfrost's Terms of Service \
+(polyfrost.org/legal/terms) and Privacy Policy (polyfrost.org/legal/privacy) apply to it.
+- Jace Social (jace-social.vercel.app), only if you turn it on in Settings. It adds your \
+Jace Social friends and chats, and signs you in the same way; your password and Minecraft \
+token are never sent to Jace.
 - Microsoft, Xbox and Mojang, to sign in to Minecraft and download the game.
 - Modrinth and CurseForge, to find and download mods.
 - Polyfrost's public version and loader lists, which say which versions and mod loaders exist.
 
-Declining turns Jace Social off in this app. You can still play.";
+Declining turns friends and chat off in this app. You can still play.";
 
 #[allow(clippy::unused_async)]
 #[tracing::instrument(level = "debug", skip(_net))]
 pub async fn fetch_terms(_net: &RequestClient) -> LauncherResult<TermsDocument> {
     Ok(TermsDocument {
-        version: 1,
-        privacy_version: Some(1),
-        updated_at: Some("2026-12-08".to_string()),
+        // 2: Poly+ is back for friends and chat, Jace Social is opt-in
+        version: 2,
+        privacy_version: Some(2),
+        updated_at: Some("2026-12-09".to_string()),
         terms: JACE_TERMS.to_string(),
         privacy: None,
         terms_url: Some(constants::TOS_URL.to_string()),
