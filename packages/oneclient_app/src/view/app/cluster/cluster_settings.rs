@@ -116,6 +116,19 @@ impl Component for ClusterSettings {
         };
 
         let mod_loader = !cluster.lacks_mod_loader();
+        let menus_section: Vec<Element> = if cluster.mc_loader == GameLoader::Fabric {
+            vec![
+                section_header(t("oneclient.cluster.settings.section.menus")).into_element(),
+                MenuEditorRow {
+                    cluster_id,
+                    folder_name: cluster.folder_name.clone(),
+                    mc_version: cluster.mc_version.clone(),
+                }
+                .into_element(),
+            ]
+        } else {
+            Vec::new()
+        };
         let loader_section: Vec<Element> = if mod_loader {
             vec![
                 section_header(t("oneclient.cluster.settings.section.loader")).into_element(),
@@ -293,6 +306,7 @@ impl Component for ClusterSettings {
                         "oneclient.cluster.settings.section.shortcut",
                     )))
                     .child(ShortcutRow { cluster_id }.into_element())
+                    .append_children(menus_section)
                     .child(section_header(t("oneclient.cluster.settings.section.game")))
                     .child(profile_row(
                         generation,
@@ -2285,5 +2299,98 @@ impl Component for SyncFilesModal {
                     ),
             )
             .into_element()
+    }
+}
+
+/// The Jace Menus mod: an in-game editor for Minecraft's menu buttons (crate::jace_menus)
+#[derive(PartialEq)]
+struct MenuEditorRow {
+    cluster_id: i64,
+    folder_name: String,
+    mc_version: String,
+}
+
+impl Component for MenuEditorRow {
+    fn render(&self) -> impl IntoElement {
+        let cluster_id = self.cluster_id;
+        let dispatch = use_dispatch();
+        let mods_dir = oneclient_common::paths::cluster_mods_dir(&self.folder_name).ok();
+        let supported = crate::jace_menus::supports(&self.mc_version);
+        let bundled = crate::jace_menus::bundled();
+
+        let mut on = use_state(|| false);
+        let mut busy = use_state(|| false);
+        let mut problem = use_state(|| None::<String>);
+        {
+            let mods_dir = mods_dir.clone();
+            use_side_effect_with_deps(&mods_dir, move |dir| {
+                let installed = dir.as_deref().is_some_and(crate::jace_menus::installed);
+                on.set(installed);
+            });
+        }
+
+        if !supported || !bundled {
+            let why = if supported {
+                t("oneclient.cluster.settings.menu_editor.not_bundled")
+            } else {
+                t("oneclient.cluster.settings.menu_editor.unavailable")
+            };
+            return settings_row_disabled(
+                IconType::Pencil01,
+                t("oneclient.cluster.settings.menu_editor.title"),
+                why,
+                toggle_controlled(false, (|()| {}).into()),
+            )
+            .into_element();
+        }
+
+        let enabled = *on.read();
+        let on_toggle: EventHandler<()> = (move |()| {
+            if *busy.peek() {
+                return;
+            }
+            let Some(dir) = mods_dir.clone() else {
+                return;
+            };
+            busy.set(true);
+            let next = !enabled;
+            let dispatch = dispatch.clone();
+            spawn(async move {
+                let result = crate::jace_menus::set_installed(&dir, next);
+                match result {
+                    Ok(()) => {
+                        on.set(next);
+                        problem.set(None);
+                        // the mod needs Fabric API
+                        if next && !crate::jace_menus::has_fabric_api(&dir) {
+                            dispatch.install_missing_mod(
+                                cluster_id,
+                                "fabric-api".to_string(),
+                                "Fabric API".to_string(),
+                                None,
+                            );
+                        }
+                    }
+                    Err(err) => problem.set(Some(tf(
+                        "oneclient.cluster.settings.menu_editor.failed",
+                        &[&err],
+                    ))),
+                }
+                busy.set(false);
+            });
+        })
+        .into();
+
+        let description = problem
+            .read()
+            .clone()
+            .unwrap_or_else(|| t("oneclient.cluster.settings.menu_editor.description").to_string());
+        settings_row(
+            IconType::Pencil01,
+            t("oneclient.cluster.settings.menu_editor.title"),
+            description,
+            toggle_controlled(enabled, on_toggle),
+        )
+        .into_element()
     }
 }

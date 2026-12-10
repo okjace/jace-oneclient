@@ -38,8 +38,13 @@ env:
   JACE_CURSEFORGE_API_KEY: ${{ secrets.JACE_CURSEFORGE_API_KEY }}
 
 jobs:
+  menus-mod:
+    name: Jace Menus mod
+    uses: ./.github/workflows/mod.yml
+
   build:
     name: ${{ matrix.name }}
+    needs: menus-mod
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -101,6 +106,19 @@ jobs:
         with:
           tool: cargo-packager
           version: 0.11.8
+
+      - name: Bundle the Jace Menus mod
+        uses: actions/download-artifact@v5
+        with:
+          name: jace-menus
+          path: ${{ runner.temp }}/jace-menus
+
+      - name: Put the mod where the app includes it
+        shell: bash
+        run: |
+          mkdir -p packages/oneclient_app/bundled
+          cp "$(ls "$RUNNER_TEMP"/jace-menus/jace-menus-*.jar | grep -v sources | head -1)" packages/oneclient_app/bundled/jace-menus.jar
+          ls -l packages/oneclient_app/bundled
 
       - name: Build
         shell: bash

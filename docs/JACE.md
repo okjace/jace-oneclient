@@ -151,6 +151,11 @@ In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, 
 - **Wardrobe**: Polyfrost's, as it was: Minecraft skins and capes (Mojang), plus Poly+
   cosmetics. Buying cosmetics opens Polyfrost's own checkout, so anything bought is paid to
   Polyfrost; nothing paid is unlocked here.
+- **Menu editor** (`mods/jace-menus`, our own Fabric mod for Minecraft 26.4): in game, an
+  **Edit menu** button on the title screen and pause menu opens an editor to move, hide and
+  rename any menu button (saved in `config/jace-menus.json`). CI builds the mod first and the
+  app bundles it; a cluster's Settings, Menus, **Menu editor** switch copies it into the
+  cluster's mods folder (and adds Fabric API if it's missing).
 - **Still off**: parties and world invites, cloud sync and cluster sharing; their screens stay
   hidden.
 - "Custom Poly+ Endpoint" in Settings points Poly+ elsewhere; `JACE_SOCIAL_URL` does the same

@@ -1,4 +1,12 @@
 fn main() {
+    // CI builds the Jace Menus mod first and puts it here (see .github/workflows/build.yml);
+    // a local build without it just doesn't offer the menu editor
+    println!("cargo::rustc-check-cfg=cfg(jace_menus_jar)");
+    println!("cargo::rerun-if-changed=bundled/jace-menus.jar");
+    if std::path::Path::new("bundled/jace-menus.jar").exists() {
+        println!("cargo::rustc-cfg=jace_menus_jar");
+    }
+
     #[cfg(windows)]
     {
         let mut res = winresource::WindowsResource::new();

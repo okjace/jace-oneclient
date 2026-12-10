@@ -2,8 +2,8 @@
 name: Jace Menus mod
 
 on:
-  push:
-    paths: ["mods/jace-menus/**", ".github/workflows/mod.yml"]
+  pull_request:
+    paths: ["mods/jace-menus/**"]
   workflow_dispatch:
   workflow_call:
 
