@@ -51,7 +51,8 @@ pub fn init(enabled: bool) -> Option<ClientInitGuard> {
         return None;
     }
 
-    let Some(dsn) = SENTRY_DSN else {
+    // CI passes an empty value when the secret isn't set
+    let Some(dsn) = SENTRY_DSN.filter(|dsn| !dsn.trim().is_empty()) else {
         tracing::debug!("crash reporting off: this build has no Sentry project (JACE_SENTRY_DSN)");
         return None;
     };
