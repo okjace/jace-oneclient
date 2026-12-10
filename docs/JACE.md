@@ -148,8 +148,11 @@ In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, 
   the chat list.
 - Jace Social's `/api/v1/integrations/games/*` routes are server-to-server (a shared app key),
   so the app uses the player API.
-- **Still off**: the Wardrobe and cosmetics store, parties and world invites, cloud sync and
-  cluster sharing. They are Polyfrost's paid or account features; their screens stay hidden.
+- **Wardrobe**: Polyfrost's, as it was: Minecraft skins and capes (Mojang), plus Poly+
+  cosmetics. Buying cosmetics opens Polyfrost's own checkout, so anything bought is paid to
+  Polyfrost; nothing paid is unlocked here.
+- **Still off**: parties and world invites, cloud sync and cluster sharing; their screens stay
+  hidden.
 - "Custom Poly+ Endpoint" in Settings points Poly+ elsewhere; `JACE_SOCIAL_URL` does the same
   for Jace Social.
 

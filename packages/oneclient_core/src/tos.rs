@@ -55,8 +55,8 @@ or support this version.
 
 Jace OneClient connects to these services:
 
-- Poly+ by Polyfrost (plus.polyfrost.org), for friends, messages and your online status, \
-as in OneClient. It signs you in with your Minecraft account. Polyfrost's Terms of Service \
+- Poly+ by Polyfrost (plus.polyfrost.org), for friends, messages, your online status and \
+the Wardrobe's cosmetics, as in OneClient. Cosmetics are bought from Polyfrost. It signs you in with your Minecraft account. Polyfrost's Terms of Service \
 (polyfrost.org/legal/terms) and Privacy Policy (polyfrost.org/legal/privacy) apply to it.
 - Jace Social (jace-social.vercel.app), only if you turn it on in Settings. It adds your \
 Jace Social friends and chats, and signs you in the same way; your password and Minecraft \

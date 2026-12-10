@@ -6,8 +6,9 @@ changed to work with Jace:
 
 - **Poly+ and Jace Social** for friends and chat: Poly+ as in OneClient, and Jace Social's friends, chats and group chats in the same list when you turn it on.
 - **Minecraft 26.4** with Fabric, on top of the versions OneClient already offers.
-- None of Polyfrost's service keys or branding, and no paid features. The cosmetics store,
-  parties, cloud sync and cluster sharing stay hidden.
+- The Wardrobe for skins, capes and Poly+ cosmetics, as in OneClient (cosmetics are bought from
+  Polyfrost). None of Polyfrost's service keys or branding; parties, cloud sync and cluster
+  sharing stay hidden.
 - Lighter on memory and CPU (see [docs/JACE.md](docs/JACE.md#speed-and-memory)).
 
 The Jace Games Launcher can link your Minecraft account and open Jace OneClient, which stays a
