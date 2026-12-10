@@ -1,0 +1,23 @@
+{
+	"schemaVersion": 1,
+	"id": "jace_menus",
+	"version": "${version}",
+	"name": "Jace Menus",
+	"description": "Move, hide and rename the buttons on Minecraft's menus. Open the editor with the Edit menu button on the title screen or the pause menu.",
+	"authors": ["Jace"],
+	"contact": {
+		"sources": "https://github.com/okjace/jace-oneclient"
+	},
+	"license": "GPL-3.0-or-later",
+	"icon": "assets/jace_menus/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": ["company.jace.menus.JaceMenus"]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.4",
+		"java": ">=25",
+		"fabric-screen-api-v1": "*"
+	}
+}

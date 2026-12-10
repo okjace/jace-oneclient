@@ -1,0 +1,29 @@
+# Builds the Jace Menus mod (mods/jace-menus), which Jace OneClient can add to a cluster.
+name: Jace Menus mod
+
+on:
+  push:
+    paths: ["mods/jace-menus/**", ".github/workflows/mod.yml"]
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: mods/jace-menus
+    steps:
+      - uses: actions/checkout@v5
+      - uses: gradle/actions/wrapper-validation@v5
+      - uses: actions/setup-java@v5
+        with:
+          java-version: "25"
+          distribution: microsoft
+      - run: chmod +x ./gradlew
+      - run: ./gradlew build --no-daemon
+      - uses: actions/upload-artifact@v5
+        with:
+          name: jace-menus
+          path: mods/jace-menus/build/libs/jace-menus-*.jar
+          if-no-files-found: error
