@@ -1752,6 +1752,7 @@
   "oneclient.components.modpack_confirm.unverified.title.one": "%s file not from Modrinth or CurseForge",
   "oneclient.components.modpack_confirm.unverified.title.other": "%s files not from Modrinth or CurseForge",
   "oneclient.components.modpack_confirm.version_unknown": "Not stated by the pack",
+  "oneclient.components.navbar.wardrobe": "Wardrobe",
   "oneclient.components.navbar.browse": "Browse",
   "oneclient.components.navbar.control_center": "Control Center",
   "oneclient.components.navbar.home": "Home",
