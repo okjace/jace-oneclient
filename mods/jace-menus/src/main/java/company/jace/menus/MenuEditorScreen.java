@@ -84,9 +84,9 @@ public final class MenuEditorScreen extends Screen {
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-		// the menu itself, not reacting to the mouse
-		parent.extractRenderState(graphics, -1, -1, delta);
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
+		// the menu itself
+		parent.extractRenderState(graphics);
 
 		for (AbstractWidget widget : targets()) {
 			boolean hidden = tweak(widget).hidden;
@@ -109,7 +109,7 @@ public final class MenuEditorScreen extends Screen {
 		graphics.centeredText(this.font, Component.literal(help), this.width / 2, 7, 0xFFFFFFFF);
 		graphics.fill(0, this.height - 28, this.width, this.height, 0xC0000000);
 
-		super.extractRenderState(graphics, mouseX, mouseY, delta);
+		super.extractRenderState(graphics);
 	}
 
 	private static void frame(GuiGraphicsExtractor graphics, int x, int y, int w, int h, int color) {

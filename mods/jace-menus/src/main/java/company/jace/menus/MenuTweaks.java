@@ -66,7 +66,7 @@ final class MenuTweaks {
 		widget.setX(original.x() + tweak.dx);
 		widget.setY(original.y() + tweak.dy);
 		widget.setMessage(tweak.label == null || tweak.label.isEmpty() ? original.message() : Component.literal(tweak.label));
-		widget.visible = !tweak.hidden;
+		widget.setVisible(!tweak.hidden);
 		widget.active = !tweak.hidden && original.active();
 	}
 }
