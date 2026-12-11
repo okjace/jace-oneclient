@@ -28,6 +28,21 @@ pub fn installed(mods_dir: &Path) -> bool {
     mods_dir.join(FILE_NAME).exists()
 }
 
+/// Swaps an installed copy for the one in this build when they differ, so a cluster gets
+/// the editor's new features after the app updates. Run before each launch.
+pub fn refresh(mods_dir: &Path) -> io::Result<bool> {
+    let (Some(jar), path) = (JAR, mods_dir.join(FILE_NAME)) else {
+        return Ok(false);
+    };
+    match std::fs::read(&path) {
+        Ok(current) if current != jar => {
+            set_installed(mods_dir, true)?;
+            Ok(true)
+        }
+        _ => Ok(false),
+    }
+}
+
 /// Fabric API is in the mods folder (the mod needs it).
 pub fn has_fabric_api(mods_dir: &Path) -> bool {
     std::fs::read_dir(mods_dir).is_ok_and(|entries| {

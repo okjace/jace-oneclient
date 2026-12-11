@@ -2952,6 +2952,17 @@ async fn launch(actions: &Actions, cluster_id: ClusterId, extra_jvm_arg: Option<
 
     events.game_stage(cluster_id, oneclient_events::LaunchStage::Checking);
 
+    // A cluster with the menu editor gets this build's copy of it
+    if let Ok(cluster) = state.clusters.get(cluster_id).await
+        && let Ok(mods_dir) = oneclient_common::paths::cluster_mods_dir(&cluster.folder_name)
+    {
+        match crate::jace_menus::refresh(&mods_dir) {
+            Ok(true) => tracing::info!(?cluster_id, "updated the menu editor mod"),
+            Ok(false) => {}
+            Err(err) => tracing::warn!(?cluster_id, "couldn't update the menu editor mod: {err}"),
+        }
+    }
+
     let current = match state.auth.default_account().await {
         Ok(Some(current)) => current,
         Ok(None) => {
