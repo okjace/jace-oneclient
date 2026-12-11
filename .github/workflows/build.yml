@@ -1,8 +1,9 @@
 name: Build
 
 # Every push builds Windows, macOS (Apple Silicon and Intel) and Linux. Download the
-# installers from the run's Artifacts. A tag like v2.14.1-jace.1 also makes a GitHub
-# release with them (only push a tag when you mean to release).
+# installers from the run's Artifacts. A tag of the app's version (Cargo.toml), like
+# v2.14.2, also makes a GitHub release with them and the update list (latest.json) that
+# installed copies check (only push a tag when you mean to release).
 #
 # Builds use thin LTO and 16 codegen units: almost all of the speed of the fat-LTO
 # profile in Cargo.toml for a fraction of the build time, and the Rust cache below
@@ -11,7 +12,7 @@ name: Build
 # Optional settings (Settings > Secrets and variables > Actions). Each feature stays
 # off in builds without its value; see docs/JACE.md:
 #   variables: JACE_MICROSOFT_CLIENT_ID, JACE_DISCORD_CLIENT_ID, JACE_UPDATER_PUBKEY, JACE_SENTRY_DSN
-#   secrets:   JACE_CURSEFORGE_API_KEY
+#   secrets:   JACE_CURSEFORGE_API_KEY, JACE_UPDATER_PRIVATE_KEY, JACE_UPDATER_PRIVATE_KEY_PASSWORD
 on:
   push:
     branches: [main]
@@ -181,10 +182,15 @@ jobs:
           curl -fsSL -o "$dir/AppRun-x86_64" https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
           chmod 755 "$dir/AppRun-x86_64"
 
+      # Signs the update files with Jace's key (only here: rust-cache folds CARGO_* variables
+      # into its cache key, so they stay off the rest of the job). Without the secret,
+      # nothing is signed and the app's updater ignores the build.
       - name: Package
         shell: bash
         env:
           CI: "true"
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.JACE_UPDATER_PRIVATE_KEY }}
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.JACE_UPDATER_PRIVATE_KEY_PASSWORD }}
         run: cargo packager --release --formats ${{ matrix.formats }} --target ${{ matrix.target }}
 
       - name: Name the installers
@@ -198,6 +204,24 @@ jobs:
           for f in "$dir"/*.dmg; do cp "$f" "out/JaceOneClient-macos-${{ matrix.arch }}.dmg"; done
           for f in "$dir"/*.AppImage; do cp "$f" "out/JaceOneClient-linux-${{ matrix.arch }}.AppImage"; done
           for f in "$dir"/*.deb; do cp "$f" "out/JaceOneClient-linux-${{ matrix.arch }}.deb"; done
+          # What the app's updater downloads, and its signature (signed builds only)
+          case "${{ runner.os }}" in
+            Windows) os=windows; update="out/JaceOneClient-windows-${{ matrix.arch }}-setup.exe"; src=("$dir"/*-setup.exe); fmt=nsis ;;
+            macOS)   os=macos;   update="out/JaceOneClient-macos-${{ matrix.arch }}.app.tar.gz"; src=("$dir"/*.app.tar.gz); fmt=app ;;
+            Linux)   os=linux;   update="out/JaceOneClient-linux-${{ matrix.arch }}.AppImage"; src=("$dir"/*.AppImage); fmt=appimage ;;
+          esac
+          if [ -n "${src[0]:-}" ] && [ -e "${src[0]}.sig" ]; then
+            [ -e "$update" ] || cp "${src[0]}" "$update"
+            cp "${src[0]}.sig" "$update.sig"
+            case "${{ matrix.target }}" in aarch64-*) cpu=aarch64 ;; *) cpu=x86_64 ;; esac
+            mkdir -p updater
+            py=python3; command -v python3 >/dev/null || py=python
+            SIG="$(cat "$update.sig")" NAME="$(basename "$update")" FMT="$fmt" KEY="$os-$cpu" \
+              "$py" -c 'import json,os; json.dump({os.environ["KEY"]: {"signature": os.environ["SIG"], "name": os.environ["NAME"], "format": os.environ["FMT"]}}, open("updater/" + os.environ["KEY"] + ".json", "w"))'
+            echo "signed the update file for $os-$cpu"
+          else
+            echo "not signed (no JACE_UPDATER_PRIVATE_KEY secret): the app won't update to this build"
+          fi
           ls -la out
           test -n "$(ls out)"
 
@@ -206,6 +230,12 @@ jobs:
           name: JaceOneClient-${{ runner.os }}-${{ matrix.arch }}
           path: out/*
           if-no-files-found: error
+
+      - uses: actions/upload-artifact@v5
+        if: hashFiles('updater/*.json') != ''
+        with:
+          name: updater-${{ runner.os }}-${{ matrix.arch }}
+          path: updater/*.json
 
   test:
     name: Tests (Linux)
@@ -234,10 +264,45 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
+        with:
+          path: src
       - uses: actions/download-artifact@v5
         with:
+          pattern: JaceOneClient-*
           path: out
           merge-multiple: true
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: updater-*
+          path: updater
+          merge-multiple: true
+      # The app updates to a release only if latest.json names a newer version than its own,
+      # so the tag must be the app's version (Cargo.toml), like v2.14.2
+      - name: Write the update list (latest.json)
+        run: |
+          version="$(grep -m1 '^version' src/Cargo.toml | cut -d'"' -f2)"
+          if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "::error::The tag ${GITHUB_REF_NAME} isn't the app's version v$version (Cargo.toml)"
+            exit 1
+          fi
+          VERSION="$version" python3 - <<'PY'
+          import datetime, glob, json, os
+          base = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{os.environ['GITHUB_REF_NAME']}/"
+          platforms = {}
+          for path in sorted(glob.glob("updater/*.json")):
+              for key, entry in json.load(open(path)).items():
+                  platforms[key] = {"signature": entry["signature"], "url": base + entry["name"], "format": entry["format"]}
+          if not platforms:
+              print("no signed builds: no latest.json, so the app won't update to this release")
+          else:
+              json.dump({
+                  "version": os.environ["VERSION"],
+                  "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                  "platforms": platforms,
+              }, open("out/latest.json", "w"), indent=2)
+              print(open("out/latest.json").read())
+          PY
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}

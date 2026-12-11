@@ -197,3 +197,20 @@ separate program:
 - Jace OneClient writes `linked-account.json` in its folder (`<data dir>/Jace/OneClient`) whenever
   accounts change: the player's name and ID only, never a token. The launcher reads it to show
   "Linked Minecraft account: …".
+
+## Updates
+
+Jace OneClient updates itself from this repository's releases. On startup it reads
+`latest.json` from the newest release and installs a newer version only if its file is
+signed with Jace's update key.
+
+- The public half of the key is the `JACE_UPDATER_PUBKEY` Actions variable, built into
+  every copy. The private half and its password are the `JACE_UPDATER_PRIVATE_KEY` and
+  `JACE_UPDATER_PRIVATE_KEY_PASSWORD` secrets. A backup is kept off GitHub by the owner.
+  Without the private key no update can ever be signed, and copies in use can't be moved
+  to a new key, so keep the backup safe.
+- To release, set the version in `Cargo.toml` (for example 2.14.2), then push the tag
+  `v2.14.2`. The build signs the Windows installer, the macOS `.app.tar.gz` files and the
+  AppImage, and publishes them with `latest.json`. A tag that doesn't match `Cargo.toml`
+  fails, because the app would never see it as newer.
+- Only copies built with the key can update. Copies built earlier have to be replaced by hand once.
