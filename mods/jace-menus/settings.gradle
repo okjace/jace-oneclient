@@ -1,12 +1,30 @@
+// Maven Central turns GitHub's runners away at times (HTTP 429), so its files come from
+// Google's copy of Maven Central instead, here and in every repository Loom adds later.
 pluginManagement {
 	repositories {
 		maven {
 			name = 'Fabric'
 			url = 'https://maven.fabricmc.net/'
 		}
-		mavenCentral()
+		maven {
+			name = 'MavenCentralMirror'
+			url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+		}
 		gradlePluginPortal()
 	}
+}
+
+def useMirror = { RepositoryHandler repos ->
+	repos.withType(MavenArtifactRepository).configureEach { repo ->
+		if (repo.url.toString().startsWith('https://repo.maven.apache.org/maven2')) {
+			repo.url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+		}
+	}
+}
+
+gradle.beforeProject { project ->
+	useMirror(project.buildscript.repositories)
+	useMirror(project.repositories)
 }
 
 rootProject.name = 'jace-menus'
