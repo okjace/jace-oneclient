@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composer;
 import androidx.compose.ui.Modifier;
 import kotlin.jvm.functions.Function0;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 
 /**
  * The OneClient lobby's top row (Discord, notifications, settings...) is drawn by Poly+.
@@ -55,5 +56,37 @@ public final class LobbyHooks {
 		}
 		original().invokeExact(icon, description, onClick, modifier, tint, selected, tooltip, placement,
 			frameSize, composer, changed, defaults);
+	}
+
+	/**
+	 * Stands in for Poly+'s "is the lobby screen open" check, which decides whether the lobby's
+	 * scene and music keep going. Other menus opened from the lobby (Mod Menu, Options...) count
+	 * too, so they show the lobby behind them and its music keeps playing.
+	 */
+	public static boolean lobbyBacked(Object screen) {
+		if (screen == null) {
+			return false;
+		}
+		Class<?> type = screen.getClass();
+		if (type.getName().equals("org.polyfrost.polyplus.client.gui.PolyPlusLobbyScreen")) {
+			return true;
+		}
+		if (!MenuConfig.get().lobbyEverywhere || !(screen instanceof Screen)
+				|| Minecraft.getInstance().level != null) {
+			return false;
+		}
+		// Joining a world or server keeps Poly+'s own handling
+		String name = type.getSimpleName();
+		for (String joining : new String[] {"Loading", "Connect", "Progress", "Message", "Download", "Disconnected", "Overlay"}) {
+			if (name.contains(joining)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Lobby-style buttons: outside a world, while the lobby look is on. */
+	public static boolean lobbyButtons() {
+		return MenuConfig.get().lobbyButtons && Minecraft.getInstance().level == null;
 	}
 }

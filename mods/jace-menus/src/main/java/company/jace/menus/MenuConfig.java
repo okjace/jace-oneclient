@@ -33,6 +33,10 @@ public final class MenuConfig {
 	public boolean showEditButton = true;
 	/** Leave out the Discord button in the OneClient lobby (Poly+). */
 	public boolean hideDiscord = false;
+	/** Keep the lobby's scene and music behind every menu opened from the lobby. */
+	public boolean lobbyEverywhere = true;
+	/** Draw Minecraft's buttons like the lobby's, outside a world. */
+	public boolean lobbyButtons = true;
 	/** Menu (its class name) -> button (its text key) -> changes. */
 	public Map<String, Map<String, Tweak>> screens = new LinkedHashMap<>();
 

@@ -38,24 +38,31 @@ final class LobbyEditorScreen extends Screen {
 			}).bounds(x, y, buttonWidth, 20).build());
 			index++;
 		}
-		// The Discord button has no Poly+ setting: Jace Menus leaves it out itself
-		{
-			int x = left + (index % columns) * (buttonWidth + gap);
-			int y = top + (index / columns) * 24;
-			addRenderableWidget(Button.builder(discordLabel(), button -> {
-				MenuConfig.get().hideDiscord = !MenuConfig.get().hideDiscord;
-				MenuConfig.save();
-				button.setMessage(discordLabel());
-			}).bounds(x, y, buttonWidth, 20).build());
-			index++;
-		}
+		// Jace Menus' own: the Discord button (no Poly+ setting), and the lobby look in other menus
+		index = own(index, left, top, columns, buttonWidth, gap, "Discord button", "Shown", "Hidden",
+			() -> !MenuConfig.get().hideDiscord, on -> MenuConfig.get().hideDiscord = !on);
+		index = own(index, left, top, columns, buttonWidth, gap, "Lobby behind menus", "On", "Off",
+			() -> MenuConfig.get().lobbyEverywhere, on -> MenuConfig.get().lobbyEverywhere = on);
+		index = own(index, left, top, columns, buttonWidth, gap, "Lobby-style buttons", "On", "Off",
+			() -> MenuConfig.get().lobbyButtons, on -> MenuConfig.get().lobbyButtons = on);
 		int rows = (index + columns - 1) / columns;
 		addRenderableWidget(Button.builder(Component.literal("Done"), button -> onClose())
 			.bounds(this.width / 2 - 100, top + rows * 24 + 16, 200, 20).build());
 	}
 
-	private static Component discordLabel() {
-		return Component.literal("Discord button: " + (MenuConfig.get().hideDiscord ? "Hidden" : "Shown"));
+	private int own(int index, int left, int top, int columns, int buttonWidth, int gap, String name,
+			String onText, String offText, java.util.function.BooleanSupplier get,
+			java.util.function.Consumer<Boolean> set) {
+		int x = left + (index % columns) * (buttonWidth + gap);
+		int y = top + (index / columns) * 24;
+		java.util.function.Supplier<Component> label =
+			() -> Component.literal(name + ": " + (get.getAsBoolean() ? onText : offText));
+		addRenderableWidget(Button.builder(label.get(), button -> {
+			set.accept(!get.getAsBoolean());
+			MenuConfig.save();
+			button.setMessage(label.get());
+		}).bounds(x, y, buttonWidth, 20).build());
+		return index + 1;
 	}
 
 	private static Component label(PolyPlusMenus.Part part, boolean value) {

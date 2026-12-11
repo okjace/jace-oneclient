@@ -7,6 +7,7 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
@@ -18,7 +19,8 @@ public final class JaceMenusMixinPlugin implements IMixinConfigPlugin {
 	@Override public void onLoad(String mixinPackage) {}
 	@Override public String getRefMapperConfig() { return null; }
 	@Override public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-		return FabricLoader.getInstance().isModLoaded("polyplus");
+		// the button style works without Poly+; the lobby changes need it
+		return mixinClassName.endsWith(".ButtonMixin") || FabricLoader.getInstance().isModLoaded("polyplus");
 	}
 	@Override public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {}
 	@Override public List<String> getMixins() { return null; }
@@ -28,9 +30,34 @@ public final class JaceMenusMixinPlugin implements IMixinConfigPlugin {
 		+ "Landroidx/compose/ui/Modifier;JZLjava/lang/String;Lorg/polyfrost/design/ui/components/TooltipPlacement;"
 		+ "FLandroidx/compose/runtime/Composer;II)V";
 
+	private static final String SCENE = "org/polyfrost/polyplus/client/lobby/LobbyScene";
+
+	/** The lobby scene's "is the lobby screen open" check goes through LobbyHooks.lobbyBacked. */
+	private static void hookScene(ClassNode scene) {
+		int changed = 0;
+		for (MethodNode method : scene.methods) {
+			if (!method.name.equals("shown")) {
+				continue;
+			}
+			for (AbstractInsnNode insn : method.instructions) {
+				if (insn instanceof TypeInsnNode check && check.getOpcode() == Opcodes.INSTANCEOF
+						&& check.desc.equals("org/polyfrost/polyplus/client/gui/PolyPlusLobbyScreen")) {
+					method.instructions.set(check, new MethodInsnNode(Opcodes.INVOKESTATIC,
+						"company/jace/menus/LobbyHooks", "lobbyBacked", "(Ljava/lang/Object;)Z", false));
+					changed++;
+				}
+			}
+		}
+		System.out.println("[Jace Menus] lobby scene: " + changed + " checks hooked");
+	}
+
 	/** The lobby's top row (ProfileCluster) draws its icon buttons through LobbyHooks instead. */
 	@Override
 	public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+		if (targetClass.name.equals(SCENE)) {
+			hookScene(targetClass);
+			return;
+		}
 		if (!targetClass.name.equals(CHROME)) {
 			return;
 		}

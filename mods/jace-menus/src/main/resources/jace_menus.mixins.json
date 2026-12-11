@@ -5,7 +5,9 @@
 	"plugin": "company.jace.menus.mixin.JaceMenusMixinPlugin",
 	"compatibilityLevel": "JAVA_21",
 	"client": [
-		"LobbyChromeMixin"
+		"ButtonMixin",
+		"LobbyChromeMixin",
+		"LobbySceneMixin"
 	],
 	"injectors": {
 		"defaultRequire": 0
