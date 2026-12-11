@@ -156,6 +156,9 @@ In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, 
   rename any menu button (saved in `config/jace-menus.json`). CI builds the mod first and the
   app bundles it; a cluster's Settings, Menus, **Menu editor** switch copies it into the
   cluster's mods folder (and adds Fabric API if it's missing).
+  In the OneClient lobby and the Poly+ menu, which Poly+ draws itself, Edit menu shows or hides
+  each part instead (Mods buttons, Friends and chat, Cosmetics, Realms, and so on), using
+  Poly+'s own settings while the game runs.
 - **Still off**: parties and world invites, cloud sync and cluster sharing; their screens stay
   hidden.
 - "Custom Poly+ Endpoint" in Settings points Poly+ elsewhere; `JACE_SOCIAL_URL` does the same
