@@ -11,6 +11,7 @@
 	"license": "GPL-3.0-or-later",
 	"icon": "assets/jace_menus/icon.png",
 	"environment": "client",
+	"mixins": ["jace_menus.mixins.json"],
 	"entrypoints": {
 		"client": ["company.jace.menus.JaceMenus"]
 	},

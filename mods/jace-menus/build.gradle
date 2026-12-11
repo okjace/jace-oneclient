@@ -2,7 +2,14 @@ plugins {
 	id 'net.fabricmc.fabric-loom' version "${loom_version}"
 }
 
+// Stand-ins for the Kotlin and Compose types Poly+'s lobby uses, so the mixins compile.
+// They're never put in the mod: the real ones come with Fabric Language Kotlin and OneConfig.
+sourceSets {
+	stubs
+}
+
 dependencies {
+	compileOnly sourceSets.stubs.output
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"

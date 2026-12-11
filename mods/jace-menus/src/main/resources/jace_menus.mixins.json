@@ -1,0 +1,14 @@
+{
+	"required": false,
+	"minVersion": "0.8",
+	"package": "company.jace.menus.mixin",
+	"plugin": "company.jace.menus.mixin.JaceMenusMixinPlugin",
+	"compatibilityLevel": "JAVA_21",
+	"client": [
+		"LobbyChromeMixin",
+		"ModIntegrationButtonsMixin"
+	],
+	"injectors": {
+		"defaultRequire": 0
+	}
+}

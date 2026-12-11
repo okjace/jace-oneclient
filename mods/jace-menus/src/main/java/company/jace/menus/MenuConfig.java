@@ -31,6 +31,8 @@ public final class MenuConfig {
 
 	/** Show the Edit menu button on the title screen and the pause menu. */
 	public boolean showEditButton = true;
+	/** Leave out the Discord button in the OneClient lobby (Poly+). */
+	public boolean hideDiscord = false;
 	/** Menu (its class name) -> button (its text key) -> changes. */
 	public Map<String, Map<String, Tweak>> screens = new LinkedHashMap<>();
 
@@ -63,7 +65,7 @@ public final class MenuConfig {
 		}
 	}
 
-	static void save() {
+	public static void save() {
 		// drop buttons and menus with nothing changed
 		current.screens.values().forEach(buttons -> buttons.values().removeIf(Tweak::isEmpty));
 		current.screens.values().removeIf(Map::isEmpty);

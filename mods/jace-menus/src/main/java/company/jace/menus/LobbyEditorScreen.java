@@ -38,9 +38,24 @@ final class LobbyEditorScreen extends Screen {
 			}).bounds(x, y, buttonWidth, 20).build());
 			index++;
 		}
+		// The Discord button has no Poly+ setting: Jace Menus leaves it out itself
+		{
+			int x = left + (index % columns) * (buttonWidth + gap);
+			int y = top + (index / columns) * 24;
+			addRenderableWidget(Button.builder(discordLabel(), button -> {
+				MenuConfig.get().hideDiscord = !MenuConfig.get().hideDiscord;
+				MenuConfig.save();
+				button.setMessage(discordLabel());
+			}).bounds(x, y, buttonWidth, 20).build());
+			index++;
+		}
 		int rows = (index + columns - 1) / columns;
 		addRenderableWidget(Button.builder(Component.literal("Done"), button -> onClose())
 			.bounds(this.width / 2 - 100, top + rows * 24 + 16, 200, 20).build());
+	}
+
+	private static Component discordLabel() {
+		return Component.literal("Discord button: " + (MenuConfig.get().hideDiscord ? "Hidden" : "Shown"));
 	}
 
 	private static Component label(PolyPlusMenus.Part part, boolean value) {
