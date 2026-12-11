@@ -60,13 +60,13 @@ public final class JaceMenus implements ClientModInitializer {
 	/**
 	 * The lobby is drawn by Poly+, not with Minecraft's buttons, so the Edit menu button is
 	 * drawn and clicked through Fabric's screen events instead of being added as a button.
-	 * Only used when it can't be one of the lobby's own mod buttons (see ModIntegrationButtonsMixin).
+	 * Only used when it can't be one of the lobby's own mod buttons (see LobbyHooks).
 	 * It sits under the ONECLIENT logo, styled like the lobby's dark see-through panels.
 	 */
 	private static void addLobbyButton(Minecraft client, Screen screen) {
 		Component label = Component.literal("Edit menu");
 		ScreenEvents.afterExtract(screen).register((current, graphics) -> {
-			if (PolyPlusMenus.barShown) {
+			if (LobbyHooks.active) {
 				return; // it's one of the lobby's own mod buttons
 			}
 			// The logo is laid out in window pixels, so place the button in pixels too
@@ -92,7 +92,7 @@ public final class JaceMenus implements ClientModInitializer {
 			graphics.centeredText(client.font, label, x + w / 2, y + (h - 8) / 2, hover ? 0xFFFFFFFF : 0xFFD8DCE6);
 		});
 		ScreenMouseEvents.allowMouseClick(screen).register((current, click) -> {
-			if (!PolyPlusMenus.barShown && over(click.x(), click.y())) {
+			if (!LobbyHooks.active && over(click.x(), click.y())) {
 				client.gui.setScreen(new LobbyEditorScreen(current));
 				return false;
 			}

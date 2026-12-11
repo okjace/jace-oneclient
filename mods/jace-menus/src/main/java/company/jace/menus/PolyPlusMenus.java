@@ -1,10 +1,8 @@
 package company.jace.menus;
 
 import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.util.List;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 
 /**
@@ -91,58 +89,5 @@ public final class PolyPlusMenus {
 		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
 			// it saves on its own later
 		}
-	}
-
-	private static Object barButton;
-	private static boolean barTried;
-	/** Poly+ asked for its mod buttons and got ours: the lobby shows it in its own style. */
-	static volatile boolean barShown;
-
-	/**
-	 * Edit menu as one of Poly+'s own mod buttons (like Mod Menu's), with Poly+'s pencil icon.
-	 * Made by name, so nothing breaks if a Poly+ update changes it: then there's none.
-	 */
-	public static synchronized Object barButton() {
-		if (!barTried) {
-			barTried = true;
-			try {
-				Class<?> type = Class.forName("org.polyfrost.polyplus.client.gui.ModIntegrationButton");
-				Class<?> function0 = Class.forName("kotlin.jvm.functions.Function0");
-				Class<?> function1 = Class.forName("kotlin.jvm.functions.Function1");
-				Class<?> marker = Class.forName("kotlin.jvm.internal.DefaultConstructorMarker");
-				Object unit = Class.forName("kotlin.Unit").getField("INSTANCE").get(null);
-				Object present = function(function0, args -> Boolean.TRUE);
-				Object open = function(function1, args -> {
-					Screen from = args != null && args.length > 0 && args[0] instanceof Screen screen ? screen : null;
-					Minecraft client = Minecraft.getInstance();
-					client.gui.setScreen(new LobbyEditorScreen(from != null ? from : client.gui.screen()));
-					return unit;
-				});
-				// the 5th value (its logo) is left to Poly+'s default
-				barButton = type.getConstructor(String.class, String.class, function0, function1, function0, int.class, marker)
-					.newInstance("assets/polyplus/mainmenu/edit-02.svg", "Edit menu", present, open, null, 16, null);
-			} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-				System.err.println("[Jace Menus] couldn't add Edit menu to Poly+'s mod buttons: " + e);
-			}
-		}
-		if (barButton != null) {
-			barShown = true;
-		}
-		return barButton;
-	}
-
-	private interface Body {
-		Object call(Object[] args);
-	}
-
-	/** A Kotlin function (Function0 or Function1) made from a Java lambda. */
-	private static Object function(Class<?> type, Body body) {
-		return Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, (proxy, method, args) -> switch (method.getName()) {
-			case "invoke" -> body.call(args);
-			case "equals" -> proxy == args[0];
-			case "hashCode" -> System.identityHashCode(proxy);
-			case "toString" -> "Jace Menus " + type.getSimpleName();
-			default -> null;
-		});
 	}
 }
