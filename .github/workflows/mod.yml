@@ -20,8 +20,20 @@ jobs:
         with:
           java-version: "25"
           distribution: microsoft
+      # Keeps Gradle's downloads between runs, so Maven Central is asked far less often
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: false
       - run: chmod +x ./gradlew
-      - run: ./gradlew build --no-daemon
+      # Maven Central sometimes turns runners away (HTTP 429): wait and try again
+      - name: Build
+        run: |
+          for attempt in 1 2 3 4; do
+            ./gradlew build --no-daemon && exit 0
+            echo "build failed (attempt $attempt), retrying in $((attempt * 45))s"
+            sleep $((attempt * 45))
+          done
+          exit 1
       - uses: actions/upload-artifact@v5
         with:
           name: jace-menus
