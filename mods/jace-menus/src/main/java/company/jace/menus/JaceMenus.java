@@ -54,21 +54,38 @@ public final class JaceMenus implements ClientModInitializer {
 		}
 	}
 
-	private static final int X = 4;
-	private static final int Y = 4;
-	private static final int W = 64;
-	private static final int H = 20;
+	/** Where the lobby's Edit menu button is, in GUI units (worked out each frame). */
+	private static int lobbyX, lobbyY, lobbyW, lobbyH;
 
 	/**
 	 * The lobby is drawn by Poly+, not with Minecraft's buttons, so the Edit menu button is
 	 * drawn and clicked through Fabric's screen events instead of being added as a button.
+	 * It sits under the ONECLIENT logo, styled like the lobby's dark see-through panels.
 	 */
 	private static void addLobbyButton(Minecraft client, Screen screen) {
+		Component label = Component.literal("Edit menu");
 		ScreenEvents.afterExtract(screen).register((current, graphics) -> {
+			// The logo is laid out in window pixels, so place the button in pixels too
+			double scale = Math.max(1, client.getWindow().getGuiScale());
+			lobbyX = (int) Math.round(34 / scale);
+			lobbyY = (int) Math.round(80 / scale);
+			lobbyW = client.font.width(label) + 16;
+			lobbyH = 16;
+			int x = lobbyX, y = lobbyY, w = lobbyW, h = lobbyH;
 			boolean hover = over(graphics.mouseX(), graphics.mouseY());
-			graphics.fill(X, Y, X + W, Y + H, hover ? 0xE0303A46 : 0xC0181C22);
-			graphics.fill(X, Y, X + W, Y + 1, 0x40FFFFFF);
-			graphics.centeredText(client.font, Component.literal("Edit menu"), X + W / 2, Y + 6, 0xFFFFFFFF);
+			int fill = hover ? 0xD0283044 : 0xA0141A26;
+			int edge = hover ? 0x50FFFFFF : 0x26FFFFFF;
+			// a rounded pill: the corners are left out
+			graphics.fill(x + 2, y, x + w - 2, y + h, fill);
+			graphics.fill(x, y + 2, x + 2, y + h - 2, fill);
+			graphics.fill(x + w - 2, y + 2, x + w, y + h - 2, fill);
+			graphics.fill(x + 1, y + 1, x + 2, y + 2, fill);
+			graphics.fill(x + w - 2, y + 1, x + w - 1, y + 2, fill);
+			graphics.fill(x + 1, y + h - 2, x + 2, y + h - 1, fill);
+			graphics.fill(x + w - 2, y + h - 2, x + w - 1, y + h - 1, fill);
+			// a thin light edge on top, like the lobby's panels
+			graphics.fill(x + 2, y, x + w - 2, y + 1, edge);
+			graphics.centeredText(client.font, label, x + w / 2, y + (h - 8) / 2, hover ? 0xFFFFFFFF : 0xFFD8DCE6);
 		});
 		ScreenMouseEvents.allowMouseClick(screen).register((current, click) -> {
 			if (over(click.x(), click.y())) {
@@ -80,6 +97,6 @@ public final class JaceMenus implements ClientModInitializer {
 	}
 
 	private static boolean over(double x, double y) {
-		return x >= X && y >= Y && x < X + W && y < Y + H;
+		return x >= lobbyX && y >= lobbyY && x < lobbyX + lobbyW && y < lobbyY + lobbyH;
 	}
 }
