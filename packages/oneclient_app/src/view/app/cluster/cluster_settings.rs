@@ -2359,6 +2359,7 @@ impl Component for MenuEditorRow {
             busy.set(true);
             let next = !enabled;
             let dispatch = dispatch.clone();
+            let mc_version = mc_version.clone();
             spawn(async move {
                 let result = crate::jace_menus::set_installed(&dir, &mc_version, next);
                 match result {
