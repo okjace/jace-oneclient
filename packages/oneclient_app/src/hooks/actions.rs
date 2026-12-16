@@ -2956,7 +2956,7 @@ async fn launch(actions: &Actions, cluster_id: ClusterId, extra_jvm_arg: Option<
     if let Ok(cluster) = state.clusters.get(cluster_id).await
         && let Ok(mods_dir) = oneclient_common::paths::cluster_mods_dir(&cluster.folder_name)
     {
-        match crate::jace_menus::refresh(&mods_dir) {
+        match crate::jace_menus::refresh(&mods_dir, &cluster.mc_version) {
             Ok(true) => tracing::info!(?cluster_id, "updated the menu editor mod"),
             Ok(false) => {}
             Err(err) => tracing::warn!(?cluster_id, "couldn't update the menu editor mod: {err}"),

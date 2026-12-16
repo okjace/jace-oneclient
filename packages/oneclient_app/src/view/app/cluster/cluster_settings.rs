@@ -116,7 +116,10 @@ impl Component for ClusterSettings {
         };
 
         let mod_loader = !cluster.lacks_mod_loader();
-        let menus_section: Vec<Element> = if cluster.mc_loader == GameLoader::Fabric {
+        // the menu editor runs on Fabric, and on Ornithe for 1.8.9
+        let menus_loader = cluster.mc_loader == GameLoader::Fabric
+            || (cluster.mc_loader == GameLoader::Ornithe && cluster.mc_version == "1.8.9");
+        let menus_section: Vec<Element> = if menus_loader {
             vec![
                 section_header(t("oneclient.cluster.settings.section.menus")).into_element(),
                 MenuEditorRow {
@@ -2315,6 +2318,7 @@ impl Component for MenuEditorRow {
         let cluster_id = self.cluster_id;
         let dispatch = use_dispatch();
         let mods_dir = oneclient_common::paths::cluster_mods_dir(&self.folder_name).ok();
+        let mc_version = self.mc_version.clone();
         let supported = crate::jace_menus::supports(&self.mc_version);
         let bundled = crate::jace_menus::bundled();
 
@@ -2356,13 +2360,16 @@ impl Component for MenuEditorRow {
             let next = !enabled;
             let dispatch = dispatch.clone();
             spawn(async move {
-                let result = crate::jace_menus::set_installed(&dir, next);
+                let result = crate::jace_menus::set_installed(&dir, &mc_version, next);
                 match result {
                     Ok(()) => {
                         on.set(next);
                         problem.set(None);
                         // the mod needs Fabric API
-                        if next && !crate::jace_menus::has_fabric_api(&dir) {
+                        if next
+                            && crate::jace_menus::needs_fabric_api(&mc_version)
+                            && !crate::jace_menus::has_fabric_api(&dir)
+                        {
                             dispatch.install_missing_mod(
                                 cluster_id,
                                 "fabric-api".to_string(),

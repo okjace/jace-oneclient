@@ -4,7 +4,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.WeakHashMap;
 
-import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -41,7 +40,7 @@ final class MenuTweaks {
 		String screenKey = screenKey(screen);
 		MenuConfig config = MenuConfig.get();
 		Map<String, Integer> seen = new HashMap<>();
-		for (AbstractWidget widget : Screens.getWidgets(screen)) {
+		for (AbstractWidget widget : Mc.widgets(screen)) {
 			if (JaceMenus.OWN.contains(widget)) {
 				continue;
 			}
@@ -66,7 +65,7 @@ final class MenuTweaks {
 		widget.setX(original.x() + tweak.dx);
 		widget.setY(original.y() + tweak.dy);
 		widget.setMessage(tweak.label == null || tweak.label.isEmpty() ? original.message() : Component.literal(tweak.label));
-		widget.setVisible(!tweak.hidden);
+		Mc.setVisible(widget, !tweak.hidden);
 		widget.active = !tweak.hidden && original.active();
 	}
 }

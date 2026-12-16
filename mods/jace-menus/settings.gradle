@@ -1,5 +1,3 @@
-// Maven Central turns GitHub's runners away at times (HTTP 429), so its files come from
-// Google's copy of Maven Central instead, here and in every repository Loom adds later.
 pluginManagement {
 	repositories {
 		maven {
@@ -14,6 +12,8 @@ pluginManagement {
 	}
 }
 
+// Maven Central turns GitHub's runners away at times (HTTP 429), so its files come from
+// Google's copy of Maven Central instead, here and in every repository Loom adds later.
 def useMirror = { RepositoryHandler repos ->
 	repos.withType(MavenArtifactRepository).configureEach { repo ->
 		if (repo.url.toString().startsWith('https://repo.maven.apache.org/maven2')) {
@@ -28,3 +28,12 @@ gradle.beforeProject { project ->
 }
 
 rootProject.name = 'jace-menus'
+
+// One build per Minecraft version, all from src/ (see version.gradle). Pick some with
+// -Pmc=26.4,26.3 ; without it, every version builds.
+def wanted = (startParameter.projectProperties.mc ?: '').split(',').findAll { it }
+file('versions').listFiles().findAll { it.directory && (wanted.empty || wanted.contains(it.name)) }.each { dir ->
+	include(":${dir.name}")
+	project(":${dir.name}").projectDir = dir
+	project(":${dir.name}").buildFileName = '../../version.gradle'
+}

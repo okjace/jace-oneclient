@@ -117,9 +117,9 @@ jobs:
       - name: Put the mod where the app includes it
         shell: bash
         run: |
-          mkdir -p packages/oneclient_app/bundled
-          cp "$(ls "$RUNNER_TEMP"/jace-menus/jace-menus-*.jar | grep -v sources | head -1)" packages/oneclient_app/bundled/jace-menus.jar
-          ls -l packages/oneclient_app/bundled
+          mkdir -p packages/oneclient_app/bundled/jace-menus
+          cp "$RUNNER_TEMP"/jace-menus/jace-menus-*.jar packages/oneclient_app/bundled/jace-menus/
+          ls -l packages/oneclient_app/bundled/jace-menus
 
       - name: Build
         shell: bash

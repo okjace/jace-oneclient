@@ -1,11 +1,5 @@
 fn main() {
-    // CI builds the Jace Menus mod first and puts it here (see .github/workflows/build.yml);
-    // a local build without it just doesn't offer the menu editor
-    println!("cargo::rustc-check-cfg=cfg(jace_menus_jar)");
-    println!("cargo::rerun-if-changed=bundled/jace-menus.jar");
-    if std::path::Path::new("bundled/jace-menus.jar").exists() {
-        println!("cargo::rustc-cfg=jace_menus_jar");
-    }
+    bundle_jace_menus();
 
     #[cfg(windows)]
     {
@@ -25,4 +19,33 @@ fn main() {
         res.compile()
             .expect("failed to embed Windows icon resource");
     }
+}
+
+/// CI builds the Jace Menus mod first, one jar per Minecraft version, and puts them in
+/// bundled/jace-menus (see .github/workflows/build.yml): jace-menus-<mod>+<minecraft>.jar.
+/// This lists them for src/jace_menus.rs. A local build without them just doesn't offer the
+/// menu editor.
+fn bundle_jace_menus() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("bundled/jace-menus");
+    println!("cargo::rerun-if-changed={}", dir.display());
+    let mut jars: Vec<(String, std::path::PathBuf)> = std::fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let stem = name.strip_prefix("jace-menus-")?.strip_suffix(".jar")?;
+            let (_, minecraft) = stem.split_once('+')?;
+            Some((minecraft.to_string(), entry.path()))
+        })
+        .collect();
+    jars.sort();
+    let mut code = String::from("const JARS: &[(&str, &[u8])] = &[\n");
+    for (minecraft, path) in &jars {
+        println!("cargo::rerun-if-changed={}", path.display());
+        code.push_str(&format!("    ({minecraft:?}, include_bytes!({:?})),\n", path.display().to_string()));
+    }
+    code.push_str("];\n");
+    let out = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("jace_menus_jars.rs");
+    std::fs::write(out, code).expect("couldn't list the Jace Menus jars");
 }

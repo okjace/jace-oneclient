@@ -7,7 +7,9 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+//#if MC >= 1.21.9
 import net.minecraft.client.input.KeyEvent;
+//#endif
 import net.minecraft.network.chat.Component;
 
 /** Type a new name for a button. Leave it empty to go back to the game's own name. */
@@ -49,26 +51,55 @@ final class RenameScreen extends Screen {
 		tweak.label = text.isEmpty() || same ? null : text;
 		MenuTweaks.show(widget, tweak);
 		editor.renamed();
-		this.minecraft.gui.setScreen(editor);
+		Mc.setScreen(editor);
 	}
 
-	@Override
-	public boolean keyPressed(KeyEvent key) {
-		if (key.key() == InputConstants.KEY_RETURN || key.key() == InputConstants.KEY_NUMPADENTER) {
+	private boolean enter(int key) {
+		if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
 			done();
 			return true;
 		}
-		return super.keyPressed(key);
+		return false;
 	}
 
+	//#if MC >= 1.21.9
+	@Override
+	public boolean keyPressed(KeyEvent key) {
+		return enter(key.key()) || super.keyPressed(key);
+	}
+	//#else
+	@Override
+	public boolean keyPressed(int key, int scanCode, int modifiers) {
+		return enter(key) || super.keyPressed(key, scanCode, modifiers);
+	}
+	//#endif
+
+	//#if MC >= 26.4
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics) {
 		super.extractRenderState(graphics);
+		drawTitle(graphics);
+	}
+	//#elseif MC >= 26.1
+	@Override
+	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+		super.extractRenderState(graphics, mouseX, mouseY, delta);
+		drawTitle(graphics);
+	}
+	//#else
+	@Override
+	public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+		super.render(graphics, mouseX, mouseY, delta);
+		drawTitle(graphics);
+	}
+	//#endif
+
+	private void drawTitle(GuiGraphicsExtractor graphics) {
 		graphics.centeredText(this.font, this.title, this.width / 2, this.height / 2 - 40, 0xFFFFFFFF);
 	}
 
 	@Override
 	public void onClose() {
-		this.minecraft.gui.setScreen(editor);
+		Mc.setScreen(editor);
 	}
 }

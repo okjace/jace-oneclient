@@ -7,8 +7,9 @@ import java.util.WeakHashMap;
 
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+//#if MC >= 26.4
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
-import net.fabricmc.fabric.api.client.screen.v1.Screens;
+//#endif
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
@@ -36,17 +37,19 @@ public final class JaceMenus implements ClientModInitializer {
 			return;
 		}
 		if (PolyPlusMenus.isPolyPlusMenu(screen)) {
+			//#if MC >= 26.4
 			if (MenuConfig.get().showEditButton && PolyPlusMenus.available()) {
 				addLobbyButton(client, screen);
 			}
+			//#endif
 			return;
 		}
 		MenuTweaks.apply(screen);
 
 		if (MenuConfig.get().showEditButton && (screen instanceof TitleScreen || screen instanceof PauseScreen)) {
-			List<AbstractWidget> widgets = Screens.getWidgets(screen);
+			List<AbstractWidget> widgets = Mc.widgets(screen);
 			Button edit = Button.builder(Component.literal("Edit menu"),
-					button -> client.gui.setScreen(new MenuEditorScreen(screen)))
+					button -> Mc.setScreen(new MenuEditorScreen(screen)))
 				.bounds(4, 4, 64, 20)
 				.build();
 			OWN.add(edit);
@@ -54,6 +57,7 @@ public final class JaceMenus implements ClientModInitializer {
 		}
 	}
 
+	//#if MC >= 26.4
 	/** Where the lobby's Edit menu button is, in GUI units (worked out each frame). */
 	private static int lobbyX, lobbyY, lobbyW, lobbyH;
 
@@ -93,7 +97,7 @@ public final class JaceMenus implements ClientModInitializer {
 		});
 		ScreenMouseEvents.allowMouseClick(screen).register((current, click) -> {
 			if (!LobbyHooks.active && over(click.x(), click.y())) {
-				client.gui.setScreen(new LobbyEditorScreen(current));
+				Mc.setScreen(new LobbyEditorScreen(current));
 				return false;
 			}
 			return true;
@@ -103,4 +107,5 @@ public final class JaceMenus implements ClientModInitializer {
 	private static boolean over(double x, double y) {
 		return x >= lobbyX && y >= lobbyY && x < lobbyX + lobbyW && y < lobbyY + lobbyH;
 	}
+	//#endif
 }

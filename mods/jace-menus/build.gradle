@@ -1,39 +1,5 @@
 plugins {
-	id 'net.fabricmc.fabric-loom' version "${loom_version}"
-}
-
-// Stand-ins for the Kotlin and Compose types Poly+'s lobby uses, so the mixins compile.
-// They're never put in the mod: the real ones come with Fabric Language Kotlin and OneConfig.
-sourceSets {
-	stubs
-}
-
-dependencies {
-	compileOnly sourceSets.stubs.output
-	minecraft "com.mojang:minecraft:${project.minecraft_version}"
-	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
-	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
-}
-
-processResources {
-	def version = project.version
-	inputs.property "version", version
-	filesMatching("fabric.mod.json") {
-		expand "version": version
-	}
-}
-
-tasks.withType(JavaCompile).configureEach {
-	it.options.release = 25
-}
-
-java {
-	sourceCompatibility = JavaVersion.VERSION_25
-	targetCompatibility = JavaVersion.VERSION_25
-}
-
-jar {
-	from(rootProject.file("../../LICENSE")) {
-		rename { "LICENSE_jace-menus" }
-	}
+	// 26.x isn't obfuscated; 1.21.x is, and needs Mojang's names mapped back in
+	id 'net.fabricmc.fabric-loom' version "${loom_version}" apply false
+	id 'net.fabricmc.fabric-loom-remap' version "${loom_version}" apply false
 }

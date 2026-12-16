@@ -151,11 +151,15 @@ In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, 
 - **Wardrobe**: Polyfrost's, as it was: Minecraft skins and capes (Mojang), plus Poly+
   cosmetics. Buying cosmetics opens Polyfrost's own checkout, so anything bought is paid to
   Polyfrost; nothing paid is unlocked here.
-- **Menu editor** (`mods/jace-menus`, our own Fabric mod for Minecraft 26.4): in game, an
+- **Menu editor** (`mods/jace-menus`, our own mod, for every version OneClient offers:
+  1.8.9 on Ornithe, and 1.21.1, 1.21.10, 1.21.11 and 26.1 to 26.4 on Fabric): in game, an
   **Edit menu** button on the title screen and pause menu opens an editor to move, hide and
-  rename any menu button (saved in `config/jace-menus.json`). CI builds the mod first and the
-  app bundles it; a cluster's Settings, Menus, **Menu editor** switch copies it into the
-  cluster's mods folder (and adds Fabric API if it's missing).
+  rename any menu button (saved in `config/jace-menus.json`). CI builds one jar per version
+  first and the app bundles them all; a cluster's Settings, Menus, **Menu editor** switch
+  copies the one for its version into the cluster's mods folder (and adds Fabric API if it's
+  missing; 1.8.9 needs none). The source is shared: `mods/jace-menus/src` with
+  `//#if MC >= …` lines for what differs between versions, `versions/<version>` for each
+  version's settings, and `legacy/` for 1.8.9, which is too different to share it.
   In the OneClient lobby and the Poly+ menu, which Poly+ draws itself, Edit menu shows or hides
   each part instead (Mods buttons, Friends and chat, Cosmetics, Realms, and so on), using
   Poly+'s own settings while the game runs.

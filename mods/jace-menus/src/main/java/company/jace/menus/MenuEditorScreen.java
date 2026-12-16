@@ -5,13 +5,14 @@ import java.util.List;
 
 import com.mojang.blaze3d.platform.InputConstants;
 
-import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+//#if MC >= 1.21.9
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+//#endif
 import net.minecraft.network.chat.Component;
 
 /**
@@ -44,7 +45,7 @@ public final class MenuEditorScreen extends Screen {
 	/** The menu's own buttons, without the ones this mod adds. */
 	private List<AbstractWidget> targets() {
 		List<AbstractWidget> list = new ArrayList<>();
-		for (AbstractWidget widget : Screens.getWidgets(parent)) {
+		for (AbstractWidget widget : Mc.widgets(parent)) {
 			if (!JaceMenus.OWN.contains(widget) && MenuTweaks.original(widget) != null) {
 				list.add(widget);
 			}
@@ -83,10 +84,36 @@ public final class MenuEditorScreen extends Screen {
 			&& x < widget.getX() + widget.getWidth() && y < widget.getY() + widget.getHeight();
 	}
 
+	//#if MC >= 26.4
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics) {
-		// the menu itself
-		parent.extractRenderState(graphics);
+		parent.extractRenderState(graphics); // the menu itself
+		drawOver(graphics);
+		super.extractRenderState(graphics);
+	}
+	//#elseif MC >= 26.1
+	@Override
+	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+		parent.extractRenderState(graphics, mouseX, mouseY, delta); // the menu itself
+		drawOver(graphics);
+		super.extractRenderState(graphics, mouseX, mouseY, delta);
+	}
+	//#else
+	@Override
+	public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+		parent.render(graphics, mouseX, mouseY, delta); // the menu itself, with its background
+		drawOver(graphics);
+		super.render(graphics, mouseX, mouseY, delta);
+	}
+
+	@Override
+	public void renderBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+		// the menu underneath already drew its own
+	}
+	//#endif
+
+	/** Frames on the menu's buttons, and the bars at the top and bottom. */
+	private void drawOver(GuiGraphicsExtractor graphics) {
 
 		for (AbstractWidget widget : targets()) {
 			boolean hidden = tweak(widget).hidden;
@@ -108,8 +135,6 @@ public final class MenuEditorScreen extends Screen {
 			: "Drag or use the arrow keys to move it. H hides it, R renames it, Backspace resets it.";
 		graphics.centeredText(this.font, Component.literal(help), this.width / 2, 7, 0xFFFFFFFF);
 		graphics.fill(0, this.height - 28, this.width, this.height, 0xC0000000);
-
-		super.extractRenderState(graphics);
 	}
 
 	private static void frame(GuiGraphicsExtractor graphics, int x, int y, int w, int h, int color) {
@@ -119,22 +144,62 @@ public final class MenuEditorScreen extends Screen {
 		graphics.fill(x + w - 1, y, x + w, y + h, color);
 	}
 
+	//#if MC >= 1.21.9
 	@Override
 	public boolean mouseClicked(MouseButtonEvent click, boolean doubleClick) {
-		if (super.mouseClicked(click, doubleClick)) {
-			return true;
-		}
-		if (click.y() >= this.height - 28 || click.y() < 22) {
+		return super.mouseClicked(click, doubleClick) || pick(click.x(), click.y(), doubleClick);
+	}
+
+	@Override
+	public boolean mouseDragged(MouseButtonEvent drag, double dragX, double dragY) {
+		return drag(drag.x(), drag.y()) || super.mouseDragged(drag, dragX, dragY);
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent release) {
+		released();
+		return super.mouseReleased(release);
+	}
+
+	@Override
+	public boolean keyPressed(KeyEvent key) {
+		return key(key.key(), key.hasShiftDown()) || super.keyPressed(key);
+	}
+	//#else
+	@Override
+	public boolean mouseClicked(double x, double y, int button) {
+		return super.mouseClicked(x, y, button) || pick(x, y, false);
+	}
+
+	@Override
+	public boolean mouseDragged(double x, double y, int button, double dragX, double dragY) {
+		return drag(x, y) || super.mouseDragged(x, y, button, dragX, dragY);
+	}
+
+	@Override
+	public boolean mouseReleased(double x, double y, int button) {
+		released();
+		return super.mouseReleased(x, y, button);
+	}
+
+	@Override
+	public boolean keyPressed(int key, int scanCode, int modifiers) {
+		return key(key, hasShiftDown()) || super.keyPressed(key, scanCode, modifiers);
+	}
+	//#endif
+
+	private boolean pick(double x, double y, boolean doubleClick) {
+		if (y >= this.height - 28 || y < 22) {
 			return false;
 		}
 		List<AbstractWidget> list = targets();
 		for (int i = list.size() - 1; i >= 0; i--) {
 			AbstractWidget widget = list.get(i);
-			if (inside(widget, click.x(), click.y())) {
+			if (inside(widget, x, y)) {
 				selected = widget;
 				dragging = true;
-				grabX = click.x() - widget.getX();
-				grabY = click.y() - widget.getY();
+				grabX = x - widget.getX();
+				grabY = y - widget.getY();
 				if (doubleClick) {
 					rename();
 				}
@@ -147,29 +212,25 @@ public final class MenuEditorScreen extends Screen {
 		return false;
 	}
 
-	@Override
-	public boolean mouseDragged(MouseButtonEvent drag, double dragX, double dragY) {
+	private boolean drag(double x, double y) {
 		if (dragging && selected != null) {
-			moveTo((int) Math.round(drag.x() - grabX), (int) Math.round(drag.y() - grabY));
+			moveTo((int) Math.round(x - grabX), (int) Math.round(y - grabY));
 			return true;
 		}
-		return super.mouseDragged(drag, dragX, dragY);
+		return false;
 	}
 
-	@Override
-	public boolean mouseReleased(MouseButtonEvent release) {
+	private void released() {
 		if (dragging) {
 			dragging = false;
 			MenuConfig.save();
 		}
-		return super.mouseReleased(release);
 	}
 
-	@Override
-	public boolean keyPressed(KeyEvent key) {
+	private boolean key(int key, boolean shift) {
 		if (selected != null) {
-			int step = this.minecraft.hasShiftDown() ? 10 : 1;
-			switch (key.key()) {
+			int step = shift ? 10 : 1;
+			switch (key) {
 				case InputConstants.KEY_H -> { toggleHidden(); return true; }
 				case InputConstants.KEY_R -> { rename(); return true; }
 				case InputConstants.KEY_BACKSPACE, InputConstants.KEY_DELETE -> { reset(); return true; }
@@ -180,7 +241,7 @@ public final class MenuEditorScreen extends Screen {
 				default -> { }
 			}
 		}
-		return super.keyPressed(key);
+		return false;
 	}
 
 	private void nudge(int dx, int dy) {
@@ -211,7 +272,7 @@ public final class MenuEditorScreen extends Screen {
 
 	private void rename() {
 		if (selected != null) {
-			this.minecraft.gui.setScreen(new RenameScreen(this, selected, tweak(selected)));
+			Mc.setScreen(new RenameScreen(this, selected, tweak(selected)));
 		}
 	}
 
@@ -237,7 +298,7 @@ public final class MenuEditorScreen extends Screen {
 	@Override
 	public void onClose() {
 		MenuConfig.save();
-		this.minecraft.gui.setScreen(parent);
+		Mc.setScreen(parent);
 	}
 
 	@Override

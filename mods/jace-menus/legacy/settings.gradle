@@ -1,0 +1,38 @@
+// Minecraft 1.8.9 (Ornithe, which OneClient uses for 1.8.9) is its own build: Ornithe's
+// Ploceus pins an older Loom than the other versions use. Build with: ../gradlew -p legacy build
+pluginManagement {
+	repositories {
+		maven {
+			name = 'Fabric'
+			url = 'https://maven.fabricmc.net/'
+		}
+		maven {
+			name = 'Ornithe Releases'
+			url = 'https://maven.ornithemc.net/releases'
+		}
+		maven {
+			name = 'Ornithe Snapshots'
+			url = 'https://maven.ornithemc.net/snapshots'
+		}
+		maven {
+			name = 'MavenCentralMirror'
+			url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+		}
+		gradlePluginPortal()
+	}
+}
+
+def useMirror = { RepositoryHandler repos ->
+	repos.withType(MavenArtifactRepository).configureEach { repo ->
+		if (repo.url.toString().startsWith('https://repo.maven.apache.org/maven2')) {
+			repo.url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+		}
+	}
+}
+
+gradle.beforeProject { project ->
+	useMirror(project.buildscript.repositories)
+	useMirror(project.repositories)
+}
+
+rootProject.name = 'jace-menus-legacy'

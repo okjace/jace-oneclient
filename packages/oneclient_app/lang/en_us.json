@@ -971,7 +971,7 @@
   "oneclient.cluster.settings.section.menus": "Menus",
   "oneclient.cluster.settings.menu_editor.title": "Menu editor",
   "oneclient.cluster.settings.menu_editor.description": "Move, hide and rename the buttons on Minecraft's menus, like the Mods button or Singleplayer. In game, press Edit menu on the title screen or the pause menu.",
-  "oneclient.cluster.settings.menu_editor.unavailable": "Works with Minecraft 26.4 on Fabric.",
+  "oneclient.cluster.settings.menu_editor.unavailable": "Works with Minecraft 1.8.9, 1.21.1, 1.21.10, 1.21.11 and 26.1 to 26.4.",
   "oneclient.cluster.settings.menu_editor.not_bundled": "This build of Jace OneClient doesn't include the menu editor.",
   "oneclient.cluster.settings.menu_editor.failed": "Couldn't change the menu editor: %s",
   "oneclient.cluster.settings.section.game": "GAME",

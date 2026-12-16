@@ -9,7 +9,6 @@ import org.polyfrost.design.ui.components.TooltipPlacement;
 import androidx.compose.runtime.Composer;
 import androidx.compose.ui.Modifier;
 import kotlin.jvm.functions.Function0;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 
 /**
@@ -20,8 +19,7 @@ import net.minecraft.client.gui.screens.Screen;
 public final class LobbyHooks {
 	private static final String EDIT_ICON = "assets/polyplus/mainmenu/edit-02.svg";
 	private static final Function0<Object> OPEN_EDITOR = () -> {
-		Minecraft client = Minecraft.getInstance();
-		client.gui.setScreen(new LobbyEditorScreen(client.gui.screen()));
+		Mc.setScreen(new LobbyEditorScreen(Mc.screen()));
 		return null;
 	};
 	private static MethodHandle original;
@@ -72,7 +70,7 @@ public final class LobbyHooks {
 			return true;
 		}
 		if (!MenuConfig.get().lobbyEverywhere || !(screen instanceof Screen)
-				|| Minecraft.getInstance().level != null) {
+				|| Mc.inWorld()) {
 			return false;
 		}
 		// Joining a world or server keeps Poly+'s own handling
@@ -85,8 +83,11 @@ public final class LobbyHooks {
 		return true;
 	}
 
-	/** Lobby-style buttons: outside a world, while the lobby look is on. */
+	private static final boolean POLY_PLUS =
+		net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("polyplus");
+
+	/** Lobby-style buttons: with Poly+'s lobby, outside a world, while the lobby look is on. */
 	public static boolean lobbyButtons() {
-		return MenuConfig.get().lobbyButtons && Minecraft.getInstance().level == null;
+		return POLY_PLUS && MenuConfig.get().lobbyButtons && !Mc.inWorld();
 	}
 }

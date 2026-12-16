@@ -72,9 +72,27 @@ final class LobbyEditorScreen extends Screen {
 		return Component.literal(part.name() + ": " + (value ? "Hidden" : "Shown"));
 	}
 
+	//#if MC >= 26.4
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics) {
 		super.extractRenderState(graphics);
+		drawText(graphics);
+	}
+	//#elseif MC >= 26.1
+	@Override
+	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+		super.extractRenderState(graphics, mouseX, mouseY, delta);
+		drawText(graphics);
+	}
+	//#else
+	@Override
+	public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+		super.render(graphics, mouseX, mouseY, delta);
+		drawText(graphics);
+	}
+	//#endif
+
+	private void drawText(GuiGraphicsExtractor graphics) {
 		graphics.centeredText(this.font, this.title, this.width / 2, 16, 0xFFFFFFFF);
 		graphics.centeredText(this.font,
 			Component.literal("Poly+ draws the lobby itself, so its parts can be shown or hidden here."),
@@ -83,6 +101,6 @@ final class LobbyEditorScreen extends Screen {
 
 	@Override
 	public void onClose() {
-		this.minecraft.gui.setScreen(parent);
+		Mc.setScreen(parent);
 	}
 }

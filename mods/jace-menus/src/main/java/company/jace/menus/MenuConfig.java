@@ -51,7 +51,7 @@ public final class MenuConfig {
 		return FabricLoader.getInstance().getConfigDir().resolve("jace-menus.json");
 	}
 
-	static void load() {
+	public static void load() {
 		Path file = path();
 		if (!Files.exists(file)) {
 			return;
@@ -86,12 +86,12 @@ public final class MenuConfig {
 		}
 	}
 
-	Tweak find(String screen, String button) {
+	public Tweak find(String screen, String button) {
 		Map<String, Tweak> buttons = screens.get(screen);
 		return buttons == null ? null : buttons.get(button);
 	}
 
-	Tweak edit(String screen, String button) {
+	public Tweak edit(String screen, String button) {
 		return screens.computeIfAbsent(screen, key -> new LinkedHashMap<>()).computeIfAbsent(button, key -> new Tweak());
 	}
 }

@@ -1,0 +1,46 @@
+plugins {
+	id 'fabric-loom' version "${loom_version}"
+	id 'ploceus' version "${loom_version}" // the same version as Loom's
+}
+
+version = "${project.version}+${project.minecraft_version}"
+base.archivesName = 'jace-menus'
+
+sourceSets {
+	main {
+		java {
+			// the saved changes are the same file and format on every version
+			srcDir rootProject.file('../src/main/java')
+			include 'company/jace/menus/legacy/**', 'company/jace/menus/MenuConfig.java'
+		}
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	mappings ploceus.featherMappings(project.feather_build)
+	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+}
+
+processResources {
+	inputs.property 'version', project.version
+	filesMatching('fabric.mod.json') {
+		expand 'version': project.version
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.encoding = 'UTF-8'
+	it.options.release = 8
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_1_8
+	targetCompatibility = JavaVersion.VERSION_1_8
+}
+
+jar {
+	from(rootProject.file('../../../LICENSE')) {
+		rename { 'LICENSE_jace-menus' }
+	}
+}

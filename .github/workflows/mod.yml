@@ -1,4 +1,6 @@
-# Builds the Jace Menus mod (mods/jace-menus), which Jace OneClient can add to a cluster.
+# Builds the Jace Menus mod (mods/jace-menus), which Jace OneClient can add to a cluster:
+# one jar for each Minecraft version in mods/jace-menus/versions, plus 1.8.9 (Ornithe) from
+# mods/jace-menus/legacy.
 name: Jace Menus mod
 
 on:
@@ -29,13 +31,19 @@ jobs:
       - name: Build
         run: |
           for attempt in 1 2 3 4; do
-            ./gradlew build --no-daemon && exit 0
+            ./gradlew build --no-daemon && ./gradlew -p legacy build --no-daemon && exit 0
             echo "build failed (attempt $attempt), retrying in $((attempt * 45))s"
             sleep $((attempt * 45))
           done
           exit 1
+      - name: Gather the jars
+        run: |
+          mkdir -p out
+          cp versions/*/build/libs/jace-menus-*.jar legacy/build/libs/jace-menus-*.jar out/
+          rm -f out/*-sources.jar
+          ls -l out
       - uses: actions/upload-artifact@v5
         with:
           name: jace-menus
-          path: mods/jace-menus/build/libs/jace-menus-*.jar
+          path: mods/jace-menus/out/jace-menus-*.jar
           if-no-files-found: error
