@@ -40,7 +40,7 @@ env:
 
 jobs:
   menus-mod:
-    name: Jace Menus mod
+    name: Jace mods (menus, recorder)
     uses: ./.github/workflows/mod.yml
 
   build:
@@ -120,6 +120,19 @@ jobs:
           mkdir -p packages/oneclient_app/bundled/jace-menus
           cp "$RUNNER_TEMP"/jace-menus/jace-menus-*.jar packages/oneclient_app/bundled/jace-menus/
           ls -l packages/oneclient_app/bundled/jace-menus
+
+      - name: Bundle the Jace Record mod
+        uses: actions/download-artifact@v5
+        with:
+          name: jace-record
+          path: ${{ runner.temp }}/jace-record
+
+      - name: Put the recorder mod where the app includes it
+        shell: bash
+        run: |
+          mkdir -p packages/oneclient_app/bundled/jace-record
+          cp "$RUNNER_TEMP"/jace-record/jace-record-*.jar packages/oneclient_app/bundled/jace-record/
+          ls -l packages/oneclient_app/bundled/jace-record
 
       - name: Build
         shell: bash

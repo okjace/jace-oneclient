@@ -129,6 +129,17 @@ impl Component for ClusterSettings {
                 }
                 .into_element(),
             ]
+            .into_iter()
+            // the game recorder: Fabric only
+            .chain((cluster.mc_loader == GameLoader::Fabric).then(|| {
+                RecorderRow {
+                    cluster_id,
+                    folder_name: cluster.folder_name.clone(),
+                    mc_version: cluster.mc_version.clone(),
+                }
+                .into_element()
+            }))
+            .collect()
         } else {
             Vec::new()
         };
@@ -2396,6 +2407,102 @@ impl Component for MenuEditorRow {
         settings_row(
             IconType::Pencil01,
             t("oneclient.cluster.settings.menu_editor.title"),
+            description,
+            toggle_controlled(enabled, on_toggle),
+        )
+        .into_element()
+    }
+}
+
+/// The Jace Record mod: records the game to a video (crate::jace_record)
+#[derive(PartialEq)]
+struct RecorderRow {
+    cluster_id: i64,
+    folder_name: String,
+    mc_version: String,
+}
+
+impl Component for RecorderRow {
+    fn render(&self) -> impl IntoElement {
+        let cluster_id = self.cluster_id;
+        let dispatch = use_dispatch();
+        let mods_dir = oneclient_common::paths::cluster_mods_dir(&self.folder_name).ok();
+        let mc_version = self.mc_version.clone();
+        let supported = crate::jace_record::supports(&self.mc_version);
+        let bundled = crate::jace_record::bundled();
+
+        let mut on = use_state(|| false);
+        let mut busy = use_state(|| false);
+        let mut problem = use_state(|| None::<String>);
+        {
+            let mods_dir = mods_dir.clone();
+            use_side_effect_with_deps(&mods_dir, move |dir| {
+                let installed = dir.as_deref().is_some_and(crate::jace_record::installed);
+                on.set(installed);
+            });
+        }
+
+        if !supported || !bundled {
+            let why = if supported {
+                t("oneclient.cluster.settings.recorder.not_bundled")
+            } else {
+                t("oneclient.cluster.settings.recorder.unavailable")
+            };
+            return settings_row_disabled(
+                IconType::Play,
+                t("oneclient.cluster.settings.recorder.title"),
+                why,
+                toggle_controlled(false, (|()| {}).into()),
+            )
+            .into_element();
+        }
+
+        let enabled = *on.read();
+        let on_toggle: EventHandler<()> = (move |()| {
+            if *busy.peek() {
+                return;
+            }
+            let Some(dir) = mods_dir.clone() else {
+                return;
+            };
+            busy.set(true);
+            let next = !enabled;
+            let dispatch = dispatch.clone();
+            let mc_version = mc_version.clone();
+            spawn(async move {
+                let result = crate::jace_record::set_installed(&dir, &mc_version, next);
+                match result {
+                    Ok(()) => {
+                        on.set(next);
+                        problem.set(None);
+                        // the mod needs Fabric API
+                        if next && !crate::jace_menus::has_fabric_api(&dir)
+                        {
+                            dispatch.install_missing_mod(
+                                cluster_id,
+                                "fabric-api".to_string(),
+                                "Fabric API".to_string(),
+                                None,
+                            );
+                        }
+                    }
+                    Err(err) => problem.set(Some(tf(
+                        "oneclient.cluster.settings.recorder.failed",
+                        &[&err],
+                    ))),
+                }
+                busy.set(false);
+            });
+        })
+        .into();
+
+        let description = problem
+            .read()
+            .clone()
+            .unwrap_or_else(|| t("oneclient.cluster.settings.recorder.description").to_string());
+        settings_row(
+            IconType::Play,
+            t("oneclient.cluster.settings.recorder.title"),
             description,
             toggle_controlled(enabled, on_toggle),
         )

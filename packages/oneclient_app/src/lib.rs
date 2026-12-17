@@ -9,6 +9,7 @@ pub mod chat;
 pub mod cli;
 mod components;
 mod jace_menus;
+mod jace_record;
 pub mod disable;
 pub mod essential;
 pub mod invite_join;

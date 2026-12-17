@@ -155,7 +155,7 @@ In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, 
   1.8.9 on Ornithe, and 1.21.1, 1.21.10, 1.21.11 and 26.1 to 26.4 on Fabric): in game, an
   **Edit menu** button on the title screen and pause menu opens an editor to move, hide and
   rename any menu button (saved in `config/jace-menus.json`). CI builds one jar per version
-  first and the app bundles them all; a cluster's Settings, Menus, **Menu editor** switch
+  first and the app bundles them all; a cluster's Settings, Jace mods, **Menu editor** switch
   copies the one for its version into the cluster's mods folder (and adds Fabric API if it's
   missing; 1.8.9 needs none). The source is shared: `mods/jace-menus/src` with
   `//#if MC >= …` lines for what differs between versions, `versions/<version>` for each
@@ -163,6 +163,12 @@ In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, 
   In the OneClient lobby and the Poly+ menu, which Poly+ draws itself, Edit menu shows or hides
   each part instead (Mods buttons, Friends and chat, Cosmetics, Realms, and so on), using
   Poly+'s own settings while the game runs.
+- **Game recorder** (`mods/jace-record`, our own mod, 26.3 and 26.4 on Fabric, built and
+  bundled like the menu editor; a cluster's Settings, Jace mods, **Game recorder** switch):
+  F8 starts and stops recording, a red dot shows while it records, and videos go to the
+  cluster's `recordings` folder as MP4s, encoded by the computer's own ffmpeg (nothing bundled;
+  errors in `logs/jace-record-ffmpeg.log`). F7 opens Recordings, where **Edit in Jace Design**
+  hands a video to Jace Design. Both keys can be changed in Controls.
 - **Still off**: parties and world invites, cloud sync and cluster sharing; their screens stay
   hidden.
 - "Custom Poly+ Endpoint" in Settings points Poly+ elsewhere; `JACE_SOCIAL_URL` does the same

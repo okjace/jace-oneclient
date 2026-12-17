@@ -2952,7 +2952,7 @@ async fn launch(actions: &Actions, cluster_id: ClusterId, extra_jvm_arg: Option<
 
     events.game_stage(cluster_id, oneclient_events::LaunchStage::Checking);
 
-    // A cluster with the menu editor gets this build's copy of it
+    // A cluster with the menu editor or the game recorder gets this build's copy of them
     if let Ok(cluster) = state.clusters.get(cluster_id).await
         && let Ok(mods_dir) = oneclient_common::paths::cluster_mods_dir(&cluster.folder_name)
     {
@@ -2960,6 +2960,11 @@ async fn launch(actions: &Actions, cluster_id: ClusterId, extra_jvm_arg: Option<
             Ok(true) => tracing::info!(?cluster_id, "updated the menu editor mod"),
             Ok(false) => {}
             Err(err) => tracing::warn!(?cluster_id, "couldn't update the menu editor mod: {err}"),
+        }
+        match crate::jace_record::refresh(&mods_dir, &cluster.mc_version) {
+            Ok(true) => tracing::info!(?cluster_id, "updated the game recorder mod"),
+            Ok(false) => {}
+            Err(err) => tracing::warn!(?cluster_id, "couldn't update the game recorder mod: {err}"),
         }
     }
 

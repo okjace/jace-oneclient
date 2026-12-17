@@ -1,5 +1,6 @@
 fn main() {
-    bundle_jace_menus();
+    bundle_mod("jace-menus", "jace_menus_jars.rs");
+    bundle_mod("jace-record", "jace_record_jars.rs");
 
     #[cfg(windows)]
     {
@@ -21,20 +22,21 @@ fn main() {
     }
 }
 
-/// CI builds the Jace Menus mod first, one jar per Minecraft version, and puts them in
-/// bundled/jace-menus (see .github/workflows/build.yml): jace-menus-<mod>+<minecraft>.jar.
-/// This lists them for src/jace_menus.rs. A local build without them just doesn't offer the
-/// menu editor.
-fn bundle_jace_menus() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("bundled/jace-menus");
+/// CI builds our mods first (Jace Menus, Jace Record), one jar per Minecraft version, and
+/// puts them in bundled/<mod> (see .github/workflows/build.yml): <mod>-<version>+<minecraft>.jar.
+/// This lists them for src/jace_menus.rs and src/jace_record.rs. A local build without them
+/// just doesn't offer those switches.
+fn bundle_mod(name: &str, out_file: &str) {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("bundled").join(name);
     println!("cargo::rerun-if-changed={}", dir.display());
+    let prefix = format!("{name}-");
     let mut jars: Vec<(String, std::path::PathBuf)> = std::fs::read_dir(&dir)
         .into_iter()
         .flatten()
         .flatten()
         .filter_map(|entry| {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let stem = name.strip_prefix("jace-menus-")?.strip_suffix(".jar")?;
+            let file = entry.file_name().to_string_lossy().into_owned();
+            let stem = file.strip_prefix(&prefix)?.strip_suffix(".jar")?;
             let (_, minecraft) = stem.split_once('+')?;
             Some((minecraft.to_string(), entry.path()))
         })
@@ -46,6 +48,6 @@ fn bundle_jace_menus() {
         code.push_str(&format!("    ({minecraft:?}, include_bytes!({:?})),\n", path.display().to_string()));
     }
     code.push_str("];\n");
-    let out = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("jace_menus_jars.rs");
-    std::fs::write(out, code).expect("couldn't list the Jace Menus jars");
+    let out = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join(out_file);
+    std::fs::write(out, code).unwrap_or_else(|err| panic!("couldn't list the {name} jars: {err}"));
 }

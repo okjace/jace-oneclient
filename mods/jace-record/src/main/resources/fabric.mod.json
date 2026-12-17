@@ -1,0 +1,26 @@
+{
+	"schemaVersion": 1,
+	"id": "jace_record",
+	"version": "${version}",
+	"name": "Jace Record",
+	"description": "Record your game as a video. Press F8 to start and stop (change it in Controls); a red dot shows while it records. Press F7 for your recordings, where you can open one in Jace Design to edit it. Needs ffmpeg.",
+	"authors": ["Jace"],
+	"contact": {
+		"sources": "https://github.com/okjace/jace-oneclient"
+	},
+	"license": "GPL-3.0-or-later",
+	"icon": "assets/jace_record/icon.png",
+	"environment": "client",
+	"mixins": ["jace_record.mixins.json"],
+	"entrypoints": {
+		"client": ["company.jace.record.JaceRecord"]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "${minecraft}",
+		"java": ">=${java}",
+		"fabric-key-mapping-api-v1": "*",
+		"fabric-rendering-v1": "*",
+		"fabric-lifecycle-events-v1": "*"
+	}
+}
