@@ -31,6 +31,8 @@ public final class MenuConfig {
 
 	/** Show the Edit menu button on the title screen and the pause menu. */
 	public boolean showEditButton = true;
+	/** What the Edit menu button says (empty: "Edit menu"). */
+	public String editButtonText = "";
 	/** Leave out the Discord button in the OneClient lobby (Poly+). */
 	public boolean hideDiscord = false;
 	/** Keep the lobby's scene and music behind every menu opened from the lobby. */
@@ -42,6 +44,8 @@ public final class MenuConfig {
 
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 	private static MenuConfig current = new MenuConfig();
+	/** Told after each save (OneConfig's page, when it's there). */
+	public static Runnable onSave;
 
 	public static MenuConfig get() {
 		return current;
@@ -81,9 +85,18 @@ public final class MenuConfig {
 				GSON.toJson(current, writer);
 			}
 			Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+			if (onSave != null) {
+				onSave.run();
+			}
 		} catch (IOException e) {
 			System.err.println("[Jace Menus] couldn't save " + file + ": " + e.getMessage());
 		}
+	}
+
+	/** The Edit menu button's words. */
+	public static String editLabel() {
+		String text = current.editButtonText;
+		return text == null || text.trim().isEmpty() ? "Edit menu" : text.trim();
 	}
 
 	public Tweak find(String screen, String button) {

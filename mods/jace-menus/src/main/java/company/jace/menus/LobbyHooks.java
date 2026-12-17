@@ -46,7 +46,7 @@ public final class LobbyHooks {
 		active = true;
 		boolean discord = icon != null && icon.endsWith("/discord.svg");
 		if (discord && MenuConfig.get().showEditButton) {
-			original().invokeExact(EDIT_ICON, "Edit menu", (Function0<?>) OPEN_EDITOR, (Modifier) null,
+			original().invokeExact(EDIT_ICON, MenuConfig.editLabel(), (Function0<?>) OPEN_EDITOR, (Modifier) null,
 				0L, false, (String) null, (TooltipPlacement) null, 0f, composer, changed, defaults);
 		}
 		if (discord && MenuConfig.get().hideDiscord) {

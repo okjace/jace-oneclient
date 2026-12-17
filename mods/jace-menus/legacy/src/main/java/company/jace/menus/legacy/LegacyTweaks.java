@@ -81,7 +81,9 @@ public final class LegacyTweaks {
 			}
 		}
 		if (MenuConfig.get().showEditButton && (screen instanceof TitleScreen || screen instanceof GameMenuScreen)) {
-			buttons(screen).add(new ButtonWidget(EDIT_ID, 4, 4, 64, 20, "Edit menu"));
+			String words = MenuConfig.editLabel();
+			int width = Math.max(64, Minecraft.getInstance().textRenderer.getWidth(words) + 12);
+			buttons(screen).add(new ButtonWidget(EDIT_ID, 4, 4, width, 20, words));
 		}
 	}
 

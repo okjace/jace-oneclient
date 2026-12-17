@@ -30,6 +30,7 @@ public final class JaceMenus implements ClientModInitializer {
 	public void onInitializeClient() {
 		MenuConfig.load();
 		ScreenEvents.AFTER_INIT.register(JaceMenus::afterInit);
+		OneConfigPage.register();
 	}
 
 	private static void afterInit(Minecraft client, Screen screen, int width, int height) {
@@ -48,9 +49,10 @@ public final class JaceMenus implements ClientModInitializer {
 
 		if (MenuConfig.get().showEditButton && (screen instanceof TitleScreen || screen instanceof PauseScreen)) {
 			List<AbstractWidget> widgets = Mc.widgets(screen);
-			Button edit = Button.builder(Component.literal("Edit menu"),
+			String words = MenuConfig.editLabel();
+			Button edit = Button.builder(Component.literal(words),
 					button -> Mc.setScreen(new MenuEditorScreen(screen)))
-				.bounds(4, 4, 64, 20)
+				.bounds(4, 4, Math.max(64, client.font.width(words) + 12), 20)
 				.build();
 			OWN.add(edit);
 			widgets.add(edit);
@@ -68,7 +70,7 @@ public final class JaceMenus implements ClientModInitializer {
 	 * It sits under the ONECLIENT logo, styled like the lobby's dark see-through panels.
 	 */
 	private static void addLobbyButton(Minecraft client, Screen screen) {
-		Component label = Component.literal("Edit menu");
+		Component label = Component.literal(MenuConfig.editLabel());
 		ScreenEvents.afterExtract(screen).register((current, graphics) -> {
 			if (LobbyHooks.active) {
 				return; // it's one of the lobby's own mod buttons
