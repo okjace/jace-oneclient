@@ -1,0 +1,25 @@
+{
+	"schemaVersion": 1,
+	"id": "jace_social",
+	"version": "${version}",
+	"name": "Jace Social in Poly+",
+	"description": "Adds Jace Social friends and chats to Poly+'s friends and chat, starts Poly+ voice calls without making a party first, and hands Jace Social calls to Jace OneClient.",
+	"authors": ["Jace"],
+	"contact": {
+		"sources": "https://github.com/okjace/jace-oneclient"
+	},
+	"license": "GPL-3.0-or-later",
+	"icon": "assets/jace_social/icon.png",
+	"environment": "client",
+	"mixins": ["jace_social.mixins.json"],
+	"entrypoints": {
+		"client": ["company.jace.social.JaceSocial"]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"java": ">=21"
+	},
+	"suggests": {
+		"polyplus": "*"
+	}
+}

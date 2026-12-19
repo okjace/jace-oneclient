@@ -418,6 +418,7 @@ impl Component for ThreadHeader {
 
         let title = conversation_title(&self.conversation, counterpart.map(|_| name));
         let call = oneclient_polyplus::call_link(self.conversation.id, &title);
+        let call_title = title.clone();
 
         let sub = match (self.conversation.kind, counterpart) {
             (kind, _) if kind.is_shared() => tf(
@@ -475,11 +476,16 @@ impl Component for ThreadHeader {
                     ),
             )
             .maybe_child(
-                call.map(|link| {
+                call.map(|_| {
+                    // the call runs in the launcher (the bar at the bottom shows it)
+                    let chat = self.conversation.id;
+                    let title = call_title.clone();
                     HeaderButton {
                         icon: IconType::Phone01,
                         tooltip: t("oneclient.chat.call"),
-                        on_press: EventHandler::new(move |_| crate::platform::open_url(&link)),
+                        on_press: EventHandler::new(move |_| {
+                            oneclient_polyplus::calls::start_for_chat(chat, &title);
+                        }),
                     }
                 }),
             )

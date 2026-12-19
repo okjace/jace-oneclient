@@ -1,6 +1,7 @@
 fn main() {
     bundle_mod("jace-menus", "jace_menus_jars.rs");
     bundle_mod("jace-record", "jace_record_jars.rs");
+    bundle_mod("jace-social", "jace_social_jars.rs");
 
     #[cfg(windows)]
     {

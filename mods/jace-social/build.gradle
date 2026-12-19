@@ -1,0 +1,38 @@
+// Jace Social in Poly+: one jar for every Minecraft version with Poly+ 2.6.8 (26.3, 26.4).
+// It touches no Minecraft code. Poly+ is reached by name (reflection and ASM), so nothing of
+// Poly+, Kotlin or Compose is needed to build it.
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+version = project.version
+group = project.group
+base.archivesName = 'jace-social'
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+}
+
+processResources {
+	def props = [version: project.version]
+	inputs.properties(props)
+	filesMatching('fabric.mod.json') {
+		expand props
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 21
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_21
+	targetCompatibility = JavaVersion.VERSION_21
+}
+
+jar {
+	from(rootProject.file('../../LICENSE')) {
+		rename { 'LICENSE_jace-social' }
+	}
+}

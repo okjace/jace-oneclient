@@ -96,7 +96,7 @@ jobs:
             libfontconfig-dev libfreetype-dev \
             libgl1-mesa-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libdbus-1-dev \
-            libfuse2
+            libasound2-dev libfuse2
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -139,6 +139,22 @@ jobs:
           mkdir -p packages/oneclient_app/bundled/jace-record
           cp "$RUNNER_TEMP"/jace-record/jace-record-*.jar packages/oneclient_app/bundled/jace-record/
           ls -l packages/oneclient_app/bundled/jace-record
+
+      - name: Bundle the Jace Social mod
+        uses: actions/download-artifact@v5
+        with:
+          name: jace-social
+          path: ${{ runner.temp }}/jace-social
+
+      # one jar runs on 26.3 and 26.4 (it uses no Minecraft code): listed once for each
+      - name: Put the Jace Social mod where the app includes it
+        shell: bash
+        run: |
+          mkdir -p packages/oneclient_app/bundled/jace-social
+          for mc in 26.3 26.4; do
+            cp "$RUNNER_TEMP"/jace-social/jace-social-1.0.0.jar "packages/oneclient_app/bundled/jace-social/jace-social-1.0.0+$mc.jar"
+          done
+          ls -l packages/oneclient_app/bundled/jace-social
 
       - name: Build
         shell: bash
@@ -267,7 +283,7 @@ jobs:
           sudo apt-get install -yq --no-install-recommends \
             build-essential cmake pkg-config clang python3 libfontconfig-dev libfreetype-dev \
             libgl1-mesa-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libdbus-1-dev
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libdbus-1-dev libasound2-dev
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:

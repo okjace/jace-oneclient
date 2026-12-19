@@ -526,6 +526,10 @@ async fn start(
     }
 
     jvm_args.push("-Doneclient.discordDetect=net.minecraft.client.main.Main".to_owned());
+    // where the game reaches the launcher: Jace Social's friends, chats and calls in Poly+
+    if let Some(link) = oneclient_polyplus::link::jvm_arg() {
+        jvm_args.push(link);
+    }
 
     let crash_dir = cluster.dir()?.join("crash-reports");
     polyio::create_dir_all(&crash_dir).await.ok();

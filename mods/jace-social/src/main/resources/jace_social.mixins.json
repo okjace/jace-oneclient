@@ -1,0 +1,18 @@
+{
+	"required": false,
+	"minVersion": "0.8",
+	"package": "company.jace.social.mixin",
+	"plugin": "company.jace.social.mixin.JaceSocialMixinPlugin",
+	"compatibilityLevel": "JAVA_21",
+	"client": [
+		"PartyVoiceMixin",
+		"PartyRepositoryMixin",
+		"LobbyPartyMixin",
+		"VoicePaneMixin",
+		"FriendsRepositoryMixin",
+		"GroupsRepositoryMixin"
+	],
+	"injectors": {
+		"defaultRequire": 0
+	}
+}

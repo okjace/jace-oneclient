@@ -62,6 +62,12 @@ async fn sign_in(account: &MinecraftAccount) -> Result<String, PlusError> {
     #[derive(Deserialize)]
     struct Finish {
         token: String,
+        #[serde(default)]
+        uuid: Option<String>,
+        #[serde(default)]
+        inbox: Option<String>,
+        #[serde(default)]
+        realtime: Option<Realtime>,
     }
 
     let start = http
@@ -106,7 +112,46 @@ async fn sign_in(account: &MinecraftAccount) -> Result<String, PlusError> {
         });
     }
     tracing::info!("[jace] signed in to Jace Social as {}", account.username);
-    Ok(finish.json::<Finish>().await?.token)
+    let finish = finish.json::<Finish>().await?;
+    if let (Some(inbox), Some(realtime)) = (finish.inbox, finish.realtime) {
+        LIVE.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(account.id, Live { me: finish.uuid.unwrap_or_default(), inbox, realtime });
+    }
+    Ok(finish.token)
+}
+
+/// Where Jace Social's live events (calls ringing, voice rooms) arrive: Supabase Realtime,
+/// on a private channel named after the player's inbox. Handed out at sign-in.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Realtime {
+    pub url: String,
+    pub key: String,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Live {
+    /// Our own Jace Social ID (as voice rooms list people)
+    pub me: String,
+    pub inbox: String,
+    pub realtime: Realtime,
+}
+
+static LIVE: LazyLock<Mutex<HashMap<Uuid, Live>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// The live channel for this account, signing in first when there isn't one yet.
+pub(crate) async fn live(account: &MinecraftAccount) -> Result<Live, PlusError> {
+    if let Some(live) = LIVE.lock().unwrap_or_else(PoisonError::into_inner).get(&account.id) {
+        return Ok(live.clone());
+    }
+    // a session from before (or a server without live events): sign in again to get it
+    let stale = SESSIONS.lock().await.get(&account.id).cloned();
+    token(account, stale.as_deref()).await?;
+    LIVE.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&account.id)
+        .cloned()
+        .ok_or(PlusError::Unavailable)
 }
 
 /// A signed-in request to Jace Social's API (`path` starts at /api/v1).

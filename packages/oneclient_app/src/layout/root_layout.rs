@@ -2,7 +2,7 @@ use freya::prelude::*;
 use freya::router::*;
 
 use crate::components::{
-    AccountSwitcher, BlockedDownloadsPopup, BundleChoicesPopup, ClusterUpdatePopup, ControlCenter,
+    AccountSwitcher, BlockedDownloadsPopup, CallBar, BundleChoicesPopup, ClusterUpdatePopup, ControlCenter,
     FlaggedInstallPopup, GenericPromptOverlay, IncompatibleInstallPopup, InviteJoinPopup, JavaPromptOverlay,
     MicrosoftJavaPromptOverlay,
     ModpackConfirmPopup, NotificationCenter, OptionalModsPopup, PackageUpdatePopup,
@@ -47,6 +47,7 @@ impl Component for RootLayout {
             .child(AccountSwitcher)
             .child(ControlCenter)
             .child(Toasts)
+            .child(CallBar)
             .child(UpdatePromptOverlay)
             .child(JavaPromptOverlay)
             .child(MicrosoftJavaPromptOverlay)

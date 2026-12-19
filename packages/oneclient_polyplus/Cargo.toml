@@ -38,6 +38,13 @@ tracing.workspace = true
 url.workspace = true
 uuid.workspace = true
 
+# Jace Social calls inside the launcher (calls/)
+async-trait.workspace = true
+webrtc = { version = "=0.21.4" }
+rtc = { version = "=0.21.4", default-features = false }
+cpal = { version = "=0.18.2" }
+opus = { version = "=0.4.0" }
+
 [dev-dependencies]
 async-tungstenite = { version = "=0.35.0", features = ["tokio-runtime"] }
 tokio = { workspace = true }

@@ -1,9 +1,11 @@
 pub mod api;
+pub mod calls;
 pub mod colors;
 pub mod instances;
 mod jace;
 mod jace_rest;
 mod jace_session;
+pub mod link;
 mod models;
 mod packets;
 pub mod party;
@@ -212,6 +214,9 @@ pub fn start(auth: Arc<oneclient_auth::AuthService>, events: EventBus) -> Arc<Pl
         }
         // Jace Social waits until the player turns it on
         jace_session::spawn(Arc::clone(client));
+        // games reach the launcher (Jace Social in Poly+), and calls ring here
+        link::start();
+        calls::start(Arc::clone(client));
     }
 
     Arc::clone(client)

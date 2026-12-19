@@ -2961,6 +2961,12 @@ async fn launch(actions: &Actions, cluster_id: ClusterId, extra_jvm_arg: Option<
             Ok(false) => {}
             Err(err) => tracing::warn!(?cluster_id, "couldn't update the menu editor mod: {err}"),
         }
+        // Jace Social in Poly+'s friends and chats: in every cluster that has Poly+
+        match crate::jace_social::refresh(&mods_dir, &cluster.mc_version) {
+            Ok(true) => tracing::info!(?cluster_id, "added the Jace Social mod"),
+            Ok(false) => {}
+            Err(err) => tracing::warn!(?cluster_id, "couldn't add the Jace Social mod: {err}"),
+        }
         match crate::jace_record::refresh(&mods_dir, &cluster.mc_version) {
             Ok(true) => tracing::info!(?cluster_id, "updated the game recorder mod"),
             Ok(false) => {}
