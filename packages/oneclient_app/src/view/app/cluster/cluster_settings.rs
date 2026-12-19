@@ -139,6 +139,21 @@ impl Component for ClusterSettings {
                 }
                 .into_element()
             }))
+            // keystrokes, zoom, Jace Social HUD and screenshots: Fabric only
+            .chain(
+                crate::jace_extras::JaceMod::ALL
+                    .into_iter()
+                    .filter(|_| cluster.mc_loader == GameLoader::Fabric)
+                    .map(|kind| {
+                        JaceModRow {
+                            kind,
+                            cluster_id,
+                            folder_name: cluster.folder_name.clone(),
+                            mc_version: cluster.mc_version.clone(),
+                        }
+                        .into_element()
+                    }),
+            )
             .collect()
         } else {
             Vec::new()
@@ -2411,6 +2426,98 @@ impl Component for MenuEditorRow {
             toggle_controlled(enabled, on_toggle),
         )
         .into_element()
+    }
+}
+
+/// One of the small Jace mods: keystrokes, zoom, Jace Social HUD, screenshots (crate::jace_extras)
+#[derive(PartialEq)]
+struct JaceModRow {
+    kind: crate::jace_extras::JaceMod,
+    cluster_id: i64,
+    folder_name: String,
+    mc_version: String,
+}
+
+impl Component for JaceModRow {
+    fn render(&self) -> impl IntoElement {
+        use crate::jace_extras::JaceMod;
+        let kind = self.kind;
+        let cluster_id = self.cluster_id;
+        let dispatch = use_dispatch();
+        let mods_dir = oneclient_common::paths::cluster_mods_dir(&self.folder_name).ok();
+        let mc_version = self.mc_version.clone();
+        let icon = match kind {
+            JaceMod::Keystrokes => IconType::Key01,
+            JaceMod::Zoom => IconType::SearchMd,
+            JaceMod::SocialHud => IconType::Users01,
+            JaceMod::Screenshots => IconType::Share01,
+        };
+
+        let mut on = use_state(|| false);
+        let mut busy = use_state(|| false);
+        let mut problem = use_state(|| None::<String>);
+        {
+            let mods_dir = mods_dir.clone();
+            use_side_effect_with_deps(&mods_dir, move |dir| {
+                let installed = dir.as_deref().is_some_and(|dir| kind.installed(dir));
+                on.set(installed);
+            });
+        }
+
+        if !kind.supports(&self.mc_version) || !kind.bundled() {
+            let why = if kind.supports(&self.mc_version) {
+                t(kind.not_bundled_key())
+            } else {
+                t("oneclient.cluster.settings.jace_mod.unavailable")
+            };
+            return settings_row_disabled(
+                icon,
+                t(kind.title_key()),
+                why,
+                toggle_controlled(false, (|()| {}).into()),
+            )
+            .into_element();
+        }
+
+        let enabled = *on.read();
+        let on_toggle: EventHandler<()> = (move |()| {
+            if *busy.peek() {
+                return;
+            }
+            let Some(dir) = mods_dir.clone() else {
+                return;
+            };
+            busy.set(true);
+            let next = !enabled;
+            let dispatch = dispatch.clone();
+            let mc_version = mc_version.clone();
+            spawn(async move {
+                match kind.set_installed(&dir, &mc_version, next) {
+                    Ok(()) => {
+                        on.set(next);
+                        problem.set(None);
+                        // the mods need Fabric API
+                        if next && !crate::jace_menus::has_fabric_api(&dir) {
+                            dispatch.install_missing_mod(
+                                cluster_id,
+                                "fabric-api".to_string(),
+                                "Fabric API".to_string(),
+                                None,
+                            );
+                        }
+                    }
+                    Err(err) => problem.set(Some(tf("oneclient.cluster.settings.jace_mod.failed", &[&err]))),
+                }
+                busy.set(false);
+            });
+        })
+        .into();
+
+        let description = problem
+            .read()
+            .clone()
+            .unwrap_or_else(|| t(kind.description_key()).to_string());
+        settings_row(icon, t(kind.title_key()), description, toggle_controlled(enabled, on_toggle)).into_element()
     }
 }
 

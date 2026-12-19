@@ -2972,6 +2972,8 @@ async fn launch(actions: &Actions, cluster_id: ClusterId, extra_jvm_arg: Option<
             Ok(false) => {}
             Err(err) => tracing::warn!(?cluster_id, "couldn't update the game recorder mod: {err}"),
         }
+        // keystrokes, zoom, Jace Social HUD and screenshots
+        crate::jace_extras::refresh_all(&mods_dir, &cluster.mc_version);
     }
 
     let current = match state.auth.default_account().await {

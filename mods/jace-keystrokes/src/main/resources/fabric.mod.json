@@ -1,0 +1,24 @@
+{
+	"schemaVersion": 1,
+	"id": "jace_keystrokes",
+	"version": "${version}",
+	"name": "Jace Keystrokes",
+	"description": "Shows W, A, S, D, the mouse buttons, space and clicks per second on screen. Move and recolor it in OneConfig (Right Shift).",
+	"authors": ["Jace"],
+	"contact": {
+		"sources": "https://github.com/okjace/jace-oneclient"
+	},
+	"license": "GPL-3.0-or-later",
+	"icon": "assets/jace_keystrokes/icon.png",
+	"environment": "client",
+	"mixins": ["jace_keystrokes.mixins.json"],
+	"entrypoints": {
+		"client": ["company.jace.keystrokes.JaceKeystrokes"]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "${minecraft}",
+		"java": ">=${java}",
+		"fabric-api": "*"
+	}
+}

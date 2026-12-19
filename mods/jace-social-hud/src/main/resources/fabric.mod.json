@@ -1,0 +1,23 @@
+{
+	"schemaVersion": 1,
+	"id": "jace_social_hud",
+	"version": "${version}",
+	"name": "Jace Social HUD",
+	"description": "A small list of your Jace Social friends who are online, and a pop-up when someone messages you while you play. Needs the game started from Jace OneClient. Settings in OneConfig (Right Shift).",
+	"authors": ["Jace"],
+	"contact": {
+		"sources": "https://github.com/okjace/jace-oneclient"
+	},
+	"license": "GPL-3.0-or-later",
+	"icon": "assets/jace_social_hud/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": ["company.jace.socialhud.JaceSocialHud"]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "${minecraft}",
+		"java": ">=${java}",
+		"fabric-api": "*"
+	}
+}

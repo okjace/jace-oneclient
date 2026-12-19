@@ -1,0 +1,24 @@
+{
+	"schemaVersion": 1,
+	"id": "jace_screenshots",
+	"version": "${version}",
+	"name": "Jace Screenshots",
+	"description": "After a screenshot, a pop-up to copy the picture, share it to Jace Social or open it in Jace Design. Press B for the latest screenshot's options. Settings in OneConfig (Right Shift).",
+	"authors": ["Jace"],
+	"contact": {
+		"sources": "https://github.com/okjace/jace-oneclient"
+	},
+	"license": "GPL-3.0-or-later",
+	"icon": "assets/jace_screenshots/icon.png",
+	"environment": "client",
+	"mixins": ["jace_screenshots.mixins.json"],
+	"entrypoints": {
+		"client": ["company.jace.screenshots.JaceScreenshots"]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "${minecraft}",
+		"java": ">=${java}",
+		"fabric-api": "*"
+	}
+}

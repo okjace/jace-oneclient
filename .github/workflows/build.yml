@@ -156,6 +156,22 @@ jobs:
           done
           ls -l packages/oneclient_app/bundled/jace-social
 
+      # Keystrokes, zoom, Jace Social HUD and screenshots (the `small` job in mod.yml)
+      - name: Bundle the small Jace mods
+        uses: actions/download-artifact@v5
+        with:
+          pattern: jace-*
+          path: ${{ runner.temp }}/small-mods
+
+      - name: Put the small mods where the app includes them
+        shell: bash
+        run: |
+          for mod in jace-keystrokes jace-zoom jace-social-hud jace-screenshots; do
+            mkdir -p "packages/oneclient_app/bundled/$mod"
+            cp "$RUNNER_TEMP/small-mods/$mod/$mod"-*.jar "packages/oneclient_app/bundled/$mod/"
+            ls -l "packages/oneclient_app/bundled/$mod"
+          done
+
       - name: Build
         shell: bash
         run: cargo build --release --bin jace-oneclient --target ${{ matrix.target }}

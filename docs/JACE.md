@@ -220,6 +220,30 @@ In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, 
   cluster's `recordings` folder as MP4s, encoded by the computer's own ffmpeg (nothing bundled;
   errors in `logs/jace-record-ffmpeg.log`). F7 opens Recordings, where **Edit in Jace Design**
   hands a video to Jace Design. Both keys can be changed in Controls.
+- **Four small mods** (each `mods/<name>`, built like the menu editor, 26.3 and 26.4 on Fabric,
+  bundled by `packages/oneclient_app/src/jace_extras.rs`; each has its own switch under a
+  cluster's Settings, Jace mods, and its own page in the Right Shift menu (OneConfig). Their
+  settings live in `config/<name>.json`; the OneConfig page shows and changes the same values):
+  - **Keystrokes** (`jace-keystrokes`): W, A, S, D, the two mouse buttons with clicks per
+    second, and space, lit while held. Size, place and colors on its page; its **Move** button
+    (or a Move keystrokes key, none to start with, in Controls) drags it, scrolling resizes it.
+  - **Zoom** (`jace-zoom`): hold **C** to zoom in smoothly (4x to start with), scroll while
+    holding it to zoom further (up to 50x) or back out. It narrows the camera's field of view
+    itself (`Camera.calculateFov`), so it needs no OptiFine; the mouse turns slower while zoomed.
+    Its page has the zoom, smoothness, scroll step, press-to-toggle and cinematic camera.
+  - **Jace Social on screen** (`jace-social-hud`): a small list of the Jace Social friends who
+    are online, and Minecraft's own pop-up (with a soft ping) when someone messages you. It asks
+    the launcher every 10 seconds over the same link as the Jace Social mod (`GET /social`), so
+    it shows nothing in a game started some other way.
+  - **Screenshot pop-up** (`jace-screenshots`): after F2, a pop-up in the bottom right with
+    **Copy** (the picture itself, through wl-copy or xclip, osascript, or PowerShell; else its
+    location), **Share** (pick a Jace Social chat) and **Jace Design**. Its buttons can be
+    clicked with a menu open; in the world, **B** opens them as a screen (also for the latest
+    screenshot any time). Sharing asks the launcher for `POST /social/share {chat, file}`; a
+    launcher without that route gets the picture copied to paste into the chat. Jace Design's
+    `--import` takes only videos so far, so the picture is copied and Jace Design opens on its
+    Create page (the app, or the website) beside the screenshots folder; a Jace Design whose
+    `--help` says `--import` takes pictures gets the file directly.
 - **Still off**: parties and world invites, cloud sync and cluster sharing; their screens stay
   hidden.
 - "Custom Poly+ Endpoint" in Settings points Poly+ elsewhere; `JACE_SOCIAL_URL` does the same

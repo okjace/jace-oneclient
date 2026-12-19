@@ -1,0 +1,13 @@
+{
+	"required": true,
+	"minVersion": "0.8",
+	"package": "company.jace.zoom.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"client": [
+		"CameraMixin",
+		"MouseHandlerMixin"
+	],
+	"injectors": {
+		"defaultRequire": 0
+	}
+}

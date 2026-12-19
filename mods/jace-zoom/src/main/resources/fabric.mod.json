@@ -1,0 +1,24 @@
+{
+	"schemaVersion": 1,
+	"id": "jace_zoom",
+	"version": "${version}",
+	"name": "Jace Zoom",
+	"description": "Hold C to zoom in smoothly; scroll while holding it to zoom further. No OptiFine needed. Settings in OneConfig (Right Shift)."
+	"authors": ["Jace"],
+	"contact": {
+		"sources": "https://github.com/okjace/jace-oneclient"
+	},
+	"license": "GPL-3.0-or-later",
+	"icon": "assets/jace_zoom/icon.png",
+	"environment": "client",
+	"mixins": ["jace_zoom.mixins.json"],
+	"entrypoints": {
+		"client": ["company.jace.zoom.JaceZoom"]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "${minecraft}",
+		"java": ">=${java}",
+		"fabric-api": "*"
+	}
+}
