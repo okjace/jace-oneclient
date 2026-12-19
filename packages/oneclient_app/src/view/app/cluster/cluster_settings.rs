@@ -139,7 +139,7 @@ impl Component for ClusterSettings {
                 }
                 .into_element()
             }))
-            // keystrokes, zoom, Jace Social HUD and screenshots: Fabric only
+            // Jace Social HUD: Fabric only
             .chain(
                 crate::jace_extras::JaceMod::ALL
                     .into_iter()
@@ -2429,7 +2429,7 @@ impl Component for MenuEditorRow {
     }
 }
 
-/// One of the small Jace mods: keystrokes, zoom, Jace Social HUD, screenshots (crate::jace_extras)
+/// One of the small Jace mods: Jace Social HUD (crate::jace_extras)
 #[derive(PartialEq)]
 struct JaceModRow {
     kind: crate::jace_extras::JaceMod,
@@ -2447,10 +2447,7 @@ impl Component for JaceModRow {
         let mods_dir = oneclient_common::paths::cluster_mods_dir(&self.folder_name).ok();
         let mc_version = self.mc_version.clone();
         let icon = match kind {
-            JaceMod::Keystrokes => IconType::Key01,
-            JaceMod::Zoom => IconType::SearchMd,
             JaceMod::SocialHud => IconType::Users01,
-            JaceMod::Screenshots => IconType::Share01,
         };
 
         let mut on = use_state(|| false);

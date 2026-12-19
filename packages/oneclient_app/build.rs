@@ -2,10 +2,7 @@ fn main() {
     bundle_mod("jace-menus", "jace_menus_jars.rs");
     bundle_mod("jace-record", "jace_record_jars.rs");
     bundle_mod("jace-social", "jace_social_jars.rs");
-    bundle_mod("jace-keystrokes", "jace_keystrokes_jars.rs");
-    bundle_mod("jace-zoom", "jace_zoom_jars.rs");
     bundle_mod("jace-social-hud", "jace_social_hud_jars.rs");
-    bundle_mod("jace-screenshots", "jace_screenshots_jars.rs");
 
     #[cfg(windows)]
     {

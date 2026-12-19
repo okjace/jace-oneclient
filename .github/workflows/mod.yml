@@ -2,13 +2,13 @@
 # one jar for each Minecraft version in mods/jace-menus/versions, plus 1.8.9 (Ornithe) from
 # mods/jace-menus/legacy. Also builds Jace Record (mods/jace-record), the game recorder: one jar for
 # each Minecraft version in mods/jace-record/versions.
-# The `small` job builds the four small mods (keystrokes, zoom, Jace Social HUD, screenshots),
+# The `small` job builds the small mods (Jace Social HUD),
 # one jar for each Minecraft version in mods/<name>/versions, each its own artifact.
 name: Jace Menus mod
 
 on:
   pull_request:
-    paths: ["mods/jace-menus/**", "mods/jace-record/**", "mods/jace-social/**", "mods/jace-keystrokes/**", "mods/jace-zoom/**", "mods/jace-social-hud/**", "mods/jace-screenshots/**", ".github/workflows/mod.yml"]
+    paths: ["mods/jace-menus/**", "mods/jace-record/**", "mods/jace-social/**", "mods/jace-social-hud/**", ".github/workflows/mod.yml"]
   workflow_dispatch:
   workflow_call:
 
@@ -123,7 +123,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mod: [jace-keystrokes, jace-zoom, jace-social-hud, jace-screenshots]
+        mod: [jace-social-hud]
     defaults:
       run:
         working-directory: mods/${{ matrix.mod }}

@@ -1,7 +1,6 @@
-//! Four small Jace mods, each in mods/<name> and each with its own switch in a cluster's
-//! settings: Jace Keystrokes (keys and clicks per second on screen), Jace Zoom (hold C),
-//! Jace Social HUD (friends online and message pop-ups) and Jace Screenshots (copy, share or
-//! open a screenshot in Jace Design). Bundled in the app, one jar per Minecraft version, and
+//! Small Jace mods, each in mods/<name> and each with its own switch in a cluster's
+//! settings: Jace Social HUD (friends online and message pop-ups). Only what OneClient doesn't
+//! already have (it has zoom, keystrokes and screenshot tools of its own). Bundled in the app, one jar per Minecraft version, and
 //! the right one is copied into a cluster's mods folder when it's turned on. Fabric only; they
 //! need Fabric API.
 
@@ -9,23 +8,8 @@ use std::io;
 use std::path::Path;
 
 // Each JARS: (the Minecraft version a jar was built for, the jar), listed by build.rs
-mod keystrokes {
-    include!(concat!(env!("OUT_DIR"), "/jace_keystrokes_jars.rs"));
-    // the generated list is private to this module
-    pub(super) const BUILT: &[(&str, &[u8])] = JARS;
-}
-mod zoom {
-    include!(concat!(env!("OUT_DIR"), "/jace_zoom_jars.rs"));
-    // the generated list is private to this module
-    pub(super) const BUILT: &[(&str, &[u8])] = JARS;
-}
 mod social_hud {
     include!(concat!(env!("OUT_DIR"), "/jace_social_hud_jars.rs"));
-    // the generated list is private to this module
-    pub(super) const BUILT: &[(&str, &[u8])] = JARS;
-}
-mod screenshots {
-    include!(concat!(env!("OUT_DIR"), "/jace_screenshots_jars.rs"));
     // the generated list is private to this module
     pub(super) const BUILT: &[(&str, &[u8])] = JARS;
 }
@@ -35,41 +19,29 @@ const MADE_FOR: [&str; 2] = ["26.3", "26.4"];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum JaceMod {
-    Keystrokes,
-    Zoom,
     SocialHud,
-    Screenshots,
 }
 
 impl JaceMod {
-    pub const ALL: [Self; 4] = [Self::Keystrokes, Self::Zoom, Self::SocialHud, Self::Screenshots];
+    pub const ALL: [Self; 1] = [Self::SocialHud];
 
     fn jars(self) -> &'static [(&'static str, &'static [u8])] {
         match self {
-            Self::Keystrokes => keystrokes::BUILT,
-            Self::Zoom => zoom::BUILT,
             Self::SocialHud => social_hud::BUILT,
-            Self::Screenshots => screenshots::BUILT,
         }
     }
 
     /// The name in the mods folder.
     pub fn file_name(self) -> &'static str {
         match self {
-            Self::Keystrokes => "jace-keystrokes.jar",
-            Self::Zoom => "jace-zoom.jar",
             Self::SocialHud => "jace-social-hud.jar",
-            Self::Screenshots => "jace-screenshots.jar",
         }
     }
 
     /// For log lines.
     pub fn name(self) -> &'static str {
         match self {
-            Self::Keystrokes => "keystrokes",
-            Self::Zoom => "zoom",
             Self::SocialHud => "Jace Social HUD",
-            Self::Screenshots => "screenshot",
         }
     }
 
@@ -134,28 +106,19 @@ impl JaceMod {
     // The words in lang/en_us.json (t() takes only fixed keys)
     pub fn title_key(self) -> &'static str {
         match self {
-            Self::Keystrokes => "oneclient.cluster.settings.keystrokes.title",
-            Self::Zoom => "oneclient.cluster.settings.zoom.title",
             Self::SocialHud => "oneclient.cluster.settings.social_hud.title",
-            Self::Screenshots => "oneclient.cluster.settings.screenshots.title",
         }
     }
 
     pub fn description_key(self) -> &'static str {
         match self {
-            Self::Keystrokes => "oneclient.cluster.settings.keystrokes.description",
-            Self::Zoom => "oneclient.cluster.settings.zoom.description",
             Self::SocialHud => "oneclient.cluster.settings.social_hud.description",
-            Self::Screenshots => "oneclient.cluster.settings.screenshots.description",
         }
     }
 
     pub fn not_bundled_key(self) -> &'static str {
         match self {
-            Self::Keystrokes => "oneclient.cluster.settings.keystrokes.not_bundled",
-            Self::Zoom => "oneclient.cluster.settings.zoom.not_bundled",
             Self::SocialHud => "oneclient.cluster.settings.social_hud.not_bundled",
-            Self::Screenshots => "oneclient.cluster.settings.screenshots.not_bundled",
         }
     }
 }
