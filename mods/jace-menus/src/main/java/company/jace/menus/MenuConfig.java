@@ -47,6 +47,8 @@ public final class MenuConfig {
 	public boolean recordButton = true;
 	/** Draw the hotbar in OneClient's look. */
 	public boolean hotbarLook = true;
+	/** Draw chests, the inventory and other containers dark, in OneClient's navy. */
+	public boolean darkInventory = true;
 	/** Move the hotbar (with the hearts, food and experience bar), in GUI pixels. */
 	public int hotbarX = 0;
 	public int hotbarY = 0;

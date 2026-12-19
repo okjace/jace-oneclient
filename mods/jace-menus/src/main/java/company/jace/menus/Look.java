@@ -11,7 +11,20 @@ public final class Look {
 	/** The lobby's light accent (selected hotbar slot, slider handle). */
 	public static final int ACCENT = 0xFF7C9CFF;
 
+	/** What container pictures are multiplied by in the dark inventory: Minecraft's light grey becomes navy. */
+	private static final int DARK_R = 0x2C, DARK_G = 0x37, DARK_B = 0x6C;
+	/** Label text on a dark container: light, instead of Minecraft's dark grey (0xFF404040). */
+	public static final int LABEL = 0xFFDDE3F5;
+
 	private Look() {}
+
+	/** A container picture's colour, darkened to OneClient's navy. */
+	public static int dark(int color) {
+		int r = ((color >> 16) & 0xFF) * DARK_R / 255;
+		int g = ((color >> 8) & 0xFF) * DARK_G / 255;
+		int b = (color & 0xFF) * DARK_B / 255;
+		return (color & 0xFF000000) | (r << 16) | (g << 8) | b;
+	}
 
 	/** A filled panel; each of the top and bottom three rows is inset a little for round corners. */
 	public static void panel(GuiGraphicsExtractor graphics, int x, int y, int w, int h, int fill) {

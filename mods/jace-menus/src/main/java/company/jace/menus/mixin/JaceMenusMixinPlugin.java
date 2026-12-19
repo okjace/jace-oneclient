@@ -27,7 +27,7 @@ public final class JaceMenusMixinPlugin implements IMixinConfigPlugin {
 	@Override public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
 		// the button, slider and hotbar looks work without Poly+; the lobby changes need it
 		return mixinClassName.endsWith(".ButtonMixin") || mixinClassName.endsWith(".SliderMixin")
-			|| mixinClassName.endsWith(".HotbarMixin") || FabricLoader.getInstance().isModLoaded("polyplus");
+			|| mixinClassName.endsWith(".HotbarMixin") || mixinClassName.endsWith(".DarkUiMixin") || FabricLoader.getInstance().isModLoaded("polyplus");
 	}
 	@Override public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {}
 	@Override public List<String> getMixins() { return null; }

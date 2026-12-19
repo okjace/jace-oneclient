@@ -38,8 +38,13 @@ public final class Hotbar {
 		}
 		switch (sprite.getPath()) {
 			case "hud/hotbar" -> {
-				Look.panel(graphics, x, y, w, h, 0xC014192E);
+				Look.panel(graphics, x, y, w, h, 0xD810142A);
 				Look.frame(graphics, x, y, w, h, 0x30FFFFFF);
+				// faint lines between the nine slots
+				for (int slot = 1; slot < 9; slot++) {
+					int lineX = x + 1 + slot * 20;
+					graphics.fill(lineX, y + 4, lineX + 1, y + h - 4, 0x18FFFFFF);
+				}
 			}
 			case "hud/hotbar_selection" -> {
 				// the selected slot: a light frame, a little inside the vanilla one
@@ -47,7 +52,7 @@ public final class Hotbar {
 				Look.frame(graphics, x + 1, y + 1, w - 2, h - 3, Look.ACCENT);
 			}
 			case "hud/hotbar_offhand_left", "hud/hotbar_offhand_right" -> {
-				Look.panel(graphics, x, y + 1, w, h - 1, 0xC014192E);
+				Look.panel(graphics, x, y + 1, w, h - 1, 0xD810142A);
 				Look.frame(graphics, x, y + 1, w, h - 1, 0x30FFFFFF);
 			}
 			default -> {

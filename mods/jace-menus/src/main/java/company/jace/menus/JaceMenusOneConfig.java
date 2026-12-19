@@ -51,6 +51,10 @@ public final class JaceMenusOneConfig extends Config {
 		description = "Draw the hotbar in OneClient's look.")
 	public static boolean hotbarLook = true;
 
+	@Switch(title = "Dark inventory", category = "Hotbar",
+		description = "Draw the inventory, chests, furnaces and other containers dark, in OneClient's navy.")
+	public static boolean darkInventory = true;
+
 	@Slider(title = "Hotbar left / right", category = "Hotbar", min = -200, max = 200, step = 1,
 		description = "Move the hotbar sideways (with the hearts, food and experience bar).")
 	public static float hotbarX = 0;
@@ -137,7 +141,7 @@ public final class JaceMenusOneConfig extends Config {
 			addCallback(option[0], () -> changed = ready);
 		}
 		for (String name : new String[] {"showEditButton", "editButtonText", "hideDiscord", "lobbyEverywhere", "lobbyButtons",
-				"lobbyMusic", "editKey", "recordButton", "hotbarLook", "hotbarX", "hotbarY"}) {
+				"lobbyMusic", "editKey", "recordButton", "hotbarLook", "darkInventory", "hotbarX", "hotbarY"}) {
 			addCallback(name, () -> changed = ready);
 		}
 	}
@@ -202,6 +206,7 @@ public final class JaceMenusOneConfig extends Config {
 		editKey = config.editKey;
 		recordButton = config.recordButton;
 		hotbarLook = config.hotbarLook;
+		darkInventory = config.darkInventory;
 		hotbarX = config.hotbarX;
 		hotbarY = config.hotbarY;
 		readMainMenu();
@@ -257,6 +262,7 @@ public final class JaceMenusOneConfig extends Config {
 		config.editKey = editKey;
 		config.recordButton = recordButton;
 		config.hotbarLook = hotbarLook;
+		config.darkInventory = darkInventory;
 		config.hotbarX = Math.round(hotbarX);
 		config.hotbarY = Math.round(hotbarY);
 		writeMainMenu();
