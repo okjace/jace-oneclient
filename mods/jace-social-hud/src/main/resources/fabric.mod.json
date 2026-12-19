@@ -3,7 +3,7 @@
 	"id": "jace_social_hud",
 	"version": "${version}",
 	"name": "Jace Social HUD",
-	"description": "A small list of your Jace Social friends who are online, and a pop-up when someone messages you while you play. Needs the game started from Jace OneClient. Settings in OneConfig (Right Shift).",
+	"description": "Friends online, your party and your call, in small OneClient-style panels that show only when there is something in them, plus a pop-up when someone messages you. Move and resize them in OneConfig's HUD editor. Needs the game started from Jace OneClient.",
 	"authors": ["Jace"],
 	"contact": {
 		"sources": "https://github.com/okjace/jace-oneclient"

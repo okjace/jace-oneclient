@@ -15,33 +15,38 @@ import com.google.gson.JsonObject;
 import net.fabricmc.loader.api.FabricLoader;
 
 /**
- * Jace Social HUD' settings, kept in config/jace-social-hud.json. The OneConfig page (Right
- * Shift) shows the same values under the same names. Colors are ARGB.
+ * Jace Social HUD's settings, kept in config/jace-social-hud.json. The OneConfig page (Right
+ * Shift) shows the same values under the same names; the HUD editor changes the places.
  */
 public final class Settings {
 	private Settings() {}
 
-	/** The list of friends who are online. */
-	public static boolean showList = true;
-	/** Where the list's top left corner is, in % of the screen. */
-	public static float x = 1f;
-	public static float y = 35f;
-	public static float scale = 1f;
-	/** The most names the list shows (then "and N more"). */
-	public static float maxShown = 8f;
-	/** Show the list even when no friend is online. */
-	public static boolean showWhenNobody = false;
-	public static int background = 0x80000000;
-	public static int nameColor = 0xFFFFFFFF;
-	public static int headerColor = 0xFF8AB4FF;
+	/** Friends online: the Jace Social friends who are playing or online now. */
+	public static boolean friendsOn = true;
+	/** Party: the people in your Poly+ party. */
+	public static boolean partyOn = true;
+	/** Call: who you're calling or talking to, and for how long. */
+	public static boolean callOn = true;
+
+	// Where each one is, in GUI pixels from the top left (-1: its usual place), and its size.
+	// OneConfig's HUD editor changes these when it's installed.
+	public static float friendsX = -1f, friendsY = -1f, friendsScale = 1f;
+	public static float partyX = -1f, partyY = -1f, partyScale = 1f;
+	public static float callX = -1f, callY = -1f, callScale = 1f;
+
+	/** The most names a list shows before "and N more". */
+	public static float maxShown = 6f;
+	/** Rounded panels (off: square corners). */
+	public static boolean rounded = true;
+	/** How see-through the panels are: 0 solid, 100 invisible. */
+	public static float seeThrough = 10f;
+
 	/** A pop-up when a message comes in. */
 	public static boolean popups = true;
 	/** Pop-ups for group chats too, not only direct messages. */
 	public static boolean groupPopups = true;
 	/** A soft ping with each pop-up. */
 	public static boolean sound = true;
-	/** How often to ask Jace OneClient, in seconds. */
-	public static float every = 10f;
 
 	/** Called after each save (the OneConfig page shows the new values). */
 	static Runnable onSave = () -> {};

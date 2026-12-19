@@ -6,7 +6,7 @@ import net.fabricmc.loader.api.FabricLoader;
  * Puts the settings in OneConfig's menu (Right Shift) when OneConfig is installed.
  * Nothing here touches OneConfig's classes until it is known to be there.
  */
-final class OneConfigPage {
+public final class OneConfigPage {
 	private OneConfigPage() {}
 
 	static void register() {

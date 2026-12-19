@@ -228,10 +228,17 @@ In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, 
   cluster's Settings, Jace mods, and its own page in the Right Shift menu (OneConfig)). Only
   what OneClient doesn't have already: its own mods cover zoom (Zoomify), keystrokes and
   screenshots (ScreenCapper), so ours were removed.
-  - **Jace Social on screen** (`jace-social-hud`): a small list of the Jace Social friends who
-    are online, and Minecraft's own pop-up (with a soft ping) when someone messages you. It asks
-    the launcher every 10 seconds over the same link as the Jace Social mod (`GET /social`), so
-    it shows nothing in a game started some other way.
+  - **Jace Social on screen** (`jace-social-hud`): three small panels in OneClient's navy look,
+    each showing only when there's something in it: **Friends online** (Jace Social, `GET
+    /social` every 10 seconds), **Party** (your Poly+ party, read from Poly+'s PartyRepository)
+    and **Call** (who you're calling or talking to, who's muted, how long; `GET /call` every 2
+    seconds). With OneConfig they're in its HUD editor (OneConfig 1.12's `OneConfigHudWrapper`,
+    the way it takes in Armor HUD and SkyHanni): moved, resized and switched off there, with a
+    sample while the editor is open; the places are kept in `config/jace-social-hud.json`.
+    Without OneConfig they sit in fixed places (left side, call at the top). A message makes
+    OneConfig's own notification (else Minecraft's toast) with a soft ping. Jace Social goes
+    through the same launcher link as the Jace Social mod, so a game started some other way
+    shows only the party.
 - **Still off**: parties and world invites, cloud sync and cluster sharing; their screens stay
   hidden.
 - "Custom Poly+ Endpoint" in Settings points Poly+ elsewhere; `JACE_SOCIAL_URL` does the same

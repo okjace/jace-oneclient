@@ -1,9 +1,7 @@
 package company.jace.socialhud;
 
-import org.polyfrost.compose.render.PolyColor;
 import org.polyfrost.oneconfig.api.config.v1.Config;
 import org.polyfrost.oneconfig.api.config.v1.Tree;
-import org.polyfrost.oneconfig.api.config.v1.annotations.Color;
 import org.polyfrost.oneconfig.api.config.v1.annotations.Slider;
 import org.polyfrost.oneconfig.api.config.v1.annotations.Switch;
 
@@ -12,36 +10,28 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 /**
  * Jace Social HUD's page in OneConfig's menu (Right Shift). The settings live in
  * config/jace-social-hud.json (Settings); this page shows them and writes changes back.
+ * Places and sizes are in OneConfig's HUD editor.
  */
 public final class SocialHudOneConfig extends Config {
-	@Switch(title = "Friends online", description = "Show the Jace Social friends who are online.")
-	public static boolean showList = true;
+	@Switch(title = "Friends online", description = "Your Jace Social friends who are online right now. Move and resize it in the HUD editor.", category = "On screen")
+	public static boolean friendsOn = true;
 
-	@Switch(title = "Show when nobody's on", description = "Keep the list on screen when no friend is online.")
-	public static boolean showWhenNobody = false;
+	@Switch(title = "Party", description = "The people in your Poly+ party, and who's online. Shows only while you're in a party with someone.", category = "On screen")
+	public static boolean partyOn = true;
 
-	@Slider(title = "Most names", description = "How many names the list shows before \"and N more\".", min = 1f, max = 20f, step = 1f)
-	public static float maxShown = 8f;
+	@Switch(title = "Call", description = "Who you're calling or talking to, who's muted, and for how long. Shows only during a call.", category = "On screen")
+	public static boolean callOn = true;
 
-	@Slider(title = "Size", min = 0.5f, max = 2f, step = 0.1f)
-	public static float scale = 1f;
+	@Slider(title = "Names shown", description = "How many names a panel lists before \"and more\".", category = "On screen", min = 1f, max = 15f, step = 1f)
+	public static float maxShown = 6f;
 
-	@Slider(title = "Across", description = "How far from the left edge, in % of the screen.", min = 0f, max = 100f, step = 0.5f)
-	public static float x = 1f;
+	@Switch(title = "Rounded corners", category = "Look")
+	public static boolean rounded = true;
 
-	@Slider(title = "Down", description = "How far from the top, in % of the screen.", min = 0f, max = 100f, step = 0.5f)
-	public static float y = 35f;
+	@Slider(title = "See-through", description = "How much of the game shows through the panels.", category = "Look", min = 0f, max = 80f, step = 5f)
+	public static float seeThrough = 10f;
 
-	@Color(title = "Background", category = "Colors")
-	public static PolyColor background = new PolyColor(0x80000000);
-
-	@Color(title = "Title color", category = "Colors")
-	public static PolyColor headerColor = new PolyColor(0xFF8AB4FF);
-
-	@Color(title = "Name color", category = "Colors")
-	public static PolyColor nameColor = new PolyColor(0xFFFFFFFF);
-
-	@Switch(title = "Message pop-ups", description = "A pop-up when someone messages you while you play.", category = "Messages")
+	@Switch(title = "Message pop-ups", description = "A pop-up when someone messages you on Jace Social while you play.", category = "Messages")
 	public static boolean popups = true;
 
 	@Switch(title = "Group chats too", description = "Pop-ups for group chats, not only direct messages.", category = "Messages")
@@ -49,9 +39,6 @@ public final class SocialHudOneConfig extends Config {
 
 	@Switch(title = "Sound", description = "A soft ping with each pop-up.", category = "Messages")
 	public static boolean sound = true;
-
-	@Slider(title = "Check every (seconds)", description = "How often to ask Jace OneClient for news.", category = "Messages", min = 5f, max = 60f, step = 1f)
-	public static float every = 10f;
 
 	private static SocialHudOneConfig instance;
 	private static boolean ready;

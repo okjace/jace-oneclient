@@ -4,12 +4,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.Objects;
 
-import org.polyfrost.compose.render.PolyColor;
-
-/**
- * Copies values between the OneConfig page's fields and Settings' fields of the same name
- * (PolyColor on the page, ARGB in Settings). Only loaded when OneConfig is there.
- */
+/** Copies values between the OneConfig page's fields and Settings' fields of the same name. */
 final class PageSync {
 	private PageSync() {}
 
@@ -19,9 +14,8 @@ final class PageSync {
 			Field s = settingsField(p);
 			if (s == null) continue;
 			try {
-				Object value = s.get(null);
-				p.set(null, p.getType() == PolyColor.class ? new PolyColor((Integer) value) : value);
-			} catch (ReflectiveOperationException | ClassCastException e) {
+				p.set(null, s.get(null));
+			} catch (ReflectiveOperationException | IllegalArgumentException e) {
 				// a field that doesn't match: left as it is
 			}
 		}
@@ -35,7 +29,6 @@ final class PageSync {
 			if (s == null) continue;
 			try {
 				Object value = p.get(null);
-				if (value instanceof PolyColor color) value = color.getArgb();
 				if (value != null && !Objects.equals(value, s.get(null))) {
 					s.set(null, value);
 					changed = true;
