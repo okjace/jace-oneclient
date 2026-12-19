@@ -10,7 +10,8 @@
 		"LobbyPartyMixin",
 		"VoicePaneMixin",
 		"FriendsRepositoryMixin",
-		"GroupsRepositoryMixin"
+		"GroupsRepositoryMixin",
+		"CapeResolverMixin"
 	],
 	"injectors": {
 		"defaultRequire": 0

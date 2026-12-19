@@ -17,6 +17,7 @@ public final class Hooks {
 				case "PartyVoice.join" -> PartyCall.join();
 				case "PartyVoice.key" -> PartyCall.key();
 				case "PartyRepository.invite" -> PartyCall.invite((String) args[0]);
+				case "Capes.decide" -> JaceCapes.decide(args[0], args[2]);
 				default -> key.startsWith("Groups.") ? JaceChats.groups(key.substring(7), args) : PASS;
 			};
 		} catch (Throwable e) {

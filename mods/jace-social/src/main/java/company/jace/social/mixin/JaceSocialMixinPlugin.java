@@ -52,6 +52,7 @@ public final class JaceSocialMixinPlugin implements IMixinConfigPlugin {
 	private static final String VOICE_PANE = "org/polyfrost/polyplus/client/gui/gamesocial/VoicePaneKt";
 	private static final String FRIENDS = "org/polyfrost/polyplus/client/social/FriendsRepository";
 	private static final String GROUPS = "org/polyfrost/polyplus/client/social/GroupsRepository";
+	private static final String CAPES = "org/polyfrost/polyplus/client/cosmetics/CapeResolver";
 	private static final String VOICE_SETTINGS = "org/polyfrost/polyplus/client/party/PartyVoiceSettings";
 	private static final String STATE_FLOW = "kotlinx/coroutines/flow/StateFlow";
 
@@ -110,6 +111,9 @@ public final class JaceSocialMixinPlugin implements IMixinConfigPlugin {
 					}
 					report("chats", hooked);
 				}
+				case CAPES -> report("capes", head(target, "decide$org_polyfrost_polyplus",
+					"(Lorg/polyfrost/polyplus/client/cosmetics/capes/CapeTarget;Lorg/polyfrost/polyplus/client/cosmetics/access/VanillaCapeLookup;Lorg/polyfrost/polyplus/client/cosmetics/capes/CapeCache;)V",
+					"Capes.decide"));
 				default -> {}
 			}
 		} catch (RuntimeException e) {

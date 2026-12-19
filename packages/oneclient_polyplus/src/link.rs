@@ -8,7 +8,8 @@
 //! /call/hangup, /call/mute, /voice/join {channel_id, name, server_id}, /voice/leave,
 //! /voice/mute, /voice/deafen. Jace Social's lists: GET /social, GET /social/messages,
 //! POST /social/send, /social/edit, /social/delete, /social/read, /social/members,
-//! /social/dm and /social/call {chat} or {uuid}.
+//! /social/dm, /social/call {chat} or {uuid}, and GET /social/cosmetics?players= (capes
+//! people uploaded to Jace Social, for the players around you in game).
 
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -268,6 +269,7 @@ async fn route(request: &Request) -> Result<Value, Problem> {
         ) => Err("Video is only on the Jace Social website for now".into()),
         ("GET", "/social") => social().await,
         ("GET", "/social/messages") => messages(request).await,
+        ("GET", "/social/cosmetics") => cosmetics(request).await,
         ("POST", "/social/send") => {
             let chat = chat_number(body)?;
             let content = text(body, "content");
@@ -469,4 +471,31 @@ fn message_json(message: &GroupMessage) -> Value {
         "sent_at": message.sent_at.to_rfc3339(),
         "edited_at": message.edited_at.map(|at| at.to_rfc3339()),
     })
+}
+
+/// Who of these players has a Jace Social cape: {capes: {id: picture URL}}
+async fn cosmetics(request: &Request) -> Result<Value, Problem> {
+    let players: Vec<String> = request
+        .query
+        .iter()
+        .find(|(k, _)| k == "players")
+        .map(|(_, v)| v.as_str())
+        .unwrap_or_default()
+        .split(',')
+        .map(|id| id.trim().replace('-', "").to_ascii_lowercase())
+        .filter(|id| id.len() == 32 && id.chars().all(|c| c.is_ascii_hexdigit()))
+        .take(100)
+        .collect();
+    if players.is_empty() || crate::jace_blocked() {
+        return Ok(json!({"capes": {}}));
+    }
+    let client = client().ok_or("Jace Social isn't running")?;
+    let account = client.account().await?;
+    let path = format!("/api/v1/cosmetics?players={}", players.join(","));
+    match jace::json::<Value>(&account, reqwest::Method::GET, &path, None).await {
+        Ok(body) => Ok(json!({"capes": body.get("capes").cloned().unwrap_or_else(|| json!({}))})),
+        // a Jace Social from before capes
+        Err(err) if err.is_not_found() => Ok(json!({"capes": {}})),
+        Err(err) => Err(err.into()),
+    }
 }

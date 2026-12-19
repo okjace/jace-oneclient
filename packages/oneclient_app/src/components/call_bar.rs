@@ -66,7 +66,8 @@ impl Component for CallBar {
                 loop {
                     tokio::time::sleep(Duration::from_secs(1)).await;
                     if status.peek().busy() {
-                        tick.set(tick.peek().wrapping_add(1));
+                        let next = tick.peek().wrapping_add(1);
+                        tick.set(next);
                     }
                 }
             });

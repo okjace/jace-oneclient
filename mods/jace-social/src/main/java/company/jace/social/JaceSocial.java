@@ -53,6 +53,7 @@ public final class JaceSocial implements ClientModInitializer {
 					JaceChats.work().execute(JaceSocial::checkCall);
 				}
 				JaceChats.tick();
+				JaceCapes.tick();
 				Thread.sleep(500);
 			} catch (InterruptedException e) {
 				return;

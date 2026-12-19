@@ -150,9 +150,46 @@ In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, 
   and anything about a chat goes to the service it belongs to. New chats and groups go to
   Poly+, or to Jace Social when everyone in them is a Jace Social friend only. Friend requests
   go to both. Blocking is Poly+'s.
-- **Calls**: a Call button in Jace Social chats opens the call on the Jace Social website
-  (`#call=` for a friend, `#join_voice=` for a group). **Open Jace Social on the web** sits in
-  the chat list.
+- **Calls run in the launcher** (`oneclient_polyplus/src/calls/`): the Call button in a Jace
+  Social chat rings the friend, or joins a group chat's voice room, right in the app, and a bar
+  at the bottom right of every screen shows it (answer or decline, mute, deafen, hang up, who's
+  in the room). It's the same call as Jace Launcher's and the website's, so they can call each
+  other: the signals go through Jace Social (`/api/v1/calls`, `/api/v1/channels/<id>/voice`,
+  `/api/v1/voice/signal`), each side sends its whole description once it has its addresses,
+  and the sound is Opus over WebRTC (webrtc-rs; microphone and speakers through cpal), straight
+  between players or through Jace Social's TURN relay. Calls ring for 45 seconds; someone
+  already busy answers with a hang-up. Incoming calls arrive over Jace Social's live events
+  (Supabase Realtime, the player's inbox channel, `calls/live.rs`), which sign-in now keeps.
+  Video isn't in the app: a friend's camera still works on the website. **Open Jace Social on
+  the web** sits in the chat list.
+- **The link to the game** (`oneclient_polyplus/src/link.rs`): the app listens on 127.0.0.1
+  (a random port) and starts games with `-Djacelauncher.link=PORT:TOKEN`, as Jace Launcher
+  does; every request needs the `X-Jace-Token` header. The routes are Jace Launcher's call
+  routes (`/call`, `/call/answer`, `/call/hangup`, `/call/mute`, `/voice/join`, `/voice/leave`,
+  `/voice/mute`, `/voice/deafen`) plus Jace Social's lists for the mod below (`/social`,
+  `/social/messages`, `/social/send`, `/social/edit`, `/social/delete`, `/social/read`,
+  `/social/members`, `/social/dm`, `/social/call`, `/social/cosmetics`).
+- **Jace Social in Poly+** (`mods/jace-social`, our own mod, one jar for 26.3 and 26.4: it uses
+  no Minecraft code). CI builds it and the app bundles it, and before each launch the app copies
+  it into any cluster whose mods folder has Poly+ (and takes it away where Poly+ went). It
+  changes Poly+ 2.6.8 to 2.7.1 with ASM from a mixin plugin (`JaceSocialMixinPlugin`), and
+  everything is guarded: anything it can't find is left as Poly+ made it.
+  - **Voice without a party**: Poly+'s **Join voice** (and its key) makes a party for the call
+    when you aren't in one, and the party goes away when you leave voice alone.
+  - **Jace Social friends and chats** show in Poly+'s in-game friends list and chat, merged
+    the same way as in the app (Jace Social chats keep their numbers from 1,900,000,000),
+    through the link. Inviting a Jace Social-only friend to a party calls them instead.
+  - **Chat commands** in any chat: `/call` (a Jace Social call through the launcher, or a
+    Poly+ party call in a Poly+ chat), `/hangup`, `/mute`. A friend calling shows as a Poly+
+    notice with Answer and Decline.
+  - **Your own cape**: upload a cape picture on Jace Social (website: Settings, My profile,
+    **Add a Minecraft cape**; a PNG cape texture, 64x32 up to 2048x1024 HD, or up to 16 frames
+    stacked for an animated one). Everyone with Jace Social and Poly+ sees it on you: the mod
+    asks the launcher which players around you have one (`/social/cosmetics`, Jace Social's
+    `GET /api/v1/cosmetics`), and when Poly+ picks someone's cape (`CapeResolver.decide`) it
+    gets theirs, drawn by Poly+ like its own capes (elytra too). A Jace Social cape wins over
+    Poly+'s and Mojang's. Hats aren't there yet: Poly+'s hats are 3D models from its own
+    catalog, so they need a model format and a renderer of ours.
 - Jace Social's `/api/v1/integrations/games/*` routes are server-to-server (a shared app key),
   so the app uses the player API.
 - **Wardrobe**: Polyfrost's, as it was: Minecraft skins and capes (Mojang), plus Poly+
