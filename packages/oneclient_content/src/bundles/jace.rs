@@ -17,8 +17,28 @@ const KEPT: &[(&str, &str, &str, &str)] = &[
     ("26.4", "fabric", "utility-26.4-fabric.mrpack", "86af29c92152bb26f1c59d8d62936191f44459c8"),
 ];
 
-/// Bump when KEPT changes, so the catalog is rebuilt even if Polyfrost's list didn't change.
-pub(crate) const REVISION: &str = "jace-bundles-1";
+/// The kept bundles this catalog uses (those Polyfrost's list doesn't have).
+pub(crate) fn kept_paths(manifest: &BundleManifest) -> Vec<String> {
+    manifest
+        .remote_paths()
+        .into_iter()
+        .map(|entry| entry.remote_path)
+        .filter(|path| path.starts_with(BASE))
+        .collect()
+}
+
+/// A kept bundle isn't in the catalog, or is hidden: never synced, or an older Jace
+/// OneClient (one without this file) synced and hid it. Then the catalog is rebuilt even if
+/// Polyfrost's list hasn't changed.
+pub(crate) async fn kept_missing(db: &sqlx::SqlitePool, manifest: &BundleManifest) -> bool {
+    for path in kept_paths(manifest) {
+        match oneclient_db::dao::bundle::get_by_remote_path(db, &path).await {
+            Ok(Some(row)) if row.hidden == 0 => {}
+            _ => return true,
+        }
+    }
+    false
+}
 
 /// Adds the kept bundles for any version and loader the downloaded list has none for.
 pub(crate) fn add_kept(manifest: &mut BundleManifest) {

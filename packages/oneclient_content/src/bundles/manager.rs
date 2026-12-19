@@ -116,9 +116,9 @@ impl BundlesManager {
             stale,
         } = fetched;
         crate::bundles::jace::add_kept(&mut manifest);
-        // the kept bundles are new to this catalog until a sync with them has finished
-        let jace_marker = paths::bundles_dir()?.join(crate::bundles::jace::REVISION);
-        let manifest_changed = manifest_changed || !jace_marker.exists();
+        // rebuild the catalog if Jace's kept bundles aren't in it (or were hidden)
+        let manifest_changed =
+            manifest_changed || crate::bundles::jace::kept_missing(&ctx.db, &manifest).await;
         *self.manifest.write().await = manifest.clone();
         self.archive_cache.write().await.clear();
 
@@ -198,9 +198,6 @@ impl BundlesManager {
         if let Some(etag) = etag {
             let manifest_path = paths::bundles_dir()?.join("metadata.json");
             oneclient_net::commit_etag(&manifest_path, &etag).await;
-        }
-        if let Err(err) = std::fs::write(&jace_marker, b"") {
-            tracing::warn!("couldn't note the kept Jace bundles as synced: {err}");
         }
 
         Ok(Some(true))
