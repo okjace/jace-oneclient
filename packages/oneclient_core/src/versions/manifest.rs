@@ -316,6 +316,20 @@ impl VersionsManifest {
                 return self;
             }
         };
+        // Jace keeps its versions apart: Polyfrost's rules that move them on to a later
+        // patch (26.4 -> 26.4.1) are dropped, so a 26.4 cluster stays 26.4
+        let kept: HashSet<String> = builtin
+            .clusters
+            .iter()
+            .flat_map(|cluster| {
+                cluster.entries.iter().map(move |entry| {
+                    format_mc_version(cluster.major_version, entry.minor_version, entry.patch_version)
+                })
+            })
+            .collect();
+        self.migrations
+            .retain(|rule| !kept.contains(&rule.from.mc_version));
+
         for cluster in builtin.clusters {
             match self
                 .clusters
@@ -330,6 +344,18 @@ impl VersionsManifest {
                                 && e.loader == entry.loader
                         });
                         if !known {
+                            // no name or picture of its own: borrow those of a patch of it
+                            // (26.4 shows as "Deep Freeze" like 26.4.1)
+                            let mut entry = entry;
+                            if let Some(sibling) = existing.entries.iter().find(|e| {
+                                e.minor_version == entry.minor_version && e.loader == entry.loader
+                            }) {
+                                entry.name = entry.name.or_else(|| sibling.name.clone());
+                                entry.art = entry.art.or_else(|| sibling.art.clone());
+                                entry.long_description =
+                                    entry.long_description.or_else(|| sibling.long_description.clone());
+                                entry.tags = entry.tags.or_else(|| sibling.tags.clone());
+                            }
                             existing.entries.push(entry);
                         }
                     }
@@ -727,5 +753,26 @@ mod tests {
             Some("neoforge")
         );
         assert!(manifest.migrations[0].allow_without_bundles);
+    }
+
+    #[test]
+    fn jace_versions_stay_apart_from_their_patches() {
+        let manifest: VersionsManifest = serde_json::from_str(
+            r#"{"clusters":[{"major_version":26,"entries":[
+                {"minor_version":4,"patch_version":1,"loader":"fabric","name":"Deep Freeze"}
+            ]}],"migrations":[
+                {"id":"a","from":{"mc_version":"26.4","loader":"fabric"},"to":{"mc_version":"26.4.1"}},
+                {"id":"b","from":{"mc_version":"26.1","loader":"fabric"},"to":{"mc_version":"26.1.2"}}
+            ]}"#,
+        )
+        .expect("should parse")
+        .with_jace_versions();
+
+        let ids: Vec<&str> = manifest.migrations.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["b"]);
+        let entries = &manifest.clusters[0].entries;
+        assert_eq!(entries.len(), 2);
+        let plain = entries.iter().find(|e| e.patch_version.is_none()).expect("26.4 is listed");
+        assert_eq!(plain.name.as_deref(), Some("Deep Freeze"));
     }
 }

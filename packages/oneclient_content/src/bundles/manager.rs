@@ -110,11 +110,15 @@ impl BundlesManager {
             return Ok(incomplete("no remote or cached manifest is available"));
         };
         let FetchedManifest {
-            manifest,
+            mut manifest,
             changed: manifest_changed,
             etag,
             stale,
         } = fetched;
+        crate::bundles::jace::add_kept(&mut manifest);
+        // the kept bundles are new to this catalog until a sync with them has finished
+        let jace_marker = paths::bundles_dir()?.join(crate::bundles::jace::REVISION);
+        let manifest_changed = manifest_changed || !jace_marker.exists();
         *self.manifest.write().await = manifest.clone();
         self.archive_cache.write().await.clear();
 
@@ -194,6 +198,9 @@ impl BundlesManager {
         if let Some(etag) = etag {
             let manifest_path = paths::bundles_dir()?.join("metadata.json");
             oneclient_net::commit_etag(&manifest_path, &etag).await;
+        }
+        if let Err(err) = std::fs::write(&jace_marker, b"") {
+            tracing::warn!("couldn't note the kept Jace bundles as synced: {err}");
         }
 
         Ok(Some(true))
@@ -294,7 +301,12 @@ impl BundlesManager {
 
         let file_name = remote_file_name(&entry.remote_path).to_string();
         let disk_path = bundles_root.join("bundles").join(archive);
-        let remote_url = format!("{}{}", ctx.net.config().meta_url_base, entry.remote_path);
+        // Jace's kept bundles (bundles/jace.rs) have a full address; Polyfrost's a path
+        let remote_url = if entry.remote_path.starts_with("https://") {
+            entry.remote_path.clone()
+        } else {
+            format!("{}{}", ctx.net.config().meta_url_base, entry.remote_path)
+        };
 
         let download = if oneclient_net::matches_on_disk(&disk_path, &entry.sha1).await {
             None

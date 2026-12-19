@@ -1,5 +1,6 @@
 mod error;
 pub(crate) mod install;
+mod jace;
 mod manager;
 mod manifest;
 mod optional;

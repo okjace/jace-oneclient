@@ -104,8 +104,15 @@ Polyfrost's list ends at 26.3, so Jace OneClient keeps its own list too:
 release, main class `net.minecraft.client.main.Main`, **Java 25** (`java-runtime-epsilon`), the
 same Java as 26.1 to 26.3, which OneClient already installs. Fabric Loader 0.20.1 supports it, and
 Polyfrost's mirror already lists 26.4 for vanilla and Fabric. NeoForge had only `26.4.0.0-beta`,
-which the mirror doesn't list yet, so 26.4 is offered with Fabric. Polyfrost publishes no mod
-bundle for 26.4, so a 26.4 cluster starts with no preinstalled mods. Add mods from the browser.
+which the mirror doesn't list yet, so 26.4 is offered with Fabric.
+
+On 2026-12-17 Polyfrost moved 26.4 on to **26.4.1**: its list gained a rule moving 26.4 clusters
+to 26.4.1, and its 26.4 bundles (HUD, Performance, QoL, Utility) were taken down. Jace OneClient
+keeps **26.4 and 26.4.1 as separate versions**: rules that move a version listed in
+`oneclient_core/assets/jace-versions.json` on to a later patch are dropped, and 26.4 keeps the
+last 26.4 bundles Polyfrost shipped, kept in `bundles/26.4/` and added to the bundle list by
+`oneclient_content/src/bundles/jace.rs` (they only list Modrinth downloads). 26.4 uses
+26.4.1's name and picture.
 
 To add a version later, add an entry to `jace-versions.json`.
 
