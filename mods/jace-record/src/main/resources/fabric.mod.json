@@ -3,7 +3,7 @@
 	"id": "jace_record",
 	"version": "${version}",
 	"name": "Jace Record",
-	"description": "Record your game as a video, in a world or in the menus. Press F8 to start and stop (change it in Controls); a red dot shows while it records. Press F7, or Recordings on the title screen, for your recordings, where you can open one in Jace Design to edit it. Settings are in OneConfig (Right Shift). Needs ffmpeg.",
+	"description": "Record your game as a video, with your microphone if you like, in a world or in the menus. F8 starts and stops, F9 mutes the microphone, F7 opens your recordings (change them in Controls). A small indicator shows the time and how loud your microphone is; move it in OneConfig's HUD editor. Recordings show in the lobby under Play, Replays (with Poly+), and open in Jace Design to edit. Settings are in OneConfig (Right Shift). Needs ffmpeg.",
 	"authors": ["Jace"],
 	"contact": {
 		"sources": "https://github.com/okjace/jace-oneclient"
@@ -11,7 +11,7 @@
 	"license": "GPL-3.0-or-later",
 	"icon": "assets/jace_record/icon.png",
 	"environment": "client",
-	"mixins": ["jace_record.mixins.json"],
+	"mixins": ["jace_record.mixins.json", "jace_record.polyplus.mixins.json"],
 	"entrypoints": {
 		"client": ["company.jace.record.JaceRecord"]
 	},

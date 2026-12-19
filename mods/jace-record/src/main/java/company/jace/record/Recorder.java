@@ -41,15 +41,57 @@ final class Recorder {
 	private static final DateTimeFormatter NAME = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH.mm.ss");
 
 	private static Session session;
+	/** Recordings stopped but still being finished by ffmpeg. */
+	private static volatile int saving;
+	/** When the last recording started or stopped (for the indicator's fade). */
+	static volatile long changedAt;
 
 	static boolean recording() {
 		return session != null;
 	}
 
+	/** ffmpeg has started and frames are going in (before that: "Starting"). */
+	static boolean rolling() {
+		Session s = session;
+		return s != null && s.ready;
+	}
+
+	static boolean saving() {
+		return saving > 0;
+	}
+
 	/** How long the recording that's going has run, in seconds (0 when none is). */
 	static long seconds() {
 		Session s = session;
-		return s == null ? 0 : (System.nanoTime() - s.start) / 1_000_000_000L;
+		return s == null || !s.ready ? 0 : (System.nanoTime() - s.start) / 1_000_000_000L;
+	}
+
+	/** The microphone is in this recording. */
+	static boolean hasMic() {
+		Session s = session;
+		return s != null && s.micSource != null;
+	}
+
+	static boolean micMuted() {
+		Session s = session;
+		return s != null && s.muted;
+	}
+
+	/** The microphone's loudness just now, 0 (silent) to 1 (as loud as it goes). */
+	static float micLevel() {
+		Session s = session;
+		Meter m = s == null ? null : s.meter;
+		return m == null ? 0 : m.level();
+	}
+
+	/** Mutes or unmutes the microphone (for every program, as the system does it). */
+	static void toggleMute() {
+		Session s = session;
+		if (s == null || s.micSource == null) {
+			Mc.toast("No microphone", "Turn on Microphone on Jace Record's page (Right Shift), then record.");
+			return;
+		}
+		s.setMuted(!s.muted);
 	}
 
 	/** The file being recorded to now, or null. */
@@ -93,7 +135,7 @@ final class Recorder {
 			Path log = mc.gameDirectory.toPath().resolve("logs").resolve("jace-record-ffmpeg.log");
 			Files.createDirectories(log.getParent());
 			session = new Session(ffmpeg, file, log, target.width, target.height);
-			Mc.toast("Recording", "Press " + JaceRecord.keyName(JaceRecord.recordKey).getString() + " again to stop.");
+			changedAt = System.nanoTime();
 		} catch (IOException e) {
 			LOG.error("Couldn't start recording", e);
 			Mc.toast("Can't record", "ffmpeg didn't start: " + e.getMessage());
@@ -105,6 +147,8 @@ final class Recorder {
 		Session s = session;
 		if (s == null) return;
 		session = null;
+		changedAt = System.nanoTime();
+		saving++;
 		s.finish(why);
 	}
 
@@ -136,33 +180,73 @@ final class Recorder {
 		final int width;
 		final int height;
 		final int size;
-		final Process ffmpeg;
-		final OutputStream out;
+		final String micSource;
+		final Path levelFile;
+		volatile Process ffmpeg;
+		volatile OutputStream out;
 		final Thread writer;
-		final long start = System.nanoTime();
+		/** ffmpeg is running; frames are taken from here on. */
+		volatile boolean ready;
+		volatile long start;
+		volatile boolean muted;
+		volatile Meter meter;
 		final int fps = RecordSettings.fps();
 		final long frameNanos = 1_000_000_000L / fps;
 		final GpuBuffer[] buffers = new GpuBuffer[GPU_BUFFERS];
 		final boolean[] busy = new boolean[GPU_BUFFERS];
 		final BlockingQueue<byte[]> spare = new ArrayBlockingQueue<>(CPU_FRAMES);
 		final BlockingQueue<Frame> frames = new LinkedBlockingQueue<>();
-		int allocated;
+		volatile int allocated;
 		long nextIndex;
 		volatile long endIndex = -1;
 		volatile String stopReason;
 		volatile String writeError;
-		boolean finished;
+		volatile boolean finished;
 
 		Session(String ffmpegPath, Path file, Path log, int width, int height) throws IOException {
 			this.file = file;
 			this.width = width;
 			this.height = height;
 			this.size = width * height * 4;
-			this.ffmpeg = Ffmpeg.start(ffmpegPath, width, height, fps, file, log);
-			this.out = ffmpeg.getOutputStream();
-			this.writer = new Thread(this::write, "Jace Record writer");
+			this.micSource = RecordSettings.microphone && Ffmpeg.canUseMicrophone() ? RecordSettings.micSource() : null;
+			this.levelFile = micSource == null ? null
+					: Path.of(System.getProperty("java.io.tmpdir"), "jace-record-level-" + ProcessHandle.current().pid() + ".txt");
+			// ffmpeg starts on this thread, so the game doesn't stop for it
+			this.writer = new Thread(() -> {
+				// the frames' memory is made here too, not in the game's frame
+				for (int i = 0; i < CPU_FRAMES; i++) spare.offer(new byte[size]);
+				allocated = CPU_FRAMES;
+				try {
+					if (levelFile != null) Files.deleteIfExists(levelFile);
+					ffmpeg = Ffmpeg.start(ffmpegPath, width, height, fps, file, log, micSource, levelFile);
+					out = ffmpeg.getOutputStream();
+				} catch (IOException e) {
+					LOG.error("Couldn't start ffmpeg", e);
+					writeError = e.getMessage();
+					Minecraft.getInstance().execute(() -> {
+						if (session == this) stop("ffmpeg didn't start: " + e.getMessage());
+						saving--;
+						Mc.toast("Can't record", "ffmpeg didn't start: " + e.getMessage());
+					});
+					return;
+				}
+				start = System.nanoTime();
+				ready = true;
+				if (levelFile != null) startMeter();
+				write();
+			}, "Jace Record writer");
 			writer.setDaemon(true);
 			writer.start();
+		}
+
+		/** Reads the microphone's loudness, which ffmpeg writes to levelFile. */
+		private void startMeter() {
+			meter = new Meter(levelFile);
+		}
+
+		void setMuted(boolean on) {
+			muted = on;
+			Ffmpeg.setSourceMute(micSource, on);
 		}
 
 		/** Copies this frame off the graphics card, if it's time for one and there's room. */
@@ -170,6 +254,17 @@ final class Recorder {
 			if (finished) return;
 			if (target.width != width || target.height != height) {
 				stop("The window changed size, so the recording stopped. Start it again to keep going.");
+				return;
+			}
+			if (!ready) {
+				// while ffmpeg starts, make the graphics card's buffers, one a frame, so none comes all at once
+				for (int i = 0; i < GPU_BUFFERS; i++) {
+					if (buffers[i] == null) {
+						buffers[i] = RenderSystem.getDevice().createBuffer(() -> "Jace Record frame",
+								GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST, size);
+						break;
+					}
+				}
 				return;
 			}
 			if (!ffmpeg.isAlive() || writeError != null) {
@@ -258,6 +353,8 @@ final class Recorder {
 				out.close();
 			} catch (IOException ignored) {
 			}
+			if (meter != null) meter.stop();
+			if (muted) Ffmpeg.setSourceMute(micSource, false); // as it was before
 			boolean done;
 			try {
 				done = ffmpeg.waitFor(60, TimeUnit.SECONDS);
@@ -267,13 +364,21 @@ final class Recorder {
 			if (!done) ffmpeg.destroy();
 			boolean ok = done && ffmpeg.exitValue() == 0 && written > 0 && Files.exists(file);
 			long frameCount = written;
-			Minecraft.getInstance().execute(() -> saved(ok, frameCount));
+			try {
+				if (levelFile != null) Files.deleteIfExists(levelFile);
+			} catch (IOException ignored) {
+			}
+			Minecraft.getInstance().execute(() -> {
+				saving--;
+				changedAt = System.nanoTime();
+				saved(ok, frameCount);
+			});
 		}
 
 		void finish(String why) {
 			finished = true;
 			stopReason = why;
-			endIndex = (System.nanoTime() - start) / frameNanos;
+			endIndex = ready ? (System.nanoTime() - start) / frameNanos : 0;
 			frames.add(END);
 			closeBuffers();
 		}
@@ -296,6 +401,14 @@ final class Recorder {
 		}
 
 		private void saved(boolean ok, long frameCount) {
+			if (!ok && frameCount == 0 && writeError == null) {
+				Mc.toast("Recording not saved", stopReason != null ? stopReason : "It stopped before anything was recorded.");
+				try {
+					Files.deleteIfExists(file);
+				} catch (IOException ignored) {
+				}
+				return;
+			}
 			if (!ok) {
 				LOG.warn("Recording to {} failed ({} frames written, write error: {})", file, frameCount, writeError);
 				Mc.toast("Recording not saved", stopReason != null ? stopReason
@@ -305,7 +418,18 @@ final class Recorder {
 			long seconds = frameCount / fps;
 			String name = file.getFileName().toString();
 			String key = JaceRecord.keyName(JaceRecord.recordingsKey).getString();
-			Mc.toast("Recording saved", stopReason != null ? stopReason : "Press " + key + " to see it or edit it in Jace Design.");
+			Path saved = file;
+			boolean shown = OneConfigPage.notify("Recording saved",
+					name + " (" + Indicator.time(seconds) + ")" + (stopReason != null ? ". " + stopReason : ""), false,
+					new String[] {"Recordings", "Edit in Jace Design"},
+					new Runnable[] {() -> Mc.setScreen(new RecordingsScreen(Mc.screen())),
+							() -> Mc.setScreen(new JaceDesignScreen(Mc.screen(), saved))});
+			if (!shown) {
+				Indicator.notice("Saved  " + Indicator.time(seconds), "Press " + key + " to see it", Indicator.GREEN);
+				if (stopReason != null) Mc.toast("Recording saved", stopReason);
+			}
+			Thumbnails.forget(file);
+			if (Mc.screen() instanceof RecordingsScreen screen) screen.reload();
 			Mc.chat(Component.literal("Saved recording (" + seconds / 60 + ":" + String.format("%02d", seconds % 60) + "): ")
 					.append(Component.literal(name).withStyle(ChatFormatting.UNDERLINE)
 							.withStyle(style -> style.withClickEvent(new ClickEvent.OpenFile(file.toAbsolutePath()))))

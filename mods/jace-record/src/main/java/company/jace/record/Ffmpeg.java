@@ -20,7 +20,7 @@ final class Ffmpeg {
 	private Ffmpeg() {}
 
 	private static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase().contains("win");
-	private static final boolean LINUX = System.getProperty("os.name", "").toLowerCase().contains("linux");
+	static final boolean LINUX = System.getProperty("os.name", "").toLowerCase().contains("linux");
 	private static String found;
 
 	/** What the background check found (until it's done: nothing extra, so plain x264, no sound). */
@@ -28,6 +28,8 @@ final class Ffmpeg {
 	private static volatile String vaapiDevice;
 	private static volatile boolean nvenc;
 	private static volatile boolean pulse;
+	/** ffmpeg can read PulseAudio/PipeWire inputs (microphones). */
+	private static volatile boolean pulseInput;
 	private static volatile boolean checked;
 
 	/** The ffmpeg program, or null when there is none. */
@@ -83,6 +85,7 @@ final class Ffmpeg {
 		// only the computer's sound is tried here: opening a microphone can switch a Bluetooth
 		// headset into its low-quality call mode, so that waits until someone picks it
 		if (LINUX && output(List.of(ffmpeg, "-hide_banner", "-devices")).contains(" pulse ")) {
+			pulseInput = true;
 			pulse = works(List.of(ffmpeg, "-hide_banner", "-loglevel", "error",
 					"-f", "pulse", "-i", "@DEFAULT_MONITOR@", "-t", "0.1", "-f", "null", "-"));
 		}
@@ -128,6 +131,61 @@ final class Ffmpeg {
 		return pulse;
 	}
 
+	/** ffmpeg here can take a microphone (Linux, PulseAudio or PipeWire). */
+	static boolean canUseMicrophone() {
+		return LINUX && (pulseInput || !checked);
+	}
+
+	/** A microphone (or other sound input) on this computer. */
+	record Source(String name, String description) {}
+
+	/** The computer's microphones and other sound inputs (not the "monitor" copies of its outputs). */
+	static List<Source> sources() {
+		List<Source> list = new ArrayList<>();
+		if (!LINUX) return list;
+		String text = output(List.of("pactl", "list", "sources"));
+		String name = null;
+		for (String raw : text.split("\n")) {
+			String line = raw.strip();
+			if (line.startsWith("Source #")) {
+				name = null;
+			} else if (line.startsWith("Name:")) {
+				name = line.substring(5).strip();
+			} else if (line.startsWith("Description:") && name != null) {
+				if (!name.endsWith(".monitor")) list.add(new Source(name, line.substring(12).strip()));
+				name = null;
+			}
+		}
+		return list;
+	}
+
+	/** Listens to a microphone without recording, writing its loudness to levelFile (for a test). */
+	static Process listen(String ffmpeg, String source, Path levelFile) throws IOException {
+		List<String> cmd = new ArrayList<>();
+		if (LINUX) cmd.addAll(List.of("nice", "-n", "10"));
+		cmd.addAll(List.of(ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "pulse", "-i", source,
+				"-af", "astats=metadata=1:reset=1,ametadata=mode=print:key=lavfi.astats.Overall.Peak_level:file="
+						+ levelFile.toString().replace("\\", "/").replace(":", "\\:"),
+				"-f", "null", "-"));
+		ProcessBuilder pb = new ProcessBuilder(cmd);
+		cleanEnvironment(pb);
+		pb.redirectErrorStream(true);
+		pb.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+		return pb.start();
+	}
+
+	/** Mutes or unmutes a sound input for the whole computer (in the background). */
+	static void setSourceMute(String source, boolean mute) {
+		if (source == null) return;
+		Thread t = new Thread(() -> {
+			if (!works(List.of("pactl", "set-source-mute", source, mute ? "1" : "0"))) {
+				Recorder.LOG.warn("Couldn't {} the microphone {} (is pactl installed?)", mute ? "mute" : "unmute", source);
+			}
+		}, "Jace Record: microphone mute");
+		t.setDaemon(true);
+		t.start();
+	}
+
 	/** Where encoding happens, for the settings page and the log. */
 	static String encoderName() {
 		if (!checked) return "checking";
@@ -140,14 +198,15 @@ final class Ffmpeg {
 	 * Starts ffmpeg reading raw RGBA frames (bottom row first) from its input and writing an MP4,
 	 * with the sound RecordSettings asks for, if this computer can record it.
 	 */
-	static Process start(String ffmpeg, int width, int height, int fps, Path out, Path log) throws IOException {
+	static Process start(String ffmpeg, int width, int height, int fps, Path out, Path log,
+			String micSource, Path levelFile) throws IOException {
 		int crf = RecordSettings.crf();
 		int maxWidth = RecordSettings.maxWidth();
 		boolean card = RecordSettings.encoder == 0;
 		String vaapi = card ? vaapiDevice : null;
 		boolean useNvenc = card && vaapi == null && nvenc;
-		boolean computerSound = pulse && (RecordSettings.sound == 1 || RecordSettings.sound == 2);
-		boolean mic = LINUX && (RecordSettings.sound == 2 || RecordSettings.sound == 3);
+		boolean computerSound = pulse && RecordSettings.computerSound;
+		boolean mic = micSource != null;
 
 		List<String> cmd = new ArrayList<>();
 		if (!WINDOWS && new File("/usr/bin/nice").canExecute()) {
@@ -163,7 +222,7 @@ final class Ffmpeg {
 			inputs++;
 		}
 		if (mic) {
-			cmd.addAll(List.of("-f", "pulse", "-i", "@DEFAULT_SOURCE@"));
+			cmd.addAll(List.of("-f", "pulse", "-i", micSource));
 			inputs++;
 		}
 
@@ -172,11 +231,18 @@ final class Ffmpeg {
 				: "scale='trunc(iw/2)*2':'trunc(ih/2)*2'");
 		if (vaapi != null) video += ",format=nv12,hwupload";
 		String graph = video + "[v]";
-		if (inputs == 3) graph += ";[1:a][2:a]amix=inputs=2:duration=longest:normalize=0[a]";
+		if (mic) {
+			// the microphone also goes to a meter: its loudness, written to levelFile for the indicator
+			int m = inputs - 1;
+			String meter = levelFile == null ? "" : ";[meter]astats=metadata=1:reset=1,ametadata=mode=print:key=lavfi.astats.Overall.Peak_level:file="
+					+ levelFile.toString().replace("\\", "/").replace(":", "\\:") + ",anullsink";
+			graph += ";[" + m + ":a]" + (levelFile == null ? "anull" : "asplit=2") + "[mic]" + (levelFile == null ? "" : "[meter]") + meter;
+			graph += computerSound ? ";[1:a][mic]amix=inputs=2:duration=longest:normalize=0[a]" : ";[mic]anull[a]";
+		}
 		cmd.addAll(List.of("-filter_complex", graph, "-map", "[v]"));
-		if (inputs == 3) {
+		if (mic) {
 			cmd.addAll(List.of("-map", "[a]"));
-		} else if (inputs == 2) {
+		} else if (computerSound) {
 			cmd.addAll(List.of("-map", "1:a"));
 		}
 

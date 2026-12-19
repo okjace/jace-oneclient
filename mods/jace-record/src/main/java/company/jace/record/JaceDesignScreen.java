@@ -3,19 +3,15 @@ package company.jace.record;
 import java.nio.file.Path;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.Component;
 
 /** Opens a recording in Jace Design and says what happens next. */
-final class JaceDesignScreen extends Screen {
-	private final Screen parent;
+final class JaceDesignScreen extends JaceScreen {
 	private final String name;
-	private String[] lines;
+	private volatile String[] lines;
 
 	JaceDesignScreen(Screen parent, Path file) {
-		super(Component.literal("Edit in Jace Design"));
-		this.parent = parent;
+		super("Edit in Jace Design", parent);
 		this.name = file.getFileName().toString();
 		this.lines = new String[] {"Opening Jace Design…"};
 		JaceDesign.open(file, this::opened);
@@ -45,36 +41,21 @@ final class JaceDesignScreen extends Screen {
 	}
 
 	@Override
-	protected void init() {
-		addRenderableWidget(Button.builder(Component.literal("OK"), b -> onClose())
-				.bounds(this.width / 2 - 50, this.height / 2 + 50, 100, 20).build());
+	protected int panelWidth() {
+		return Math.min(320, this.width - 24);
 	}
 
-	//#if MC >= 26.4
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics) {
-		super.extractRenderState(graphics);
-		draw(graphics);
+	protected int panelHeight() {
+		return 40 + 5 * 12 + 36;
 	}
-	//#else
-	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-		super.extractRenderState(graphics, mouseX, mouseY, delta);
-		draw(graphics);
-	}
-	//#endif
 
-	private void draw(GuiGraphicsExtractor graphics) {
-		int y = this.height / 2 - 50;
-		graphics.centeredText(this.font, this.title, this.width / 2, y, 0xFFFFFFFF);
-		int left = this.width / 2 - 140;
-		for (int i = 0; i < lines.length; i++) {
-			graphics.text(this.font, lines[i], left, y + 20 + i * 12, 0xFFFFFFFF);
+	@Override
+	protected void content(GuiGraphicsExtractor g, double mx, double my, float a) {
+		String[] shown = lines;
+		for (int i = 0; i < shown.length; i++) {
+			g.text(this.font, shown[i], left() + 12, top() + 40 + i * 12, Indicator.alpha(i == 0 ? 0xFFFFFFFF : Ui.GREY, a), false);
 		}
-	}
-
-	@Override
-	public void onClose() {
-		Mc.setScreen(parent);
+		button(g, "OK", left() + panelWidth() - 12 - 80, top() + panelHeight() - 28, 80, mx, my, true, a, this::onClose);
 	}
 }

@@ -1,5 +1,6 @@
 {
 	"key.category.jace_record.jace_record": "Jace Record",
 	"key.jace_record.record": "Start / stop recording",
-	"key.jace_record.recordings": "Recordings"
+	"key.jace_record.recordings": "Recordings",
+	"key.jace_record.mute": "Mute / unmute the microphone"
 }

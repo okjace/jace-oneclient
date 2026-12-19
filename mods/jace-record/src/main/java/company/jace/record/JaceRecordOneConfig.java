@@ -22,9 +22,13 @@ public final class JaceRecordOneConfig extends Config {
 		description = "How sharp new recordings are, and so how big their files get.")
 	public static int quality = 1;
 
-	@Dropdown(title = "Sound", options = {"No sound", "Computer sound", "Computer sound and microphone", "Microphone only"},
-		description = "What new recordings hear (Linux, with PulseAudio or PipeWire). Computer sound is everything the computer plays. A Bluetooth headset's microphone switches the headset to its lower-quality call sound while recording.")
-	public static int sound = 1;
+	@Switch(title = "Computer sound",
+		description = "Record everything the computer plays: the game, music, a call (Linux, with PulseAudio or PipeWire).")
+	public static boolean computerSound = true;
+
+	@Switch(title = "Microphone",
+		description = "Record your voice too. Choose which microphone below; the mute key (F9 to start with) mutes it while recording. A Bluetooth headset's microphone switches the headset to call mode while recording, so everything you hear in it sounds lower quality until the recording stops. That's how Bluetooth works, not a fault; a wired or USB microphone (or your laptop's) avoids it.")
+	public static boolean microphone = false;
 
 	@Dropdown(title = "Encoding", options = {"Graphics card when it can (lighter)", "Processor (x264)"},
 		description = "Where the video is made. The graphics card leaves the processor for the game; Jace Record checks it works first and uses the processor if not.")
@@ -50,7 +54,7 @@ public final class JaceRecordOneConfig extends Config {
 
 	private JaceRecordOneConfig() {
 		super("jace-record-oneconfig.json", null, "Jace Record", Category.QOL);
-		for (String name : new String[] {"frameRate", "quality", "sound", "encoder", "showDot", "showTime", "titleButton"}) {
+		for (String name : new String[] {"frameRate", "quality", "computerSound", "microphone", "encoder", "showDot", "showTime", "titleButton"}) {
 			addCallback(name, () -> changed = ready);
 		}
 	}
@@ -87,8 +91,14 @@ public final class JaceRecordOneConfig extends Config {
 		Mc.setScreen(new RecordingsScreen(Mc.screen()));
 	}
 
+	@Button(title = "Which microphone", text = "Choose",
+		description = "Pick a microphone and try it: the bar shows how loud it hears you. Bluetooth ones are marked.")
+	public void chooseMicrophone() {
+		Mc.setScreen(new MicrophoneScreen(Mc.screen()));
+	}
+
 	@Button(title = "Keys", text = "Change",
-		description = "Change the record and Recordings keys (Controls, under Jace Record).")
+		description = "Change the record, Recordings and microphone mute keys (Controls, under Jace Record).")
 	public void changeKeys() {
 		Minecraft mc = Minecraft.getInstance();
 		Mc.setScreen(new KeyBindsScreen(Mc.screen(), mc.options));
@@ -99,7 +109,8 @@ public final class JaceRecordOneConfig extends Config {
 		quality = RecordSettings.quality;
 		showDot = RecordSettings.showDot;
 		showTime = RecordSettings.showTime;
-		sound = RecordSettings.sound;
+		computerSound = RecordSettings.computerSound;
+		microphone = RecordSettings.microphone;
 		encoder = RecordSettings.encoder;
 		titleButton = RecordSettings.titleButton;
 	}
@@ -109,7 +120,8 @@ public final class JaceRecordOneConfig extends Config {
 		RecordSettings.quality = Math.max(0, Math.min(RecordSettings.QUALITIES.length - 1, quality));
 		RecordSettings.showDot = showDot;
 		RecordSettings.showTime = showTime;
-		RecordSettings.sound = Math.max(0, Math.min(RecordSettings.SOUNDS.length - 1, sound));
+		RecordSettings.computerSound = computerSound;
+		RecordSettings.microphone = microphone;
 		RecordSettings.encoder = Math.max(0, Math.min(RecordSettings.ENCODERS.length - 1, encoder));
 		RecordSettings.titleButton = titleButton;
 		RecordSettings.save();
