@@ -49,7 +49,10 @@ public final class LobbyHooks {
 		boolean discord = icon != null && icon.endsWith("/discord.svg");
 		if (discord && MenuConfig.get().recordButton && RecordBridge.available()) {
 			boolean recording = RecordBridge.recording();
-			original().invokeExact(recording ? STOP_ICON : RECORD_ICON, recording ? "Stop recording" : "Record",
+			// invokeExact needs exact types: a bare ?: would be passed as Object
+			String icon2 = recording ? STOP_ICON : RECORD_ICON;
+			String words = recording ? "Stop recording" : "Record";
+			original().invokeExact(icon2, words,
 				(Function0<?>) TOGGLE_RECORDING, (Modifier) null, 0L, recording, (String) null,
 				(TooltipPlacement) null, 0f, composer, changed, defaults);
 		}
