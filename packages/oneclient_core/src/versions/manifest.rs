@@ -757,7 +757,7 @@ mod tests {
 
     #[test]
     fn jace_versions_stay_apart_from_their_patches() {
-        let manifest: VersionsManifest = serde_json::from_str(
+        let manifest = serde_json::from_str::<VersionsManifest>(
             r#"{"clusters":[{"major_version":26,"entries":[
                 {"minor_version":4,"patch_version":1,"loader":"fabric","name":"Deep Freeze"}
             ]}],"migrations":[
