@@ -4,6 +4,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import org.polyfrost.oneconfig.api.config.v1.Config;
 import org.polyfrost.oneconfig.api.config.v1.Tree;
 import org.polyfrost.oneconfig.api.config.v1.annotations.Button;
+import org.polyfrost.oneconfig.api.config.v1.annotations.Slider;
 import org.polyfrost.oneconfig.api.config.v1.annotations.Switch;
 import org.polyfrost.oneconfig.api.config.v1.annotations.Text;
 
@@ -13,7 +14,7 @@ import org.polyfrost.oneconfig.api.config.v1.annotations.Text;
  */
 public final class JaceMenusOneConfig extends Config {
 	@Switch(title = "Edit menu button",
-		description = "Show the Edit menu button on the title screen, the pause menu and the lobby's top row.")
+		description = "Show an Edit menu button on the title screen and the pause menu. Ctrl+E edits any menu either way.")
 	public static boolean showEditButton = true;
 
 	@Text(title = "Edit button words",
@@ -29,9 +30,33 @@ public final class JaceMenusOneConfig extends Config {
 		description = "Keep the lobby's scene and music behind the other menus.")
 	public static boolean lobbyEverywhere = true;
 
-	@Switch(title = "Lobby-style buttons",
-		description = "Draw Minecraft's buttons like the lobby's (navy, rounded) outside a world.")
+	@Switch(title = "OneClient-style buttons",
+		description = "Draw every menu's buttons and sliders like OneClient's (navy, rounded), in a world too.")
 	public static boolean lobbyButtons = true;
+
+	@Switch(title = "Lobby music in every menu",
+		description = "Keep the OneClient lobby's music playing in every menu while you're not in a world.")
+	public static boolean lobbyMusic = true;
+
+	@Switch(title = "Ctrl+E edits menus",
+		description = "Press Ctrl+E on any menu to move, hide or rename its buttons.")
+	public static boolean editKey = true;
+
+	@Switch(title = "Record button in the lobby",
+		description = "Show Jace Record's Record button in the lobby's top row (needs Jace Record).")
+	public static boolean recordButton = true;
+
+	@Switch(title = "OneClient-style hotbar", category = "Hotbar",
+		description = "Draw the hotbar in OneClient's look.")
+	public static boolean hotbarLook = true;
+
+	@Slider(title = "Hotbar left / right", category = "Hotbar", min = -200, max = 200, step = 1,
+		description = "Move the hotbar sideways (with the hearts, food and experience bar).")
+	public static float hotbarX = 0;
+
+	@Slider(title = "Hotbar up / down", category = "Hotbar", min = -200, max = 0, step = 1,
+		description = "Move the hotbar up from the bottom of the screen.")
+	public static float hotbarY = 0;
 
 	private static JaceMenusOneConfig instance;
 	/** OneConfig has loaded the page (changes before that are its own loading). */
@@ -41,7 +66,8 @@ public final class JaceMenusOneConfig extends Config {
 
 	private JaceMenusOneConfig() {
 		super("jace-menus-oneconfig.json", null, "Jace Menus", Category.QOL);
-		for (String name : new String[] {"showEditButton", "editButtonText", "hideDiscord", "lobbyEverywhere", "lobbyButtons"}) {
+		for (String name : new String[] {"showEditButton", "editButtonText", "hideDiscord", "lobbyEverywhere", "lobbyButtons",
+				"lobbyMusic", "editKey", "recordButton", "hotbarLook", "hotbarX", "hotbarY"}) {
 			addCallback(name, () -> changed = ready);
 		}
 	}
@@ -72,6 +98,28 @@ public final class JaceMenusOneConfig extends Config {
 		Mc.setScreen(new LobbyEditorScreen(Mc.screen()));
 	}
 
+	@Button(title = "Edit the title screen", text = "Edit",
+		description = "Open the title screen with the menu editor over it. Or press Ctrl+E on any menu.")
+	public void editTitleScreen() {
+		JaceMenus.editMenu(new net.minecraft.client.gui.screens.TitleScreen());
+	}
+
+	@Button(title = "Edit the pause menu", text = "Edit",
+		description = "In a world: open the pause menu with the menu editor over it.")
+	public void editPauseMenu() {
+		if (Mc.inWorld()) {
+			JaceMenus.editMenu(new net.minecraft.client.gui.screens.PauseScreen(true));
+		}
+	}
+
+	@Button(title = "Recordings", text = "Open",
+		description = "Jace Record's recordings (needs Jace Record).")
+	public void openRecordings() {
+		if (RecordBridge.available()) {
+			RecordBridge.openRecordings(Mc.screen());
+		}
+	}
+
 	/** jace-menus.json -> this page. */
 	private static void show() {
 		MenuConfig config = MenuConfig.get();
@@ -80,6 +128,12 @@ public final class JaceMenusOneConfig extends Config {
 		hideDiscord = config.hideDiscord;
 		lobbyEverywhere = config.lobbyEverywhere;
 		lobbyButtons = config.lobbyButtons;
+		lobbyMusic = config.lobbyMusic;
+		editKey = config.editKey;
+		recordButton = config.recordButton;
+		hotbarLook = config.hotbarLook;
+		hotbarX = config.hotbarX;
+		hotbarY = config.hotbarY;
 	}
 
 	/** This page -> jace-menus.json. */
@@ -90,6 +144,12 @@ public final class JaceMenusOneConfig extends Config {
 		config.hideDiscord = hideDiscord;
 		config.lobbyEverywhere = lobbyEverywhere;
 		config.lobbyButtons = lobbyButtons;
+		config.lobbyMusic = lobbyMusic;
+		config.editKey = editKey;
+		config.recordButton = recordButton;
+		config.hotbarLook = hotbarLook;
+		config.hotbarX = Math.round(hotbarX);
+		config.hotbarY = Math.round(hotbarY);
 		MenuConfig.save();
 	}
 }

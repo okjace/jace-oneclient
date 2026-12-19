@@ -13,13 +13,15 @@ import net.minecraft.client.gui.screens.Screen;
 
 /**
  * The OneClient lobby's top row (Discord, notifications, settings...) is drawn by Poly+.
- * JaceMenusMixinPlugin points its icon buttons here, so Edit menu joins the row, just before
- * Discord, and the Discord button can be left out.
+ * JaceMenusMixinPlugin points its icon buttons here, so Jace Record's Record button joins the
+ * row, just before Discord, and the Discord button can be left out. (Editing menus is on
+ * Jace Menus' page in the Right Shift menu, and Ctrl+E on any menu.)
  */
 public final class LobbyHooks {
-	private static final String EDIT_ICON = "assets/polyplus/mainmenu/edit-02.svg";
-	private static final Function0<Object> OPEN_EDITOR = () -> {
-		Mc.setScreen(new LobbyEditorScreen(Mc.screen()));
+	private static final String RECORD_ICON = "assets/polyplus/mainmenu/video-recorder.svg";
+	private static final String STOP_ICON = "assets/polyplus/mainmenu/stop-circle.svg";
+	private static final Function0<Object> TOGGLE_RECORDING = () -> {
+		RecordBridge.toggle();
 		return null;
 	};
 	private static MethodHandle original;
@@ -45,9 +47,11 @@ public final class LobbyHooks {
 			Composer composer, int changed, int defaults) throws Throwable {
 		active = true;
 		boolean discord = icon != null && icon.endsWith("/discord.svg");
-		if (discord && MenuConfig.get().showEditButton) {
-			original().invokeExact(EDIT_ICON, MenuConfig.editLabel(), (Function0<?>) OPEN_EDITOR, (Modifier) null,
-				0L, false, (String) null, (TooltipPlacement) null, 0f, composer, changed, defaults);
+		if (discord && MenuConfig.get().recordButton && RecordBridge.available()) {
+			boolean recording = RecordBridge.recording();
+			original().invokeExact(recording ? STOP_ICON : RECORD_ICON, recording ? "Stop recording" : "Record",
+				(Function0<?>) TOGGLE_RECORDING, (Modifier) null, 0L, recording, (String) null,
+				(TooltipPlacement) null, 0f, composer, changed, defaults);
 		}
 		if (discord && MenuConfig.get().hideDiscord) {
 			return;
@@ -83,11 +87,22 @@ public final class LobbyHooks {
 		return true;
 	}
 
-	private static final boolean POLY_PLUS =
-		net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("polyplus");
+	/**
+	 * Stands in for the lobby music's "is the lobby screen open" check (it's only asked outside
+	 * a world). With Lobby music everywhere on, any menu keeps the lobby's music playing.
+	 */
+	public static boolean musicMenu(Object screen) {
+		if (screen == null) {
+			return false;
+		}
+		if (screen.getClass().getName().equals("org.polyfrost.polyplus.client.gui.PolyPlusLobbyScreen")) {
+			return true;
+		}
+		return MenuConfig.get().lobbyMusic && screen instanceof Screen && !Mc.inWorld();
+	}
 
-	/** Lobby-style buttons: with Poly+'s lobby, outside a world, while the lobby look is on. */
-	public static boolean lobbyButtons() {
-		return POLY_PLUS && MenuConfig.get().lobbyButtons && !Mc.inWorld();
+	/** OneClient-style buttons and sliders: in every menu, while the setting is on. */
+	public static boolean styledButtons() {
+		return MenuConfig.get().lobbyButtons;
 	}
 }

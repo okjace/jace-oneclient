@@ -204,9 +204,16 @@ In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, 
   missing; 1.8.9 needs none). The source is shared: `mods/jace-menus/src` with
   `//#if MC >= …` lines for what differs between versions, `versions/<version>` for each
   version's settings, and `legacy/` for 1.8.9, which is too different to share it.
-  In the OneClient lobby and the Poly+ menu, which Poly+ draws itself, Edit menu shows or hides
+  **Ctrl+E** on any menu edits it too, and Jace Menus' page in the Right Shift menu (OneConfig)
+  has all its settings plus **Edit the title screen** and **Edit the pause menu**.
+  In the OneClient lobby and the Poly+ menu, which Poly+ draws itself, the editor shows or hides
   each part instead (Mods buttons, Friends and chat, Cosmetics, Realms, and so on), using
-  Poly+'s own settings while the game runs.
+  Poly+'s own settings while the game runs. The lobby has no Edit button any more; its top row
+  gets Jace Record's **Record** button instead, when Jace Record is installed
+  (`company.jace.record.api.RecordApi`, reached by name).
+  It also draws every button and slider in OneClient's navy look (in a world too), plays the
+  lobby's music in every menu outside a world, and, on 26.x, draws the hotbar in that look and
+  can move it (Hotbar sliders on its page; the hearts, food and experience bar move with it).
 - **Game recorder** (`mods/jace-record`, our own mod, 26.3 and 26.4 on Fabric, built and
   bundled like the menu editor; a cluster's Settings, Jace mods, **Game recorder** switch):
   F8 starts and stops recording, a red dot shows while it records, and videos go to the

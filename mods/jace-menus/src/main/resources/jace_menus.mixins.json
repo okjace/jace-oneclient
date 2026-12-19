@@ -6,8 +6,11 @@
 	"compatibilityLevel": "JAVA_21",
 	"client": [
 		"ButtonMixin",
+		"SliderMixin",
+		"HotbarMixin",
 		"LobbyChromeMixin",
-		"LobbySceneMixin"
+		"LobbySceneMixin",
+		"LobbyAmbienceMixin"
 	],
 	"injectors": {
 		"defaultRequire": 0

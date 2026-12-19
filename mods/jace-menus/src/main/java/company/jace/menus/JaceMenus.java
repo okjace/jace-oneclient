@@ -6,7 +6,9 @@ import java.util.Set;
 import java.util.WeakHashMap;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 //#if MC >= 26.4
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
 //#endif
@@ -30,16 +32,60 @@ public final class JaceMenus implements ClientModInitializer {
 	public void onInitializeClient() {
 		MenuConfig.load();
 		ScreenEvents.AFTER_INIT.register(JaceMenus::afterInit);
+		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			Screen menu = editNext;
+			if (menu != null && Mc.screen() == menu) {
+				editNext = null;
+				openEditor(menu);
+			}
+		});
 		OneConfigPage.register();
+	}
+
+	/** A menu just opened to be edited (from the Right Shift menu): the editor opens over it next tick. */
+	private static volatile Screen editNext;
+
+	/** Opens a menu, then the editor over it (so the menu is laid out first). */
+	public static void editMenu(Screen menu) {
+		editNext = menu;
+		Mc.setScreen(menu);
+	}
+
+	/** The editor for this menu: the lobby's own for Poly+'s menus, the button editor for the rest. */
+	static void openEditor(Screen menu) {
+		Mc.setScreen(PolyPlusMenus.isPolyPlusMenu(menu) ? new LobbyEditorScreen(menu) : new MenuEditorScreen(menu));
+	}
+
+	/** Ctrl+E on any menu edits it. */
+	private static void editKey(Screen screen) {
+		//#if MC >= 1.21.9
+		ScreenKeyboardEvents.allowKeyPress(screen).register((current, key) -> {
+			if (key.key() == com.mojang.blaze3d.platform.InputConstants.KEY_E && key.hasControlDown() && MenuConfig.get().editKey) {
+				openEditor(current);
+				return false;
+			}
+			return true;
+		});
+		//#else
+		ScreenKeyboardEvents.allowKeyPress(screen).register((current, key, scancode, modifiers) -> {
+			if (key == com.mojang.blaze3d.platform.InputConstants.KEY_E && (modifiers & 2 /* Ctrl */) != 0
+					&& MenuConfig.get().editKey) {
+				openEditor(current);
+				return false;
+			}
+			return true;
+		});
+		//#endif
 	}
 
 	private static void afterInit(Minecraft client, Screen screen, int width, int height) {
 		if (screen instanceof MenuEditorScreen || screen instanceof RenameScreen || screen instanceof LobbyEditorScreen) {
 			return;
 		}
+		editKey(screen);
 		if (PolyPlusMenus.isPolyPlusMenu(screen)) {
 			//#if MC >= 26.4
-			if (MenuConfig.get().showEditButton && PolyPlusMenus.available()) {
+			if (MenuConfig.get().recordButton && RecordBridge.available()) {
 				addLobbyButton(client, screen);
 			}
 			//#endif
@@ -60,18 +106,18 @@ public final class JaceMenus implements ClientModInitializer {
 	}
 
 	//#if MC >= 26.4
-	/** Where the lobby's Edit menu button is, in GUI units (worked out each frame). */
+	/** Where the lobby's Record button is, in GUI units (worked out each frame). */
 	private static int lobbyX, lobbyY, lobbyW, lobbyH;
 
 	/**
-	 * The lobby is drawn by Poly+, not with Minecraft's buttons, so the Edit menu button is
+	 * The lobby is drawn by Poly+, not with Minecraft's buttons, so the Record button is
 	 * drawn and clicked through Fabric's screen events instead of being added as a button.
 	 * Only used when it can't be one of the lobby's own mod buttons (see LobbyHooks).
 	 * It sits under the ONECLIENT logo, styled like the lobby's dark see-through panels.
 	 */
 	private static void addLobbyButton(Minecraft client, Screen screen) {
-		Component label = Component.literal(MenuConfig.editLabel());
 		ScreenEvents.afterExtract(screen).register((current, graphics) -> {
+			Component label = Component.literal(RecordBridge.recording() ? "\u25A0 Stop recording" : "\u25CF Record");
 			if (LobbyHooks.active) {
 				return; // it's one of the lobby's own mod buttons
 			}
@@ -99,7 +145,7 @@ public final class JaceMenus implements ClientModInitializer {
 		});
 		ScreenMouseEvents.allowMouseClick(screen).register((current, click) -> {
 			if (!LobbyHooks.active && over(click.x(), click.y())) {
-				Mc.setScreen(new LobbyEditorScreen(current));
+				RecordBridge.toggle();
 				return false;
 			}
 			return true;

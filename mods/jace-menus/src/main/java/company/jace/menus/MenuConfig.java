@@ -29,7 +29,7 @@ public final class MenuConfig {
 		}
 	}
 
-	/** Show the Edit menu button on the title screen and the pause menu. */
+	/** Show the Edit menu button on the title screen and the pause menu (never in the lobby). */
 	public boolean showEditButton = true;
 	/** What the Edit menu button says (empty: "Edit menu"). */
 	public String editButtonText = "";
@@ -37,8 +37,19 @@ public final class MenuConfig {
 	public boolean hideDiscord = false;
 	/** Keep the lobby's scene and music behind every menu opened from the lobby. */
 	public boolean lobbyEverywhere = true;
-	/** Draw Minecraft's buttons like the lobby's, outside a world. */
+	/** Draw Minecraft's buttons and sliders like OneClient's, in every menu. */
 	public boolean lobbyButtons = true;
+	/** Play the lobby's music in every menu outside a world (Poly+). */
+	public boolean lobbyMusic = true;
+	/** Ctrl+E on any menu opens the menu editor for it. */
+	public boolean editKey = true;
+	/** Show the Record button in the lobby's top row (needs Jace Record). */
+	public boolean recordButton = true;
+	/** Draw the hotbar in OneClient's look. */
+	public boolean hotbarLook = true;
+	/** Move the hotbar (with the hearts, food and experience bar), in GUI pixels. */
+	public int hotbarX = 0;
+	public int hotbarY = 0;
 	/** Menu (its class name) -> button (its text key) -> changes. */
 	public Map<String, Map<String, Tweak>> screens = new LinkedHashMap<>();
 

@@ -19,8 +19,9 @@ public final class JaceMenusMixinPlugin implements IMixinConfigPlugin {
 	@Override public void onLoad(String mixinPackage) {}
 	@Override public String getRefMapperConfig() { return null; }
 	@Override public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-		// the button style works without Poly+; the lobby changes need it
-		return mixinClassName.endsWith(".ButtonMixin") || FabricLoader.getInstance().isModLoaded("polyplus");
+		// the button, slider and hotbar looks work without Poly+; the lobby changes need it
+		return mixinClassName.endsWith(".ButtonMixin") || mixinClassName.endsWith(".SliderMixin")
+			|| mixinClassName.endsWith(".HotbarMixin") || FabricLoader.getInstance().isModLoaded("polyplus");
 	}
 	@Override public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {}
 	@Override public List<String> getMixins() { return null; }
@@ -31,6 +32,27 @@ public final class JaceMenusMixinPlugin implements IMixinConfigPlugin {
 		+ "FLandroidx/compose/runtime/Composer;II)V";
 
 	private static final String SCENE = "org/polyfrost/polyplus/client/lobby/LobbyScene";
+	private static final String AMBIENCE = "org/polyfrost/polyplus/client/lobby/LobbyAmbience";
+	private static final String LOBBY_SCREEN = "org/polyfrost/polyplus/client/gui/PolyPlusLobbyScreen";
+
+	/** The lobby music's "is the lobby screen open" check goes through LobbyHooks.musicMenu. */
+	private static void hookAmbience(ClassNode ambience) {
+		int changed = 0;
+		for (MethodNode method : ambience.methods) {
+			if (!method.name.equals("lobbyUp")) {
+				continue;
+			}
+			for (AbstractInsnNode insn : method.instructions) {
+				if (insn instanceof TypeInsnNode check && check.getOpcode() == Opcodes.INSTANCEOF
+						&& check.desc.equals(LOBBY_SCREEN)) {
+					method.instructions.set(check, new MethodInsnNode(Opcodes.INVOKESTATIC,
+						"company/jace/menus/LobbyHooks", "musicMenu", "(Ljava/lang/Object;)Z", false));
+					changed++;
+				}
+			}
+		}
+		System.out.println("[Jace Menus] lobby music: " + changed + " checks hooked");
+	}
 
 	/** The lobby scene's "is the lobby screen open" check goes through LobbyHooks.lobbyBacked. */
 	private static void hookScene(ClassNode scene) {
@@ -54,6 +76,10 @@ public final class JaceMenusMixinPlugin implements IMixinConfigPlugin {
 	/** The lobby's top row (ProfileCluster) draws its icon buttons through LobbyHooks instead. */
 	@Override
 	public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+		if (targetClass.name.equals(AMBIENCE)) {
+			hookAmbience(targetClass);
+			return;
+		}
 		if (targetClass.name.equals(SCENE)) {
 			hookScene(targetClass);
 			return;
