@@ -47,6 +47,12 @@ jobs:
     name: ${{ matrix.name }}
     needs: menus-mod
     runs-on: ${{ matrix.os }}
+    # Test builds (every push) compile fast; releases (v* tags) get the full optimization from
+    # Cargo.toml's release profile (fat LTO, one codegen unit), which takes two to three times
+    # as long. The job sets these so the build and the packaging agree.
+    env:
+      CARGO_PROFILE_RELEASE_LTO: ${{ startsWith(github.ref, 'refs/tags/v') && 'fat' || 'off' }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '16' }}
     strategy:
       fail-fast: false
       matrix:
