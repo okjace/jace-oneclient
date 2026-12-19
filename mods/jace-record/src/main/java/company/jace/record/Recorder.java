@@ -27,7 +27,8 @@ import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 
 /**
- * Records the game. After each frame is drawn (see MinecraftMixin), up to 30 times a second, the
+ * Records the game, in a world or in the menus. After each frame is drawn (see MinecraftMixin), up
+ * to the chosen frame rate (RecordSettings), the
  * picture is copied from the graphics card into a buffer; once the card is done, its pixels go to
  * a writer thread that feeds them to ffmpeg. Slow frames are repeated so the video keeps time.
  */
@@ -35,8 +36,6 @@ final class Recorder {
 	private Recorder() {}
 
 	static final Logger LOG = LoggerFactory.getLogger("Jace Record");
-	static final int FPS = 30;
-	private static final long FRAME_NANOS = 1_000_000_000L / FPS;
 	private static final int GPU_BUFFERS = 3;
 	private static final int CPU_FRAMES = 4;
 	private static final DateTimeFormatter NAME = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH.mm.ss");
@@ -45,6 +44,18 @@ final class Recorder {
 
 	static boolean recording() {
 		return session != null;
+	}
+
+	/** How long the recording that's going has run, in seconds (0 when none is). */
+	static long seconds() {
+		Session s = session;
+		return s == null ? 0 : (System.nanoTime() - s.start) / 1_000_000_000L;
+	}
+
+	/** The file being recorded to now, or null. */
+	static Path current() {
+		Session s = session;
+		return s == null ? null : s.file;
 	}
 
 	static void toggle() {
@@ -129,6 +140,8 @@ final class Recorder {
 		final OutputStream out;
 		final Thread writer;
 		final long start = System.nanoTime();
+		final int fps = RecordSettings.fps();
+		final long frameNanos = 1_000_000_000L / fps;
 		final GpuBuffer[] buffers = new GpuBuffer[GPU_BUFFERS];
 		final boolean[] busy = new boolean[GPU_BUFFERS];
 		final BlockingQueue<byte[]> spare = new ArrayBlockingQueue<>(CPU_FRAMES);
@@ -145,7 +158,7 @@ final class Recorder {
 			this.width = width;
 			this.height = height;
 			this.size = width * height * 4;
-			this.ffmpeg = Ffmpeg.start(ffmpegPath, width, height, FPS, file, log);
+			this.ffmpeg = Ffmpeg.start(ffmpegPath, width, height, fps, file, log);
 			this.out = ffmpeg.getOutputStream();
 			this.writer = new Thread(this::write, "Jace Record writer");
 			writer.setDaemon(true);
@@ -160,10 +173,10 @@ final class Recorder {
 				return;
 			}
 			if (!ffmpeg.isAlive() || writeError != null) {
-				stop("ffmpeg stopped while recording.");
+				stop("ffmpeg stopped. See logs/jace-record-ffmpeg.log (a microphone that isn't there, say).");
 				return;
 			}
-			long index = (System.nanoTime() - start) / FRAME_NANOS;
+			long index = (System.nanoTime() - start) / frameNanos;
 			if (index < nextIndex) return;
 			int slot = -1;
 			for (int i = 0; i < GPU_BUFFERS; i++) {
@@ -260,7 +273,7 @@ final class Recorder {
 		void finish(String why) {
 			finished = true;
 			stopReason = why;
-			endIndex = (System.nanoTime() - start) / FRAME_NANOS;
+			endIndex = (System.nanoTime() - start) / frameNanos;
 			frames.add(END);
 			closeBuffers();
 		}
@@ -289,7 +302,7 @@ final class Recorder {
 						: "ffmpeg couldn't make the video. See logs/jace-record-ffmpeg.log.");
 				return;
 			}
-			long seconds = frameCount / FPS;
+			long seconds = frameCount / fps;
 			String name = file.getFileName().toString();
 			String key = JaceRecord.keyName(JaceRecord.recordingsKey).getString();
 			Mc.toast("Recording saved", stopReason != null ? stopReason : "Press " + key + " to see it or edit it in Jace Design.");

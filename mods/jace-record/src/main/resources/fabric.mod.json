@@ -3,7 +3,7 @@
 	"id": "jace_record",
 	"version": "${version}",
 	"name": "Jace Record",
-	"description": "Record your game as a video. Press F8 to start and stop (change it in Controls); a red dot shows while it records. Press F7 for your recordings, where you can open one in Jace Design to edit it. Needs ffmpeg.",
+	"description": "Record your game as a video, in a world or in the menus. Press F8 to start and stop (change it in Controls); a red dot shows while it records. Press F7, or Recordings on the title screen, for your recordings, where you can open one in Jace Design to edit it. Settings are in OneConfig (Right Shift). Needs ffmpeg.",
 	"authors": ["Jace"],
 	"contact": {
 		"sources": "https://github.com/okjace/jace-oneclient"
@@ -21,6 +21,7 @@
 		"java": ">=${java}",
 		"fabric-key-mapping-api-v1": "*",
 		"fabric-rendering-v1": "*",
-		"fabric-lifecycle-events-v1": "*"
+		"fabric-lifecycle-events-v1": "*",
+		"fabric-screen-api-v1": "*"
 	}
 }

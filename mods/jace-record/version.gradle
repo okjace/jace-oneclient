@@ -102,11 +102,17 @@ sourceSets {
 		java.srcDirs = [preprocessed]
 		resources.srcDirs = [rootProject.file('src/main/resources')]
 	}
+	// Stand-ins for OneConfig's config classes, so the Right Shift page compiles.
+	// Never put in the mod: the real ones come with OneConfig.
+	stubs {
+		java.srcDirs = [rootProject.file('src/stubs/java')]
+	}
 }
 tasks.named('compileJava') { dependsOn preprocess }
 
 dependencies {
 	minecraft "com.mojang:minecraft:${mc}"
+	compileOnly sourceSets.stubs.output
 	if (!unobfuscated) {
 		mappings loom.officialMojangMappings()
 	}
