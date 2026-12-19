@@ -73,6 +73,50 @@ public final class PolyPlusMenus {
 		}
 	}
 
+	/** One of Poly+'s main menu settings (getX): a boolean, an int, or an enum's place in its list. */
+	static Object value(String setting) {
+		try {
+			Object value = config().getMethod("get" + setting).invoke(null);
+			return value instanceof Enum<?> choice ? (Object) choice.ordinal() : value;
+		} catch (ReflectiveOperationException | LinkageError e) {
+			return null;
+		}
+	}
+
+	/** Changes one of Poly+'s main menu settings (setX); an enum is given by its place in its list. */
+	static void change(String setting, Object value) {
+		try {
+			Class<?> config = config();
+			Method getter = config.getMethod("get" + setting);
+			Class<?> type = getter.getReturnType();
+			Object current = getter.invoke(null);
+			Object next;
+			if (type.isEnum()) {
+				Object[] choices = type.getEnumConstants();
+				int index = Math.max(0, Math.min(choices.length - 1, ((Number) value).intValue()));
+				next = choices[index];
+			} else if (type == int.class) {
+				next = ((Number) value).intValue();
+			} else {
+				next = value;
+			}
+			if (!next.equals(current)) {
+				config.getMethod("set" + setting, type).invoke(null, next);
+			}
+		} catch (ReflectiveOperationException | LinkageError | ClassCastException e) {
+			System.err.println("[Jace Menus] couldn't change Poly+'s " + setting + ": " + e);
+		}
+	}
+
+	/** Saves Poly+'s main menu settings. */
+	static void save() {
+		try {
+			save(config());
+		} catch (ClassNotFoundException | LinkageError e) {
+			// no Poly+
+		}
+	}
+
 	/** Poly+ saves its settings itself; ask it now too, if it can. */
 	private static void save(Class<?> config) {
 		try {

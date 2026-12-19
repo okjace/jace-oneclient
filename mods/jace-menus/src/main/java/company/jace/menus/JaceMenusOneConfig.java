@@ -4,6 +4,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import org.polyfrost.oneconfig.api.config.v1.Config;
 import org.polyfrost.oneconfig.api.config.v1.Tree;
 import org.polyfrost.oneconfig.api.config.v1.annotations.Button;
+import org.polyfrost.oneconfig.api.config.v1.annotations.Dropdown;
 import org.polyfrost.oneconfig.api.config.v1.annotations.Slider;
 import org.polyfrost.oneconfig.api.config.v1.annotations.Switch;
 import org.polyfrost.oneconfig.api.config.v1.annotations.Text;
@@ -58,6 +59,72 @@ public final class JaceMenusOneConfig extends Config {
 		description = "Move the hotbar up from the bottom of the screen.")
 	public static float hotbarY = 0;
 
+	// OneClient's own main menu settings (Poly+), here instead of on its own page, which is
+	// hidden. They're Poly+'s values: read from it and written back to it.
+	@Dropdown(title = "Main menu", category = "Main Menu", options = {"OneClient lobby", "Poly+ menu", "Minecraft's menu"},
+		description = "Which main menu the game starts on.")
+	public static int mainMenu = 0;
+
+	@Switch(title = "Hide Quickplay", category = "Main Menu", description = "Hide the Quickplay recent servers panel in the lobby.")
+	public static boolean hideQuickplay = false;
+
+	@Switch(title = "Swap Quickplay and player preview", category = "Main Menu",
+		description = "Quickplay on the right and your player preview on the left.")
+	public static boolean swapColumns = false;
+
+	@Switch(title = "Hide the account switcher", category = "Main Menu", description = "Hide the account (alt) manager in the lobby.")
+	public static boolean hideAltManager = false;
+
+	@Switch(title = "Hide Social", category = "Main Menu", description = "Hide the Social tab in the lobby.")
+	public static boolean hideSocial = false;
+
+	@Switch(title = "Hide Wardrobe", category = "Main Menu", description = "Hide the Wardrobe (cosmetics) tab in the lobby.")
+	public static boolean hideCosmetics = false;
+
+	@Switch(title = "Hide Realms", category = "Main Menu", description = "Hide the Realms button in the lobby.")
+	public static boolean hideRealms = false;
+
+	@Switch(title = "Hide Host a world", category = "Main Menu", description = "Hide the Host a world button in the lobby.")
+	public static boolean hideHostWorld = false;
+
+	@Switch(title = "Hide the mods buttons", category = "Main Menu", description = "Hide the mods buttons in the lobby.")
+	public static boolean hideModButtons = false;
+
+	@Switch(title = "Hide the footer", category = "Main Menu", description = "Hide the lobby's footer.")
+	public static boolean hideFooter = false;
+
+	@Dropdown(title = "Menu frame rate", category = "Main Menu", options = {"Minecraft's", "Smart", "Custom"},
+		description = "How fast the menus are drawn. Smart keeps them smooth without wasting power.")
+	public static int fpsLimitMode = 1;
+
+	@Slider(title = "Custom menu frame rate", category = "Main Menu", min = 10, max = 240, step = 5,
+		description = "Frames per second in the menus, when the frame rate is Custom.")
+	public static float fpsLimit = 60;
+
+	@Dropdown(title = "Menu background", category = "Main Menu", options = {"Default", "Panorama", "Minecraft's panorama"},
+		description = "What's behind the main menu.")
+	public static int background = 0;
+
+	@Switch(title = "Custom panorama", category = "Main Menu", description = "Use your own panorama behind the menus.")
+	public static boolean customPanorama = false;
+
+	@Switch(title = "Hide the panorama's shade", category = "Main Menu", description = "Leave out the dark layer over the panorama.")
+	public static boolean hidePanoramaOverlay = false;
+
+	@Switch(title = "Panorama in every menu", category = "Main Menu", description = "Show the panorama behind every menu, not just the main one.")
+	public static boolean panoramaInAllMenus = false;
+
+	/** This page's main menu options -> Poly+'s settings (getX / setX). */
+	private static final String[][] MAIN_MENU = {
+		{"mainMenu", "MainMenu"}, {"hideQuickplay", "HideMainMenuQuickplay"}, {"swapColumns", "SwapMainMenuSideColumns"},
+		{"hideAltManager", "HideMainMenuAltManager"}, {"hideSocial", "HideMainMenuSocial"},
+		{"hideCosmetics", "HideMainMenuCosmetics"}, {"hideRealms", "HideMainMenuRealms"},
+		{"hideHostWorld", "HideMainMenuHostWorld"}, {"hideModButtons", "HideMainMenuModButtons"},
+		{"hideFooter", "HideMainMenuFooter"}, {"fpsLimitMode", "MainMenuFpsLimitMode"}, {"fpsLimit", "MainMenuFpsLimit"},
+		{"background", "MainMenuBackground"}, {"customPanorama", "CustomPanorama"},
+		{"hidePanoramaOverlay", "HidePanoramaOverlay"}, {"panoramaInAllMenus", "PanoramaInAllMenus"},
+	};
+
 	private static JaceMenusOneConfig instance;
 	/** OneConfig has loaded the page (changes before that are its own loading). */
 	private static boolean ready;
@@ -66,6 +133,9 @@ public final class JaceMenusOneConfig extends Config {
 
 	private JaceMenusOneConfig() {
 		super("jace-menus-oneconfig.json", null, "Jace Menus", Category.QOL);
+		for (String[] option : MAIN_MENU) {
+			addCallback(option[0], () -> changed = ready);
+		}
 		for (String name : new String[] {"showEditButton", "editButtonText", "hideDiscord", "lobbyEverywhere", "lobbyButtons",
 				"lobbyMusic", "editKey", "recordButton", "hotbarLook", "hotbarX", "hotbarY"}) {
 			addCallback(name, () -> changed = ready);
@@ -134,6 +204,45 @@ public final class JaceMenusOneConfig extends Config {
 		hotbarLook = config.hotbarLook;
 		hotbarX = config.hotbarX;
 		hotbarY = config.hotbarY;
+		readMainMenu();
+	}
+
+	/** Poly+'s main menu settings -> this page. */
+	private static void readMainMenu() {
+		for (String[] option : MAIN_MENU) {
+			Object value = PolyPlusMenus.value(option[1]);
+			if (value == null) {
+				continue;
+			}
+			try {
+				java.lang.reflect.Field field = JaceMenusOneConfig.class.getField(option[0]);
+				if (field.getType() == float.class) {
+					field.setFloat(null, ((Number) value).floatValue());
+				} else if (field.getType() == int.class) {
+					field.setInt(null, ((Number) value).intValue());
+				} else {
+					field.set(null, value);
+				}
+			} catch (ReflectiveOperationException | RuntimeException e) {
+				System.err.println("[Jace Menus] couldn't show Poly+'s " + option[1] + ": " + e);
+			}
+		}
+	}
+
+	/** This page -> Poly+'s main menu settings. */
+	private static void writeMainMenu() {
+		if (!PolyPlusMenus.available()) {
+			return;
+		}
+		for (String[] option : MAIN_MENU) {
+			try {
+				Object value = JaceMenusOneConfig.class.getField(option[0]).get(null);
+				PolyPlusMenus.change(option[1], value instanceof Float number ? (Object) Math.round(number) : value);
+			} catch (ReflectiveOperationException | RuntimeException e) {
+				System.err.println("[Jace Menus] couldn't change Poly+'s " + option[1] + ": " + e);
+			}
+		}
+		PolyPlusMenus.save();
 	}
 
 	/** This page -> jace-menus.json. */
@@ -150,6 +259,7 @@ public final class JaceMenusOneConfig extends Config {
 		config.hotbarLook = hotbarLook;
 		config.hotbarX = Math.round(hotbarX);
 		config.hotbarY = Math.round(hotbarY);
+		writeMainMenu();
 		MenuConfig.save();
 	}
 }

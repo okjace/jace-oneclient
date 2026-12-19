@@ -6,7 +6,13 @@ import java.util.Set;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FrameNode;
+import org.objectweb.asm.tree.InsnList;
+import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.JumpInsnNode;
+import org.objectweb.asm.tree.LabelNode;
 import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.VarInsnNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
@@ -32,6 +38,36 @@ public final class JaceMenusMixinPlugin implements IMixinConfigPlugin {
 		+ "FLandroidx/compose/runtime/Composer;II)V";
 
 	private static final String SCENE = "org/polyfrost/polyplus/client/lobby/LobbyScene";
+	private static final String REGISTRY = "org/polyfrost/oneconfig/internal/ui/api/ConfigRegistry";
+
+	/**
+	 * OneConfig's "show this page" checks (page list, search) first ask OneConfigPage, which
+	 * leaves out OneClient's own Main Menu page: its options are on Jace Menus' page.
+	 */
+	private static void hookRegistry(ClassNode registry) {
+		int changed = 0;
+		for (MethodNode method : registry.methods) {
+			boolean byId = method.name.equals("shouldShowModCardId");
+			if (!(byId || method.name.equals("shouldShowModCard") || method.name.equals("shouldShowInSearch"))
+					|| !method.desc.endsWith(")Z") || method.desc.indexOf(';') != method.desc.lastIndexOf(';')) {
+				continue;
+			}
+			LabelNode show = new LabelNode();
+			InsnList check = new InsnList();
+			check.add(new VarInsnNode(Opcodes.ALOAD, 1));
+			check.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "company/jace/menus/OneConfigPage",
+				byId ? "hidesPageId" : "hidesPage", byId ? "(Ljava/lang/String;)Z" : "(Ljava/lang/Object;)Z", false));
+			check.add(new JumpInsnNode(Opcodes.IFEQ, show));
+			check.add(new InsnNode(Opcodes.ICONST_0));
+			check.add(new InsnNode(Opcodes.IRETURN));
+			check.add(show);
+			check.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+			method.instructions.insert(check);
+			changed++;
+		}
+		System.out.println("[Jace Menus] OneConfig page list: " + changed + " checks hooked");
+	}
+
 	private static final String AMBIENCE = "org/polyfrost/polyplus/client/lobby/LobbyAmbience";
 	private static final String LOBBY_SCREEN = "org/polyfrost/polyplus/client/gui/PolyPlusLobbyScreen";
 
@@ -76,6 +112,10 @@ public final class JaceMenusMixinPlugin implements IMixinConfigPlugin {
 	/** The lobby's top row (ProfileCluster) draws its icon buttons through LobbyHooks instead. */
 	@Override
 	public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+		if (targetClass.name.equals(REGISTRY)) {
+			hookRegistry(targetClass);
+			return;
+		}
 		if (targetClass.name.equals(AMBIENCE)) {
 			hookAmbience(targetClass);
 			return;

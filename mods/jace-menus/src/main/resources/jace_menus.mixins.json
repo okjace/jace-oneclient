@@ -10,7 +10,8 @@
 		"HotbarMixin",
 		"LobbyChromeMixin",
 		"LobbySceneMixin",
-		"LobbyAmbienceMixin"
+		"LobbyAmbienceMixin",
+		"OneConfigRegistryMixin"
 	],
 	"injectors": {
 		"defaultRequire": 0

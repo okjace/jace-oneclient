@@ -208,7 +208,10 @@ In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, 
   has all its settings plus **Edit the title screen** and **Edit the pause menu**.
   In the OneClient lobby and the Poly+ menu, which Poly+ draws itself, the editor shows or hides
   each part instead (Mods buttons, Friends and chat, Cosmetics, Realms, and so on), using
-  Poly+'s own settings while the game runs. The lobby has no Edit button any more; its top row
+  Poly+'s own settings while the game runs. OneClient's own **Main Menu (OneClient)** page is hidden from the
+  Right Shift menu (and its search); all of its options (which main menu, each part to hide,
+  menu frame rate, background and panorama) are on Jace Menus' page under **Main Menu**, read
+  from and written to the same Poly+ settings. The lobby has no Edit button any more; its top row
   gets Jace Record's **Record** button instead, when Jace Record is installed
   (`company.jace.record.api.RecordApi`, reached by name).
   It also draws every button and slider in OneClient's navy look (in a world too), plays the
