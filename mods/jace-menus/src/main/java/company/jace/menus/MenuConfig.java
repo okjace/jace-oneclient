@@ -39,6 +39,10 @@ public final class MenuConfig {
 	public boolean lobbyEverywhere = true;
 	/** Draw Minecraft's buttons and sliders like OneClient's, in every menu. */
 	public boolean lobbyButtons = true;
+	/** All of Jace Menus' custom looks at once (buttons, sliders, hotbar, inventory). */
+	public boolean customLooks = true;
+	/** Draw sliders in OneClient's look. */
+	public boolean sliderLook = true;
 	/** Play the lobby's music in every menu outside a world (Poly+). */
 	public boolean lobbyMusic = true;
 	/** Ctrl+E on any menu opens the menu editor for it. */

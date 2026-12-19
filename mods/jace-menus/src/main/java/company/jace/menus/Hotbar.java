@@ -33,7 +33,7 @@ public final class Hotbar {
 
 	/** Draws a hotbar part in OneClient's look; false leaves it to Minecraft. */
 	public static boolean draw(GuiGraphicsExtractor graphics, Identifier sprite, int x, int y, int w, int h) {
-		if (!MenuConfig.get().hotbarLook) {
+		if (!MenuConfig.get().customLooks || !MenuConfig.get().hotbarLook) {
 			return false;
 		}
 		switch (sprite.getPath()) {

@@ -71,7 +71,7 @@ public abstract class DarkUiMixin {
 	}
 
 	private static boolean dark() {
-		return MenuConfig.get().darkInventory;
+		return MenuConfig.get().customLooks && MenuConfig.get().darkInventory;
 	}
 	//#endif
 }

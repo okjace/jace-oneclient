@@ -31,7 +31,7 @@ public abstract class SliderMixin {
 	@Inject(method = "extractWidgetRenderState", at = @At("HEAD"), cancellable = true, require = 0)
 	private void jaceMenus$look(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta, CallbackInfo ci) {
 	//#endif
-		if (!LobbyHooks.styledButtons()) {
+		if (!LobbyHooks.styledSliders()) {
 			return;
 		}
 		AbstractSliderButton slider = (AbstractSliderButton) (Object) this;

@@ -31,9 +31,6 @@ public final class JaceMenusOneConfig extends Config {
 		description = "Keep the lobby's scene and music behind the other menus.")
 	public static boolean lobbyEverywhere = true;
 
-	@Switch(title = "OneClient-style buttons",
-		description = "Draw every menu's buttons and sliders like OneClient's (navy, rounded), in a world too.")
-	public static boolean lobbyButtons = true;
 
 	@Switch(title = "Lobby music in every menu",
 		description = "Keep the OneClient lobby's music playing in every menu while you're not in a world.")
@@ -47,11 +44,23 @@ public final class JaceMenusOneConfig extends Config {
 		description = "Show Jace Record's Record button in the lobby's top row (needs Jace Record).")
 	public static boolean recordButton = true;
 
-	@Switch(title = "OneClient-style hotbar", category = "Hotbar",
+	@Switch(title = "Jace Menus looks", category = "Looks",
+		description = "All of Jace Menus' custom looks at once. Off: buttons, sliders, the hotbar and chests look like Minecraft's again.")
+	public static boolean customLooks = true;
+
+	@Switch(title = "OneClient-style buttons", category = "Looks",
+		description = "Draw every menu's buttons like OneClient's (navy, rounded), in a world too.")
+	public static boolean lobbyButtons = true;
+
+	@Switch(title = "OneClient-style sliders", category = "Looks",
+		description = "Draw every menu's sliders like OneClient's.")
+	public static boolean sliderLook = true;
+
+	@Switch(title = "OneClient-style hotbar", category = "Looks",
 		description = "Draw the hotbar in OneClient's look.")
 	public static boolean hotbarLook = true;
 
-	@Switch(title = "Dark inventory", category = "Hotbar",
+	@Switch(title = "Dark inventory", category = "Looks",
 		description = "Draw the inventory, chests, furnaces and other containers dark, in OneClient's navy.")
 	public static boolean darkInventory = true;
 
@@ -140,7 +149,7 @@ public final class JaceMenusOneConfig extends Config {
 		for (String[] option : MAIN_MENU) {
 			addCallback(option[0], () -> changed = ready);
 		}
-		for (String name : new String[] {"showEditButton", "editButtonText", "hideDiscord", "lobbyEverywhere", "lobbyButtons",
+		for (String name : new String[] {"showEditButton", "editButtonText", "hideDiscord", "lobbyEverywhere", "lobbyButtons", "customLooks", "sliderLook",
 				"lobbyMusic", "editKey", "recordButton", "hotbarLook", "darkInventory", "hotbarX", "hotbarY"}) {
 			addCallback(name, () -> changed = ready);
 		}
@@ -202,6 +211,8 @@ public final class JaceMenusOneConfig extends Config {
 		hideDiscord = config.hideDiscord;
 		lobbyEverywhere = config.lobbyEverywhere;
 		lobbyButtons = config.lobbyButtons;
+		customLooks = config.customLooks;
+		sliderLook = config.sliderLook;
 		lobbyMusic = config.lobbyMusic;
 		editKey = config.editKey;
 		recordButton = config.recordButton;
@@ -258,6 +269,8 @@ public final class JaceMenusOneConfig extends Config {
 		config.hideDiscord = hideDiscord;
 		config.lobbyEverywhere = lobbyEverywhere;
 		config.lobbyButtons = lobbyButtons;
+		config.customLooks = customLooks;
+		config.sliderLook = sliderLook;
 		config.lobbyMusic = lobbyMusic;
 		config.editKey = editKey;
 		config.recordButton = recordButton;

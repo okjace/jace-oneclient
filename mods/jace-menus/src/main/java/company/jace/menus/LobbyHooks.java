@@ -106,6 +106,10 @@ public final class LobbyHooks {
 
 	/** OneClient-style buttons and sliders: in every menu, while the setting is on. */
 	public static boolean styledButtons() {
-		return MenuConfig.get().lobbyButtons;
+		return MenuConfig.get().customLooks && MenuConfig.get().lobbyButtons;
+	}
+
+	public static boolean styledSliders() {
+		return MenuConfig.get().customLooks && MenuConfig.get().sliderLook;
 	}
 }
