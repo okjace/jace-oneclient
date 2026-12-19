@@ -11,15 +11,23 @@ use std::path::Path;
 // Each JARS: (the Minecraft version a jar was built for, the jar), listed by build.rs
 mod keystrokes {
     include!(concat!(env!("OUT_DIR"), "/jace_keystrokes_jars.rs"));
+    // the generated list is private to this module
+    pub(super) const BUILT: &[(&str, &[u8])] = JARS;
 }
 mod zoom {
     include!(concat!(env!("OUT_DIR"), "/jace_zoom_jars.rs"));
+    // the generated list is private to this module
+    pub(super) const BUILT: &[(&str, &[u8])] = JARS;
 }
 mod social_hud {
     include!(concat!(env!("OUT_DIR"), "/jace_social_hud_jars.rs"));
+    // the generated list is private to this module
+    pub(super) const BUILT: &[(&str, &[u8])] = JARS;
 }
 mod screenshots {
     include!(concat!(env!("OUT_DIR"), "/jace_screenshots_jars.rs"));
+    // the generated list is private to this module
+    pub(super) const BUILT: &[(&str, &[u8])] = JARS;
 }
 
 /// The versions the mods are made for (mods/<name>/versions).
@@ -38,10 +46,10 @@ impl JaceMod {
 
     fn jars(self) -> &'static [(&'static str, &'static [u8])] {
         match self {
-            Self::Keystrokes => keystrokes::JARS,
-            Self::Zoom => zoom::JARS,
-            Self::SocialHud => social_hud::JARS,
-            Self::Screenshots => screenshots::JARS,
+            Self::Keystrokes => keystrokes::BUILT,
+            Self::Zoom => zoom::BUILT,
+            Self::SocialHud => social_hud::BUILT,
+            Self::Screenshots => screenshots::BUILT,
         }
     }
 
