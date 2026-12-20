@@ -1,0 +1,22 @@
+# Temporary: finds the Hotwire and Paper versions for the Jace Server Mods end-to-end test.
+name: Jace Server Mods test
+
+on:
+  push:
+    branches: ["claude/server-requested-mods-pr7p7p"]
+    paths: [".github/workflows/servermods-e2e.yml", "mods/jace-server-mods/**"]
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Hotwire versions on Modrinth
+        run: |
+          curl -sf https://api.modrinth.com/v2/project/irenehotwire | jq '{id, slug, title, source_url, team, game_versions}'
+          curl -sf https://api.modrinth.com/v2/project/irenehotwire/version | jq -r '.[] | "\(.version_number) \(.date_published) \(.game_versions|join(",")) \(.files[0].filename) \(.files[0].url)"' | head -20
+          curl -sf https://api.modrinth.com/maven/maven/modrinth/irenehotwire/maven-metadata.xml | head -40
+      - name: Paper versions
+        run: |
+          curl -sf https://fill.papermc.io/v3/projects/paper | jq -c '.versions' | head -c 3000; echo
+          for v in 26.4 26.4.1 26.3; do echo "== $v"; curl -sf "https://fill.papermc.io/v3/projects/paper/versions/$v/builds" | jq -c '.[0] | {id, channel, downloads}' || echo none; done
