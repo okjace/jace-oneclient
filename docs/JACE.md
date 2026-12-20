@@ -310,6 +310,8 @@ everything you write about each mod, so write plainly what it does and why your 
          url: https://cdn.modrinth.com/data/XXXX/versions/YYYY/cool-items-1.2.0+26.3.jar
          sha256: 9f2c...   # the jar's SHA-256; left out, the plugin works it out once and logs it
    resource-pack:
+     url: https://example.com/packs/server-pack.zip
+     sha1: 3f786850e387550fdab836ed7e6dc881de23001b
      description: "Textures for the custom items and the spawn music."
    ```
 
@@ -321,10 +323,14 @@ everything you write about each mod, so write plainly what it does and why your 
    `/jaceservermods list` to check what each version gets. The console logs each player's
    answers (installed, declined, failed).
 
-The resource pack is the one you already send (`resource-pack` in `server.properties`, or one
-another plugin sends: set `sent-by-a-plugin: true` and `required`). Players with the mod are
-asked about it on the same screen as the mods, with your `description`; a required pack still
-disconnects a player who says no, as in Minecraft.
+For the resource pack, put its link and SHA-1 in `resource-pack.url` and `resource-pack.sha1`
+and take it out of `server.properties`. The plugin then sends it right after the mod list, so
+players with the mod are asked about the mods and the pack on one screen, with your
+`description`. Players without the mod get it a few seconds after joining, with Minecraft's own
+question. A pack left in `server.properties` still works, but Minecraft asks about it while the
+player is joining, before the mods can be offered, so they're asked twice (the plugin logs this
+at startup). If another plugin sends the pack, set `sent-by-a-plugin: true` and `required`. A
+required pack still disconnects a player who says no, as in Minecraft.
 
 How it talks: plugin channel `jace:mods`; the messages are described in
 `mods/jace-server-mods/src/main/java/company/jace/servermods/Net.java`. Players without the mod

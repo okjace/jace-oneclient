@@ -25,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -41,6 +42,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.plugin.messaging.PluginMessageListener;
@@ -70,6 +72,10 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 	/** Players who said hello: their game's Minecraft version. */
 	private final Map<UUID, String> versions = new ConcurrentHashMap<>();
 	private final Map<UUID, Deque<Transfer>> transfers = new HashMap<>();
+	/** Players this plugin already sent its resource pack (resource-pack.url in config.yml). */
+	private final Set<UUID> packSent = ConcurrentHashMap.newKeySet();
+	/** Ticks to wait for a game with the mod to say hello before sending the pack on its own. */
+	private static final long PACK_WAIT = 100L;
 	private int piecesPerTick = 24;
 	private final HttpClient http = HttpClient.newBuilder()
 			.followRedirects(HttpClient.Redirect.NORMAL)
@@ -125,6 +131,16 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 			}
 		}
 		catalog = next;
+		String fromProperties = "";
+		try {
+			fromProperties = Bukkit.getServer().getResourcePack();
+		} catch (LinkageError | RuntimeException ignored) {
+		}
+		if (packUrl().isEmpty() && fromProperties != null && !fromProperties.isBlank()) {
+			getLogger().info("The resource pack is in server.properties, so Minecraft asks about it while players join,"
+					+ " before the mods can be offered. To ask about both on one screen, move it to resource-pack.url"
+					+ " in this plugin's config.yml.");
+		}
 		getLogger().info("Offering " + count + " mod" + (count == 1 ? "" : "s") + " across " + next.size()
 				+ " Minecraft version" + (next.size() == 1 ? "" : "s"));
 	}
@@ -308,6 +324,7 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 		String minecraft = json.has("minecraft") ? json.get("minecraft").getAsString().strip() : "";
 		if (!minecraft.matches("[0-9][0-9A-Za-z.\\-+ ]{0,30}")) return;
 		versions.put(player.getUniqueId(), minecraft);
+		listens(player);
 		JsonObject offer = new JsonObject();
 		offer.addProperty("type", "offer");
 		offer.addProperty("protocol", PROTOCOL);
@@ -320,6 +337,8 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 		JsonObject pack = packNote();
 		if (pack != null) offer.add("pack", pack);
 		send(player, offer);
+		// right after the offer, so the game asks about the mods and the pack on one screen
+		if (!packUrl().isEmpty()) sendPack(player);
 		if (!mods.isEmpty()) {
 			getLogger().info("Offered " + player.getName() + " " + mods.size() + " mod" + (mods.size() == 1 ? "" : "s")
 					+ " for Minecraft " + minecraft);
@@ -329,7 +348,7 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 	/** A word about the resource pack, when the server has one. */
 	private JsonObject packNote() {
 		ConfigurationSection config = getConfig().getConfigurationSection("resource-pack");
-		boolean byPlugin = config != null && config.getBoolean("sent-by-a-plugin", false);
+		boolean byPlugin = config != null && (config.getBoolean("sent-by-a-plugin", false) || !packUrl().isEmpty());
 		String fromProperties = "";
 		boolean required = false;
 		String prompt = "";
@@ -347,6 +366,38 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 		pack.addProperty("description", description.strip());
 		pack.addProperty("required", byPlugin ? config.getBoolean("required", false) : required);
 		return pack;
+	}
+
+	/** resource-pack.url in config.yml: a pack this plugin sends itself, or "". */
+	private String packUrl() {
+		String url = getConfig().getString("resource-pack.url", "");
+		return url == null ? "" : url.strip();
+	}
+
+	/** Sends the pack from resource-pack.url once per visit. Minecraft asks the player about it as usual. */
+	private void sendPack(Player player) {
+		String url = packUrl();
+		if (url.isEmpty() || !player.isOnline() || !packSent.add(player.getUniqueId())) return;
+		String sha1 = getConfig().getString("resource-pack.sha1", "");
+		byte[] hash = null;
+		if (sha1 != null && sha1.strip().matches("[0-9a-fA-F]{40}")) hash = HexFormat.of().parseHex(sha1.strip());
+		else if (sha1 != null && !sha1.isBlank()) getLogger().warning("resource-pack.sha1 isn't 40 hex digits; sending the pack without it");
+		String description = getConfig().getString("resource-pack.description", "");
+		boolean required = getConfig().getBoolean("resource-pack.required", false);
+		UUID id = UUID.nameUUIDFromBytes(url.getBytes(StandardCharsets.UTF_8));
+		try {
+			player.addResourcePack(id, url, hash, description == null || description.isBlank() ? null : description.strip(), required);
+		} catch (LinkageError | RuntimeException e) {
+			getLogger().warning("Couldn't send " + player.getName() + " the resource pack: " + e);
+		}
+	}
+
+	/** Players without the mod never say hello: they get the pack on its own after a moment. */
+	@EventHandler
+	public void onJoin(PlayerJoinEvent event) {
+		if (packUrl().isEmpty()) return;
+		Player player = event.getPlayer();
+		getServer().getScheduler().runTaskLater(this, () -> sendPack(player), PACK_WAIT);
 	}
 
 	private void get(Player player, String id) {
@@ -441,6 +492,23 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 		}
 	}
 
+	/**
+	 * A game that says hello on jace:mods listens on it, but Bukkit only sends a channel to games
+	 * that registered it in the play phase, and Fabric can register its channels earlier, while
+	 * joining, where Bukkit doesn't keep them. Then every message to the game would be dropped
+	 * without a word, so the hello counts as registering (CraftBukkit's addChannel, as a
+	 * minecraft:register would).
+	 */
+	private void listens(Player player) {
+		if (player.getListeningPluginChannels().contains(CHANNEL)) return;
+		try {
+			player.getClass().getMethod("addChannel", String.class).invoke(player, CHANNEL);
+			getLogger().info(player.getName() + "'s game said hello without registering " + CHANNEL + " here; registered it");
+		} catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
+			getLogger().warning(player.getName() + "'s game didn't register " + CHANNEL + " and it couldn't be added: " + e);
+		}
+	}
+
 	private void send(Player player, JsonObject json) {
 		byte[] text = json.toString().getBytes(StandardCharsets.UTF_8);
 		byte[] data = new byte[text.length + 1];
@@ -453,6 +521,7 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 	public void onQuit(PlayerQuitEvent event) {
 		UUID id = event.getPlayer().getUniqueId();
 		versions.remove(id);
+		packSent.remove(id);
 		Deque<Transfer> queue = transfers.remove(id);
 		if (queue != null) queue.forEach(Transfer::close);
 	}

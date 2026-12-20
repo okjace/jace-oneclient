@@ -42,16 +42,25 @@ mods:
     #   url: https://cdn.modrinth.com/data/XXXXXXXX/versions/YYYYYYYY/example-mod-1.0.0+26.3.jar
     #   sha256: 0000000000000000000000000000000000000000000000000000000000000000
 
-# The server's resource pack, if it has one (resource-pack in server.properties, or one another
-# plugin sends). Players with the mod are asked about it on the same screen as the mods, with
-# what you write here, instead of Minecraft's own question.
+# The server's resource pack, if it has one. Players with the mod are asked about it on the
+# same screen as the mods, with what you write here, instead of Minecraft's own question.
+#
+# Put the pack's link in url below, not in server.properties: Minecraft asks about a pack from
+# server.properties while the player is still joining, before this plugin can offer the mods,
+# so they'd get two questions one after the other. With url here, the plugin sends the pack right
+# after the mods, so it's one screen. Players without the mod get the pack a few seconds after
+# joining, with Minecraft's usual question.
 resource-pack:
+  # The pack's download link (https). Empty if you don't use this plugin to send it.
+  url: ""
+  # The pack's SHA-1 (40 hex digits), so the game can check it and keep it between visits.
+  sha1: ""
   # What the pack changes, in plain words. Empty uses the prompt in server.properties.
   description: ""
-  # Set to true when another plugin sends the pack (so it isn't in server.properties).
-  sent-by-a-plugin: false
-  # Only with sent-by-a-plugin: whether players must accept it to play.
+  # Whether players must accept it to play (saying no leaves the server).
   required: false
+  # Only when another plugin sends the pack: set to true so players are asked about it here.
+  sent-by-a-plugin: false
 
 # How fast the server sends jars from plugins/JaceServerMods/mods/ (each piece is 30 KB, sent
 # every tick). 24 is about 700 KB a second per player.
