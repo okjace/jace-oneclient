@@ -92,12 +92,7 @@ class Conn:
             b = Buf(data)
             size = b.varint()
             raw = b.rest()
-            if 0 < size < self.threshold:
-                # Paper can send the packet right after setup_compression before its compression
-                # is on: a compressed packet is never below the threshold, so this one is plain
-                pass
-            else:
-                data = inflate(raw, size) if size else raw
+            data = inflate(raw, size) if size else raw
         b = Buf(data)
         pid = b.varint()
         names = self.ids[self.state]["clientbound"]
@@ -138,6 +133,7 @@ def main():
     said_hello = False
     play_since = None
     seen = 0
+    pending_threshold = -1
 
     def jace(payload):
         c.send("minecraft:custom_payload", string("jace:mods") + payload)
@@ -159,9 +155,11 @@ def main():
         if seen <= 60 or (name not in ("minecraft:level_chunk_with_light", "minecraft:keep_alive") and seen <= 400):
             print("<", c.state, name, flush=True)
         if name in ("minecraft:login_compression", "minecraft:setup_compression"):
-            c.threshold = b.varint()
+            # 26.x turns compression on only once the game says login_acknowledged
+            pending_threshold = b.varint()
         elif name == "minecraft:login_finished":
             c.send("minecraft:login_acknowledged")
+            c.threshold = pending_threshold
             c.state = "configuration"
             c.send("minecraft:custom_payload", string("minecraft:brand") + string("vanilla"))
             print("logged in", flush=True)
