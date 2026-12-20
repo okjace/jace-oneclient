@@ -324,6 +324,7 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 		String minecraft = json.has("minecraft") ? json.get("minecraft").getAsString().strip() : "";
 		if (!minecraft.matches("[0-9][0-9A-Za-z.\\-+ ]{0,30}")) return;
 		versions.put(player.getUniqueId(), minecraft);
+		listens(player);
 		JsonObject offer = new JsonObject();
 		offer.addProperty("type", "offer");
 		offer.addProperty("protocol", PROTOCOL);
@@ -488,6 +489,23 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 				}
 			}
 			if (queue.isEmpty()) it.remove();
+		}
+	}
+
+	/**
+	 * A game that says hello on jace:mods listens on it, but Bukkit only sends a channel to games
+	 * that registered it in the play phase, and Fabric can register its channels earlier, while
+	 * joining, where Bukkit doesn't keep them. Then every message to the game would be dropped
+	 * without a word, so the hello counts as registering (CraftBukkit's addChannel, as a
+	 * minecraft:register would).
+	 */
+	private void listens(Player player) {
+		if (player.getListeningPluginChannels().contains(CHANNEL)) return;
+		try {
+			player.getClass().getMethod("addChannel", String.class).invoke(player, CHANNEL);
+			getLogger().info(player.getName() + "'s game said hello without registering " + CHANNEL + " here; registered it");
+		} catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
+			getLogger().warning(player.getName() + "'s game didn't register " + CHANNEL + " and it couldn't be added: " + e);
 		}
 	}
 

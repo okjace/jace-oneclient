@@ -69,6 +69,12 @@ public final class E2eDriver implements ClientModInitializer {
 			for (Method m : screenshot.getMethods()) {
 				if (!m.getName().equals("grab") || !Modifier.isStatic(m.getModifiers())) continue;
 				Class<?>[] types = m.getParameterTypes();
+				if (types.length == 2 && types[0] == Minecraft.class && types[1] == boolean.class) {
+					// like pressing F2: saved in run/screenshots under the time it was taken
+					m.invoke(null, mc, true);
+					note("screenshot " + label + " at " + java.time.LocalTime.now().withNano(0));
+					return;
+				}
 				Object[] args = new Object[types.length];
 				boolean fits = true;
 				for (int i = 0; i < types.length; i++) {
