@@ -109,6 +109,8 @@ def main():
     ap.add_argument("--name", default="JaceTester")
     ap.add_argument("--expect", action="append", default=[], help="id=sha256 of a jar the server should send")
     ap.add_argument("--seconds", type=int, default=90)
+    ap.add_argument("--no-register", action="store_true",
+                    help="say hello without minecraft:register in play, like a real Fabric game")
     a = ap.parse_args()
     ids = json.load(open(a.packets))
     expect = dict(e.split("=", 1) for e in a.expect)
@@ -143,7 +145,8 @@ def main():
 
     while time.time() < deadline:
         if c.state == "play" and not said_hello and time.time() - play_since > 1.5:
-            c.send("minecraft:custom_payload", string("minecraft:register") + b"jace:mods")
+            if not a.no_register:
+                c.send("minecraft:custom_payload", string("minecraft:register") + b"jace:mods")
             jace_json({"type": "hello", "protocol": 1, "minecraft": a.minecraft, "mod": "fake-client", "hotwire": True})
             said_hello = True
             print("sent hello", flush=True)

@@ -1,4 +1,4 @@
-# Tests the Jace Server Mods plugin on a real Paper 26.4 server, without running Minecraft: a small
+# Tests the Jace Server Mods plugin on real servers (Paper 26.4, and Purpur 26.3 like Jace's own), without running Minecraft: a small
 # stand-in for the player's game (mods/jace-server-mods/server-plugin/test/fake_client.py) joins,
 # says hello on jace:mods like the mod does, takes the offer, downloads the jar the server sends and
 # checks its sha256. Logs are uploaded as the run's artifact.
@@ -12,13 +12,21 @@ on:
 
 jobs:
   plugin:
+    name: ${{ matrix.server }} ${{ matrix.mc }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { server: paper, mc: "26.4", register: "" }
+          # a real Fabric game doesn't register jace:mods in play: the stand-in leaves it out here
+          - { server: purpur, mc: "26.3", register: "--no-register" }
     defaults:
       run:
         working-directory: mods/jace-server-mods
     env:
-      MC: "26.4"
+      MC: ${{ matrix.mc }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -28,14 +36,26 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
       - name: Build the plugin
         timeout-minutes: 6
-        run: chmod +x ./gradlew && ./gradlew -p server-plugin build --no-daemon
-      - name: Paper and the vanilla server's packet list
+        run: |
+          chmod +x ./gradlew && ./gradlew -p server-plugin build --no-daemon
+          jar=$(ls server-plugin/build/libs/jace-server-mods-plugin-*.jar)
+          sha256sum "$jar"
+          # the built plugin, readable from the log (JAR-BEGIN name, base64 lines, JAR-END)
+          echo "JAR-BEGIN $(basename "$jar")"; base64 -w 76 "$jar"; echo "JAR-END"
+      - name: The server and the vanilla server's packet list
         timeout-minutes: 5
         run: |
           mkdir -p /tmp/srv/plugins/JaceServerMods/mods /tmp/gen && cd /tmp/srv
-          build=$(curl -sf https://fill.papermc.io/v3/projects/paper/versions/$MC/builds | jq -c '.[0]')
-          curl -sfL "$(echo "$build" | jq -r '.downloads["server:default"].url')" -o paper.jar
-          echo "$(echo "$build" | jq -r '.downloads["server:default"].checksums.sha256')  paper.jar" | sha256sum -c
+          if [ "${{ matrix.server }}" = paper ]; then
+            build=$(curl -sf https://fill.papermc.io/v3/projects/paper/versions/$MC/builds | jq -c '.[0]')
+            curl -sfL "$(echo "$build" | jq -r '.downloads["server:default"].url')" -o paper.jar
+            echo "$(echo "$build" | jq -r '.downloads["server:default"].checksums.sha256')  paper.jar" | sha256sum -c
+          else
+            build=$(curl -sf https://api.purpurmc.org/v2/purpur/$MC/latest)
+            echo "Purpur $MC build $(echo "$build" | jq -r .build)"
+            curl -sfL https://api.purpurmc.org/v2/purpur/$MC/latest/download -o paper.jar
+            echo "$(echo "$build" | jq -r .md5)  paper.jar" | md5sum -c
+          fi
           meta=$(curl -sf https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r --arg v "$MC" '.versions[] | select(.id==$v) | .url')
           srv=$(curl -sf "$meta" | jq -c .downloads.server)
           curl -sfL "$(echo "$srv" | jq -r .url)" -o /tmp/gen/vanilla.jar
@@ -57,7 +77,7 @@ jobs:
           cat > plugins/JaceServerMods/config.yml <<EOF
           server-name: "Jace Test Server"
           mods:
-            "26.4":
+            "$MC":
               - id: jace-e2e-testmod
                 name: "Jace Test Mod"
                 description: "A tiny test mod. It only writes a line in your game's log."
@@ -102,7 +122,7 @@ jobs:
         timeout-minutes: 3
         run: |
           python3 server-plugin/test/fake_client.py --packets /tmp/gen/out/reports/packets.json \
-            --protocol $PROTOCOL --minecraft $MC --expect jace-e2e-testmod=$TESTMOD_SHA --seconds 100
+            --protocol $PROTOCOL --minecraft $MC --expect jace-e2e-testmod=$TESTMOD_SHA --seconds 100 ${{ matrix.register }}
       - name: What the server saw
         if: always()
         run: |
@@ -111,5 +131,5 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: servermods-plugin-test
+          name: servermods-plugin-test-${{ matrix.server }}
           path: /tmp/out
