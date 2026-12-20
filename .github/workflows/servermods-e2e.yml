@@ -88,6 +88,8 @@ jobs:
           resource-pack-sha1=0000000000000000000000000000000000000000
           resource-pack-prompt="Test pack"
           require-resource-pack=false
+          white-list=false
+          enforce-whitelist=false
           EOF
       - name: Start the server
         timeout-minutes: 4

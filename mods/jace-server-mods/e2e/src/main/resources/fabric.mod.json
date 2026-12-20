@@ -1,0 +1,14 @@
+{
+	"schemaVersion": 1,
+	"id": "jace_e2e_driver",
+	"version": "0",
+	"name": "Jace Server Mods test driver",
+	"description": "Plays the player in the end-to-end test. Never shipped.",
+	"environment": "client",
+	"entrypoints": {
+		"client": ["company.jace.servermods.E2eDriver"]
+	},
+	"depends": {
+		"jace_server_mods": "*"
+	}
+}
