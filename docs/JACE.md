@@ -342,19 +342,27 @@ default), so only players with Mods from servers are asked, and only the ones wh
 real menus. Everyone else, Bedrock players included, keeps the chest windows.
 
 A real menu shows each choice as a card with its item, its name and what its description says;
-Back, Close and page arrows sit along the bottom, and **Show as chest** switches back. A click is
+Back, Close and page arrows sit along the bottom, and **Show as chest** switches back. A row of
+choices along the top (or down the left) with more under it is the menu's categories, shown as
+tabs; the open one is the one that glints or says it's selected. A button with a hidden tooltip
+shows by its name, and one button drawn over several slots shows once. A click is
 the same click on the same slot, so the plugin behind the menu works as it did. Picture glyphs and
 pack fonts in titles and names (the tricks that make a chest look like a custom menu) are left
 out, since the real menu draws its own look.
 
-A window counts as a menu when a plugin made it: real chests, barrels, hoppers and minecarts never
-do. If a plugin window is really storage (a backpack, a vault), add a word from its title to
+A window counts as a menu when a plugin made it: real chests, barrels, hoppers, ender chests and
+minecarts never do. A menu stays one when its plugin reopens it under a new title (to change the
+background picture, say); for any window it wasn't told about, the game asks the plugin. With
+`real-menus.log` on (the default), the console gets a `[menus]` line for each menu a player with
+real menus opens and each slot they click, and the game log gets what each real menu held. If a plugin window is really storage (a backpack, a vault), add a word from its title to
 `real-menus.keep-as-chests` so it stays a chest. `/jaceservermods preview [player]` opens a sample
-store menu, to see the difference.
+menu with Games, Store and Maps tabs, to see the difference.
 
 How it talks: plugin channel `jace:mods`; the messages are described in
 `mods/jace-server-mods/src/main/java/company/jace/servermods/Net.java`. Real menus use
-`jace:menus` (`mods/jace-real-menus/.../RealMenus.java`). Players without the mods never hear
+`jace:real_menus` (`mods/jace-real-menus/.../RealMenus.java`); 1.0 used `jace:menus` and the mod
+id `jace_real_menus`, so 1.1 (`jace_real_menus_2`) can be offered over it, and it sets the 1.0 jar
+aside. Players without the mods never hear
 about any of it.
 
 ## Other things a fork must not ship
