@@ -175,9 +175,14 @@ public final class E2eDriver implements ClientModInitializer {
 				}
 			}
 			case 1 -> { // held for a screenshot; then answer the pack
-				if (ticks - since == 60) shot("1-offer-screen");
+				if (ticks - since == 60) {
+					packAsked = !Session.packs().isEmpty();
+					note("resource pack on the same screen as the mods: " + packAsked
+							+ (packAsked ? " (required " + Session.packs().get(0).required() + ")" : ""));
+					shot("1-offer-screen");
+				}
 				if (!held()) return;
-				if (packAsked) {
+				if (!Session.packs().isEmpty()) {
 					Session.answerPacks(true);
 					note("pressed Use it on the resource pack");
 				}

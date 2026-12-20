@@ -67,6 +67,11 @@ jobs:
           curl -sfL "$mmurl" -o /tmp/modmenu.jar
           mmsha=$(sha256sum /tmp/modmenu.jar | cut -d' ' -f1); mmsize=$(stat -c%s /tmp/modmenu.jar)
           echo "Mod Menu $mmver $mmurl $mmsha"
+          mkdir -p /tmp/pack/p && cd /tmp/pack/p
+          printf '{"pack":{"description":"Jace test pack","min_format":1,"max_format":999}}' > pack.mcmeta
+          zip -q ../pack.zip pack.mcmeta && cd /tmp/srv
+          packsha1=$(sha1sum /tmp/pack/pack.zip | cut -d' ' -f1)
+          # the pack goes in the plugin's config, not server.properties, so it's asked on one screen with the mods
           cat > plugins/JaceServerMods/config.yml <<EOF
           server-name: "Jace Test Server"
           mods:
@@ -84,13 +89,11 @@ jobs:
                 sha256: "$mmsha"
                 size: $mmsize
           resource-pack:
+            url: "http://127.0.0.1:8000/pack.zip"
+            sha1: "$packsha1"
             description: "The test server's textures."
           pieces-per-tick: 24
           EOF
-          mkdir -p /tmp/pack/p && cd /tmp/pack/p
-          printf '{"pack":{"description":"Jace test pack","min_format":1,"max_format":999}}' > pack.mcmeta
-          zip -q ../pack.zip pack.mcmeta && cd /tmp/srv
-          packsha1=$(sha1sum /tmp/pack/pack.zip | cut -d' ' -f1)
           echo "eula=true" > eula.txt
           cat > server.properties <<EOF
           online-mode=false
@@ -101,10 +104,6 @@ jobs:
           simulation-distance=4
           spawn-protection=0
           motd=Jace Test Server
-          resource-pack=http\://127.0.0.1\:8000/pack.zip
-          resource-pack-sha1=$packsha1
-          resource-pack-prompt="Test pack"
-          require-resource-pack=false
           white-list=false
           enforce-whitelist=false
           EOF
