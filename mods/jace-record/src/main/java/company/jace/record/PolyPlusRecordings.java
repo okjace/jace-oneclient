@@ -87,16 +87,17 @@ public final class PolyPlusRecordings implements ReplayProvider {
 	@Override
 	public List<ReplayEntry> list() {
 		List<ReplayEntry> list = new ArrayList<>();
-		Path dir = Recorder.folder();
-		if (!Files.isDirectory(dir)) return list;
 		Path recording = Recorder.current();
 		List<Path> files = new ArrayList<>();
-		try (Stream<Path> s = Files.list(dir)) {
-			s.filter(p -> p.getFileName().toString().toLowerCase().endsWith(".mp4") && Files.isRegularFile(p))
-					.filter(p -> !p.equals(recording))
-					.forEach(files::add);
-		} catch (IOException e) {
-			return list;
+		for (Path dir : Recorder.folders()) {
+			if (!Files.isDirectory(dir)) continue;
+			try (Stream<Path> s = Files.list(dir)) {
+				s.filter(p -> p.getFileName().toString().toLowerCase().endsWith(".mp4") && Files.isRegularFile(p))
+						.filter(p -> !p.equals(recording))
+						.forEach(files::add);
+			} catch (IOException e) {
+				Recorder.LOG.warn("Couldn't list recordings in {}", dir, e);
+			}
 		}
 		files.sort(Comparator.comparingLong(PolyPlusRecordings::modified).reversed());
 		for (Path p : files) {
@@ -111,7 +112,7 @@ public final class PolyPlusRecordings implements ReplayProvider {
 			} catch (IOException e) {
 				size = 0;
 			}
-			list.add(new ReplayEntry(this, p, name, "Video recording", millis, modified(p), size,
+			list.add(new ReplayEntry(this, p, name, p.startsWith(Recorder.screenFolder()) ? "Screen recording" : "Video recording", millis, modified(p), size,
 					() -> Thumbnails.grab(p).png(), true, null));
 		}
 		return list;

@@ -1,0 +1,12 @@
+{
+	"required": true,
+	"minVersion": "0.8",
+	"package": "company.jace.servermods.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"client": [
+		"PackPushMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

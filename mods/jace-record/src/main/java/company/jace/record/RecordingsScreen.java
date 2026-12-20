@@ -75,17 +75,18 @@ final class RecordingsScreen extends Screen {
 		files.clear();
 		totalBytes = 0;
 		Path recording = Recorder.current();
-		Path dir = Recorder.folder();
-		if (!Files.isDirectory(dir)) return;
 		List<Path> paths = new ArrayList<>();
-		try (Stream<Path> list = Files.list(dir)) {
-			list.filter(p -> p.getFileName().toString().toLowerCase().endsWith(".mp4") && Files.isRegularFile(p))
-					.filter(p -> !p.equals(recording)) // still being recorded
-					.sorted(Comparator.comparing(RecordingsScreen::modified).reversed())
-					.forEach(paths::add);
-		} catch (IOException e) {
-			Recorder.LOG.warn("Couldn't list recordings", e);
+		for (Path dir : Recorder.folders()) {
+			if (!Files.isDirectory(dir)) continue;
+			try (Stream<Path> list = Files.list(dir)) {
+				list.filter(p -> p.getFileName().toString().toLowerCase().endsWith(".mp4") && Files.isRegularFile(p))
+						.filter(p -> !p.equals(recording)) // still being recorded
+						.forEach(paths::add);
+			} catch (IOException e) {
+				Recorder.LOG.warn("Couldn't list recordings in {}", dir, e);
+			}
 		}
+		paths.sort(Comparator.comparing(RecordingsScreen::modified).reversed());
 		for (Path p : paths) {
 			try {
 				long bytes = Files.size(p);

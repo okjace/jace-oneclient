@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -118,6 +119,37 @@ final class Recorder {
 	/** The folder recordings go in: "recordings" in the game folder. */
 	static Path folder() {
 		return Minecraft.getInstance().gameDirectory.toPath().resolve("recordings");
+	}
+
+	/** Where the Jace Record app (whole-screen recordings) saves: Videos/Jace Record. */
+	static Path screenFolder() {
+		String home = System.getProperty("user.home");
+		String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+		Path videos;
+		if (os.contains("mac")) videos = Path.of(home, "Movies");
+		else if (os.contains("win")) videos = Path.of(home, "Videos");
+		else videos = xdgVideos(home);
+		return videos.resolve("Jace Record");
+	}
+
+	private static Path xdgVideos(String home) {
+		String config = System.getenv("XDG_CONFIG_HOME");
+		Path dirs = (config != null && !config.isEmpty() ? Path.of(config) : Path.of(home, ".config")).resolve("user-dirs.dirs");
+		try {
+			for (String line : java.nio.file.Files.readAllLines(dirs)) {
+				line = line.trim();
+				if (!line.startsWith("XDG_VIDEOS_DIR=")) continue;
+				String v = line.substring("XDG_VIDEOS_DIR=".length()).replace("\"", "").replace("$HOME", home);
+				if (!v.isEmpty() && !v.equals(home) && !v.equals(home + "/")) return Path.of(v);
+			}
+		} catch (java.io.IOException | RuntimeException ignored) {
+		}
+		return Path.of(home, "Videos");
+	}
+
+	/** Every folder with recordings: the game's, then the Jace Record app's. */
+	static List<Path> folders() {
+		return List.of(folder(), screenFolder());
 	}
 
 	private static void start() {

@@ -1,0 +1,28 @@
+{
+	"schemaVersion": 1,
+	"id": "jace_server_mods",
+	"version": "${version}",
+	"name": "Jace Server Mods",
+	"description": "Lets a server with the Jace Server Mods plugin offer you mods for its game: you see what each one is, what the server says it does and how big it is, and nothing is installed until you press Install. The server's resource pack is asked about on the same screen. Mods go in live through Hotwire when you have it. Only install mods from people you know and trust.",
+	"authors": ["Jace"],
+	"contact": {
+		"sources": "https://github.com/okjace/jace-oneclient"
+	},
+	"license": "GPL-3.0-or-later",
+	"icon": "assets/jace_server_mods/icon.png",
+	"environment": "client",
+	"mixins": ["jace_server_mods.mixins.json"],
+	"entrypoints": {
+		"client": ["company.jace.servermods.JaceServerMods"]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "${minecraft}",
+		"java": ">=${java}",
+		"fabric-networking-api-v1": "*",
+		"fabric-command-api-v2": "*"
+	},
+	"suggests": {
+		"hotwire": "*"
+	}
+}
