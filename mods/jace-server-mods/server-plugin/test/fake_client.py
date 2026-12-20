@@ -66,6 +66,7 @@ class Conn:
         self.s = socket.create_connection((host, port), timeout=30)
         self.f = self.s.makefile("rb")
         self.threshold = -1
+        self.pending = -1
         self.ids = ids
         self.state = "handshake"
 
@@ -88,6 +89,10 @@ class Conn:
     def recv(self):
         length = read_varint(self._read)
         data = self._read(length)
+        if self.threshold < 0 and self.pending >= 0 and data[:1] == b"\x00":
+            # some servers (Purpur 26.3) compress from login_finished on, others only after
+            # login_acknowledged: a frame starting with 0 (uncompressed size) means compression is on
+            self.threshold = self.pending
         if self.threshold >= 0:
             b = Buf(data)
             size = b.varint()
@@ -160,9 +165,11 @@ def main():
         if name in ("minecraft:login_compression", "minecraft:setup_compression"):
             # 26.x turns compression on only once the game says login_acknowledged
             pending_threshold = b.varint()
+            c.pending = pending_threshold
         elif name == "minecraft:login_finished":
             c.send("minecraft:login_acknowledged")
             c.threshold = pending_threshold
+            c.pending = -1
             c.state = "configuration"
             c.send("minecraft:custom_payload", string("minecraft:brand") + string("vanilla"))
             print("logged in", flush=True)

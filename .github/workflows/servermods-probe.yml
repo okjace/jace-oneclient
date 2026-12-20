@@ -1,0 +1,60 @@
+# Reads facts the server work needs and prints them in the log: what Minecraft 26.4's client
+# classes look like (for the real-menus mod), which Purpur and Geyser builds exist for 26.4, and
+# what Jace's server resource pack says about the versions it supports.
+name: Jace Server Mods probe
+
+on:
+  push:
+    branches: ["claude/server-requested-mods-pr7p7p"]
+    paths: [".github/workflows/servermods-probe.yml"]
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-java@v5
+        with:
+          distribution: microsoft
+          java-version: "25"
+      - name: Purpur, Paper and Geyser for 26.4
+        run: |
+          echo "== Purpur versions"; curl -sf https://api.purpurmc.org/v2/purpur | jq -c '.versions[-6:]'
+          echo "== Purpur 26.4"; curl -s https://api.purpurmc.org/v2/purpur/26.4 | head -c 600; echo
+          echo "== Paper versions"; curl -sf https://fill.papermc.io/v3/projects/paper | jq -c '.versions'
+          echo "== Paper 26.4 latest build"; curl -sf https://fill.papermc.io/v3/projects/paper/versions/26.4/builds | jq -c '.[0] | {id, channel, time}'
+          echo "== Geyser latest"; curl -sf https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest | jq -c '{version, build, time, changes: [.changes[]?.summary][0:5]}'
+          echo "== Floodgate latest"; curl -sf https://download.geysermc.org/v2/projects/floodgate/versions/latest/builds/latest | jq -c '{version, build, time}'
+      - name: Jace's resource pack
+        run: |
+          curl -s -m 30 -o pack.zip -w 'HTTP %{http_code}, %{size_download} bytes\n' https://mcplay.jace.company:25568/pack/jace-14958f7061be.zip || true
+          sha1sum pack.zip || true
+          unzip -l pack.zip | head -60 || true
+          echo "== pack.mcmeta"; unzip -p pack.zip pack.mcmeta || true
+      - name: Minecraft 26.3 and 26.4 client classes
+        run: |
+          for v in 26.3 26.4; do
+            meta=$(curl -sf https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r --arg v "$v" '.versions[] | select(.id==$v) | .url')
+            curl -sf "$(curl -sf "$meta" | jq -r .downloads.client.url)" -o client-$v.jar
+            echo "== $v version.json"; unzip -p client-$v.jar version.json
+          done
+          j=client-26.4.jar
+          for c in net.minecraft.client.gui.GuiGraphicsExtractor \
+                   net.minecraft.client.gui.screens.inventory.AbstractContainerScreen \
+                   net.minecraft.client.gui.screens.inventory.ContainerScreen \
+                   net.minecraft.client.gui.screens.Screen \
+                   net.minecraft.client.multiplayer.MultiPlayerGameMode \
+                   net.minecraft.world.inventory.AbstractContainerMenu \
+                   net.minecraft.world.inventory.ChestMenu \
+                   net.minecraft.world.inventory.Slot \
+                   net.minecraft.world.item.component.ItemLore \
+                   net.minecraft.client.gui.Gui \
+                   net.minecraft.client.gui.screens.MenuScreens; do
+            echo "== $c"; javap -cp $j -public $c || true
+          done
+          echo "== ClickType-like classes"; unzip -l $j | grep -iE "inventory/(ClickType|ContainerInput|ClickAction)" || true
+          for c in net.minecraft.world.inventory.ClickType net.minecraft.world.inventory.ContainerInput; do javap -cp $j -public $c 2>/dev/null || true; done
+          echo "== 26.3 GuiGraphicsExtractor item methods"; javap -cp client-26.3.jar -public net.minecraft.client.gui.GuiGraphicsExtractor | grep -iE "item|tooltip" || true
+          echo "== 26.3 MultiPlayerGameMode"; javap -cp client-26.3.jar -public net.minecraft.client.multiplayer.MultiPlayerGameMode | grep -iE "click|container" || true
+          echo "== 26.3 AbstractContainerScreen"; javap -cp client-26.3.jar -public net.minecraft.client.gui.screens.inventory.AbstractContainerScreen || true
