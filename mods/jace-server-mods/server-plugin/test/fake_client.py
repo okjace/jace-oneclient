@@ -38,6 +38,14 @@ def string(s):
     b = s.encode("utf-8")
     return varint(len(b)) + b
 
+def inflate(raw, size):
+    for wbits in (15, -15, 31):
+        try:
+            return zlib.decompress(raw, wbits)
+        except zlib.error:
+            pass
+    raise ValueError("can't read a compressed packet (%d bytes, should become %d): starts %s" % (len(raw), size, raw[:16].hex()))
+
 class Buf:
     def __init__(self, data):
         self.b = io.BytesIO(data)
@@ -83,7 +91,8 @@ class Conn:
         if self.threshold >= 0:
             b = Buf(data)
             size = b.varint()
-            data = zlib.decompress(b.rest()) if size else b.rest()
+            raw = b.rest()
+            data = inflate(raw, size) if size else raw
         b = Buf(data)
         pid = b.varint()
         names = self.ids[self.state]["clientbound"]
