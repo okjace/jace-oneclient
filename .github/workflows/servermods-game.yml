@@ -172,17 +172,14 @@ jobs:
           # the 1.0 a player installed earlier (as Jace has), which the new one sets aside
           cp $(ls ../jace-real-menus/versions/$MC/build/libs/jace-real-menus-*.jar | grep -v sources) e2e/run/mods/
           ( while true; do import -window root /tmp/shots/$(date +%H%M%S).png 2>/dev/null; sleep 3; done ) &
-          # a second try when the game couldn't open a window (Xvfb sometimes has no matching GLX visual at first)
-          for attempt in 1 2; do
-          rm -f e2e/run/mods/jace-real-menus-1.0.0*.jar* e2e/run/e2e-result.txt e2e/run/e2e-menu-ready
           cp e2e/fixtures/jace-real-menus-1.0.0+$MC.jar e2e/run/mods/
           ./gradlew -p e2e runClient -Pmc=$MC -PserverModsJar=$SERVER_MODS_JAR --no-daemon > /tmp/client.log 2>&1 &
           game=$!
-          # stop early when the game can't open a window, or after 10 minutes
-          asked=""; nowindow=""
+          # stop when the game ends, or after 10 minutes. 26.3 can't get an OpenGL window from Xvfb and
+          # goes on with Vulkan (lavapipe), so an OpenGL error alone isn't a reason to stop
+          asked=""
           for i in $(seq 1 300); do
             kill -0 $game 2>/dev/null || break
-            if grep -q 'Failed to create backend OpenGL' /tmp/client.log; then echo "the game couldn't open a window (try $attempt)"; nowindow=1; sleep 5; break; fi
             # the driver is ready for the menu: have the server open its preview menu for that player
             if [ -z "$asked" ] && [ -f e2e/run/e2e-menu-ready ]; then
               asked=1
@@ -202,12 +199,6 @@ jobs:
           pkill -f 'net.fabricmc.devlaunchinjector' || true
           kill $game 2>/dev/null || true
           wait $game || echo "client exited with $?"
-          [ -n "$nowindow" ] || break
-          cp /tmp/client.log /tmp/client-try$attempt.log
-          pkill Xvfb || true; sleep 2
-          Xvfb :99 -screen 0 1280x720x24 +extension GLX +extension COMPOSITE +render -noreset >>/tmp/xvfb.log 2>&1 &
-          for i in $(seq 1 30); do glxinfo -B >/dev/null 2>&1 && break; sleep 1; done
-          done
           echo "---- result"; cat e2e/run/e2e-result.txt || echo "no result file"
       - name: What the server and the pack host saw
         if: always()
