@@ -233,7 +233,15 @@ final class RecordingsScreen extends Screen {
 			}
 			Blaze3D.openPath(Recorder.folder());
 		});
-		button(g, Recorder.recording() ? "Stop recording" : "Record", left + 104, by, 96, mx, my, false, in, Recorder::toggle);
+		button(g, Recorder.recording() || Flashback.recording() ? "Stop recording" : "Record", left + 104, by, 96, mx, my, false, in, Recorder::toggle);
+		String style = RecordSettings.style == 1 ? "Style: replay" : RecordSettings.style == 0 ? "Style: video" : "Recording style";
+		int sw = this.font.width(style) + 16;
+		button(g, style, left + 204, by, sw, mx, my, false, in, () -> Mc.setScreen(new StyleScreen(this, false)));
+		if (Flashback.installed() && left + 208 + sw + 110 < left + pw - 94) {
+			button(g, "Flashback replays", left + 208 + sw, by, 106, mx, my, false, in, () -> {
+				if (!Flashback.openReplays(this)) Mc.toast("Couldn't open Flashback", "Open its replays from Flashback's own menu.");
+			});
+		}
 		button(g, "Done", left + pw - 10 - 80, by, 80, mx, my, true, in, this::onClose);
 	}
 
@@ -267,7 +275,7 @@ final class RecordingsScreen extends Screen {
 			g.fill(tx + THUMB_W - lw - 2, ty + THUMB_H - 12, tx + THUMB_W - 2, ty + THUMB_H - 2, 0xC0000000);
 			g.text(this.font, len, tx + THUMB_W - lw + 1, ty + THUMB_H - 11, 0xFFFFFFFF, false);
 		}
-		hits.add(new Hit(tx, ty, tx + THUMB_W, ty + THUMB_H, true, () -> Blaze3D.openPath(e.file())));
+		hits.add(new Hit(tx, ty, tx + THUMB_W, ty + THUMB_H, true, () -> Mc.setScreen(new VideoScreen(this, e.file(), false))));
 
 		// the buttons, right to left
 		int by = y + (ROW - 20) / 2;
@@ -275,10 +283,11 @@ final class RecordingsScreen extends Screen {
 		button(g, "Delete", bx, by, 52, mx, my, false, in, () -> confirmDelete(e.file()));
 		bx -= 4 + 56;
 		button(g, "Rename", bx, by, 56, mx, my, false, in, () -> Mc.setScreen(new RenameRecordingScreen(this, e.file())));
-		String design = w > 430 ? "Edit in Jace Design" : "Jace Design";
-		int dw = this.font.width(design) + 16;
+		int dw = this.font.width("Jace Design") + 16;
 		bx -= 4 + dw;
-		button(g, design, bx, by, dw, mx, my, true, in, () -> Mc.setScreen(new JaceDesignScreen(this, e.file())));
+		button(g, "Jace Design", bx, by, dw, mx, my, false, in, () -> Mc.setScreen(new JaceDesignScreen(this, e.file())));
+		bx -= 4 + 44;
+		button(g, "Edit", bx, by, 44, mx, my, true, in, () -> Mc.setScreen(new VideoScreen(this, e.file(), true)));
 
 		// the words
 		int wx = tx + THUMB_W + 10;

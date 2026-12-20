@@ -184,10 +184,15 @@ final class Thumbnails {
 
 	/** Draws a picture scaled into the box (x, y, w, h). */
 	static void draw(GuiGraphicsExtractor g, Thumb t, int x, int y, int w, int h) {
+		blit(g, t.id(), x, y, w, h, t.width(), t.height());
+	}
+
+	/** Draws a whole texture (tw × th) scaled into the box (x, y, w, h). */
+	static void blit(GuiGraphicsExtractor g, Identifier id, int x, int y, int w, int h, int tw, int th) {
 		//#if MC >= 26.4
-		g.blit(GuiPipeline.TEXTURED, t.id(), x, y, 0, 0, w, h, t.width(), t.height(), t.width(), t.height());
+		g.blit(GuiPipeline.TEXTURED, id, x, y, 0, 0, w, h, tw, th, tw, th);
 		//#else
-		g.blit(RenderPipelines.GUI_TEXTURED, t.id(), x, y, 0, 0, w, h, t.width(), t.height(), t.width(), t.height());
+		g.blit(RenderPipelines.GUI_TEXTURED, id, x, y, 0, 0, w, h, tw, th, tw, th);
 		//#endif
 	}
 

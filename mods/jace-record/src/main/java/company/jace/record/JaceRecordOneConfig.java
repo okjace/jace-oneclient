@@ -14,6 +14,10 @@ import org.polyfrost.oneconfig.api.config.v1.annotations.Switch;
  * config/jace-record.properties (RecordSettings); this page shows them and writes changes back.
  */
 public final class JaceRecordOneConfig extends Config {
+	@Dropdown(title = "Recording style", options = {"Video (like OBS)", "Replay (like Flashback)"},
+		description = "Video records what you see and hear, to watch and edit right in the game. Replay records the world itself with the Flashback mod, so the camera can go anywhere afterwards (worlds only; add Flashback in the launcher).")
+	public static int style = 0;
+
 	@Dropdown(title = "Frame rate", options = {"24 a second", "30 a second", "60 a second"},
 		description = "Frames a second in new recordings. 60 is smoother but works the computer harder.")
 	public static int frameRate = 1;
@@ -54,7 +58,7 @@ public final class JaceRecordOneConfig extends Config {
 
 	private JaceRecordOneConfig() {
 		super("jace-record-oneconfig.json", null, "Jace Record", Category.QOL);
-		for (String name : new String[] {"frameRate", "quality", "computerSound", "microphone", "encoder", "showDot", "showTime", "titleButton"}) {
+		for (String name : new String[] {"style", "frameRate", "quality", "computerSound", "microphone", "encoder", "showDot", "showTime", "titleButton"}) {
 			addCallback(name, () -> changed = ready);
 		}
 	}
@@ -104,7 +108,15 @@ public final class JaceRecordOneConfig extends Config {
 		Mc.setScreen(new KeyBindsScreen(Mc.screen(), mc.options));
 	}
 
+	static void refresh() {
+		boolean was = ready;
+		ready = false;
+		show();
+		ready = was;
+	}
+
 	private static void show() {
+		style = Math.max(0, RecordSettings.style);
 		frameRate = RecordSettings.frameRate;
 		quality = RecordSettings.quality;
 		showDot = RecordSettings.showDot;
@@ -116,6 +128,8 @@ public final class JaceRecordOneConfig extends Config {
 	}
 
 	private static void store() {
+		// only once the player has chosen (here or when first asked)
+		if (RecordSettings.style >= 0 || style != 0) RecordSettings.style = Math.max(0, Math.min(1, style));
 		RecordSettings.frameRate = Math.max(0, Math.min(RecordSettings.FRAME_RATES.length - 1, frameRate));
 		RecordSettings.quality = Math.max(0, Math.min(RecordSettings.QUALITIES.length - 1, quality));
 		RecordSettings.showDot = showDot;

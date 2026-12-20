@@ -11,7 +11,7 @@ public final class RecorderHook {
 	}
 
 	public static boolean isRecording() {
-		return Recorder.recording();
+		return Recorder.recording() || Flashback.recording();
 	}
 
 	public static void toggle() {

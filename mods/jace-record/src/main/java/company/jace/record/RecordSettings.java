@@ -27,6 +27,8 @@ final class RecordSettings {
 	static boolean showDot = true;
 	static boolean showTime = true;
 	static boolean titleButton = true;
+	/** How to record: -1 not asked yet, 0 a video (like OBS), 1 a replay of the world (like Flashback). */
+	static int style = -1;
 	/** Record what the computer plays (the game, music, a call). */
 	static boolean computerSound = true;
 	/** Record a microphone too. */
@@ -66,6 +68,7 @@ final class RecordSettings {
 			microphone = sound == 2 || sound == 3;
 		}
 		micName = p.getProperty("micName", "").strip();
+		style = p.getProperty("style") == null ? -1 : index(p.getProperty("style"), 2, 0);
 		hudX = number(p.getProperty("hudX"), Float.NaN);
 		hudY = number(p.getProperty("hudY"), Float.NaN);
 		hudScale = Math.max(0.5f, Math.min(4, number(p.getProperty("hudScale"), 1)));
@@ -82,6 +85,7 @@ final class RecordSettings {
 		p.setProperty("computerSound", String.valueOf(computerSound));
 		p.setProperty("microphone", String.valueOf(microphone));
 		p.setProperty("micName", micName);
+		if (style >= 0) p.setProperty("style", String.valueOf(style));
 		if (!Float.isNaN(hudX) && !Float.isNaN(hudY)) {
 			p.setProperty("hudX", String.valueOf(hudX));
 			p.setProperty("hudY", String.valueOf(hudY));

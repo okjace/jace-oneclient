@@ -12,6 +12,7 @@ import net.minecraft.client.Minecraft;
 final class OneConfigPage {
 	private OneConfigPage() {}
 
+	private static boolean page;
 	private static boolean notifications;
 	private static boolean hud;
 	private static boolean hudTried;
@@ -21,6 +22,7 @@ final class OneConfigPage {
 		if (has("org.polyfrost.oneconfig.api.config.v1.Config")) {
 			try {
 				JaceRecordOneConfig.create();
+				page = true;
 			} catch (LinkageError | RuntimeException e) {
 				Recorder.LOG.warn("Couldn't add a page to OneConfig: {}", e.toString());
 			}
@@ -46,6 +48,16 @@ final class OneConfigPage {
 			return true;
 		} catch (ClassNotFoundException | LinkageError e) {
 			return false;
+		}
+	}
+
+	/** Shows settings changed elsewhere (such as the recording style) on the Right Shift page. */
+	static void refreshPage() {
+		if (!page) return;
+		try {
+			JaceRecordOneConfig.refresh();
+		} catch (LinkageError | RuntimeException e) {
+			page = false;
 		}
 	}
 

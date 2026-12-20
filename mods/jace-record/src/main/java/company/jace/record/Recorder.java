@@ -100,9 +100,16 @@ final class Recorder {
 		return s == null ? null : s.file;
 	}
 
+	/** The record key: stops what's recording, or starts the way the player chose (asking the first time). */
 	static void toggle() {
 		if (session != null) {
 			stop(null);
+		} else if (Flashback.recording()) {
+			Flashback.finish();
+		} else if (RecordSettings.style < 0) {
+			Mc.setScreen(new StyleScreen(Mc.screen(), true));
+		} else if (RecordSettings.style == 1) {
+			Flashback.start();
 		} else {
 			start();
 		}
@@ -421,9 +428,9 @@ final class Recorder {
 			Path saved = file;
 			boolean shown = OneConfigPage.notify("Recording saved",
 					name + " (" + Indicator.time(seconds) + ")" + (stopReason != null ? ". " + stopReason : ""), false,
-					new String[] {"Recordings", "Edit in Jace Design"},
-					new Runnable[] {() -> Mc.setScreen(new RecordingsScreen(Mc.screen())),
-							() -> Mc.setScreen(new JaceDesignScreen(Mc.screen(), saved))});
+					new String[] {"Watch", "Edit"},
+					new Runnable[] {() -> Mc.setScreen(new VideoScreen(Mc.screen(), saved, false)),
+							() -> Mc.setScreen(new VideoScreen(Mc.screen(), saved, true))});
 			if (!shown) {
 				Indicator.notice("Saved  " + Indicator.time(seconds), "Press " + key + " to see it", Indicator.GREEN);
 				if (stopReason != null) Mc.toast("Recording saved", stopReason);

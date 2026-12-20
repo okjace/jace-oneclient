@@ -128,7 +128,7 @@ public final class PolyPlusRecordings implements ReplayProvider {
 	@Override
 	public void watch(ReplayEntry entry) {
 		Path p = entry.getPath();
-		if (p != null) onGame(() -> Blaze3D.openPath(p));
+		if (p != null) onGame(() -> Mc.setScreen(new VideoScreen(Mc.screen(), p, false)));
 	}
 
 	@Override
