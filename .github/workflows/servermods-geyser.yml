@@ -1,0 +1,61 @@
+# Does Geyser start on Purpur 26.4? Tries GeyserMC's newest build and Modrinth's newest, one at a time,
+# and prints why it fails when it does.
+name: Server mods - Geyser on 26.4
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/servermods-geyser.yml
+
+permissions:
+  contents: read
+
+jobs:
+  geyser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mc: ['26.4', '26.4.1']
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: What Geyser builds there are
+        run: |
+          echo "---- GeyserMC API"
+          curl -s -m 30 -w '\nHTTP %{http_code}\n' https://download.geysermc.org/v2/projects/geyser | head -c 2000; echo
+          curl -s -m 30 -w '\nHTTP %{http_code}\n' https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest | head -c 3000; echo
+          echo "---- Modrinth (newest 8)"
+          curl -s 'https://api.modrinth.com/v2/project/geyser/version?loaders=%5B%22paper%22,%22spigot%22%5D' \
+            | jq -r '.[0:8][] | "\(.version_number)  \(.date_published)  games \(.game_versions[-3:] | join(","))"'
+      - name: Purpur ${{ matrix.mc }}
+        run: |
+          mkdir -p /tmp/srv/plugins && cd /tmp/srv
+          build=$(curl -sf https://api.purpurmc.org/v2/purpur/${{ matrix.mc }}/latest)
+          echo "Purpur ${{ matrix.mc }} build $(echo "$build" | jq -r .build)"
+          curl -sfL https://api.purpurmc.org/v2/purpur/${{ matrix.mc }}/latest/download -o server.jar
+          echo "$(echo "$build" | jq -r .md5)  server.jar" | md5sum -c
+          echo eula=true > eula.txt
+          printf 'online-mode=false\nserver-port=25565\n' > server.properties
+      - name: Try each Geyser
+        run: |
+          cd /tmp/srv
+          try() {
+            rm -rf plugins/* logs world* ; cp "$1" plugins/Geyser-Spigot.jar
+            echo "======== $2"
+            timeout 150 java -Xmx2G -jar server.jar --nogui > run.log 2>&1 &
+            for i in $(seq 1 70); do grep -qE 'Done \(|Geyser.*(Started|started)' run.log && grep -q 'Done (' run.log && break; sleep 2; done
+            sleep 8; kill %1 2>/dev/null; wait 2>/dev/null
+            grep -iE 'geyser' run.log | grep -v '^\s*at ' | head -25
+            echo "-- causes"; grep -E 'Caused by|Exception|Error:' run.log | head -15
+            grep -A6 'Caused by' run.log | grep -E '^\s*at ' | head -12
+          }
+          if curl -sfL -m 120 https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest/downloads/spigot -o /tmp/g-mc.jar; then
+            try /tmp/g-mc.jar "GeyserMC newest"
+          else echo "GeyserMC download didn't answer"; fi
+          url=$(curl -s 'https://api.modrinth.com/v2/project/geyser/version?loaders=%5B%22paper%22,%22spigot%22%5D' | jq -r '.[0].files[0].url')
+          curl -sfL "$url" -o /tmp/g-mr.jar && try /tmp/g-mr.jar "Modrinth newest ($url)"
