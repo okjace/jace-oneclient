@@ -19,7 +19,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { fps: 30, mic: false, computer_sound: true, hotkey: "ctrl+alt+r".into(), restore_token: None }
+        Settings { fps: 30, mic: true, computer_sound: true, hotkey: "ctrl+alt+r".into(), restore_token: None }
     }
 }
 
@@ -31,12 +31,14 @@ impl Settings {
     pub fn load() -> Settings {
         let mut s = Settings::default();
         let Some(text) = path().and_then(|p| fs::read_to_string(p).ok()) else { return s };
+        // Files from before version 2 had the microphone off by default: turn it on once.
+        let old = !text.lines().any(|l| l.trim() == "version=2");
         for line in text.lines() {
             let Some((key, value)) = line.split_once('=') else { continue };
             let value = value.trim();
             match key.trim() {
                 "fps" => s.fps = if value == "60" { 60 } else { 30 },
-                "mic" => s.mic = value == "true",
+                "mic" => s.mic = old || value == "true",
                 "computer_sound" => s.computer_sound = value != "false",
                 "hotkey" if !value.is_empty() => s.hotkey = value.to_owned(),
                 "restore_token" if !value.is_empty() => s.restore_token = Some(value.to_owned()),
@@ -52,7 +54,7 @@ impl Settings {
             let _ = fs::create_dir_all(dir);
         }
         let text = format!(
-            "fps={}\nmic={}\ncomputer_sound={}\nhotkey={}\nrestore_token={}\n",
+            "version=2\nfps={}\nmic={}\ncomputer_sound={}\nhotkey={}\nrestore_token={}\n",
             self.fps,
             self.mic,
             self.computer_sound,

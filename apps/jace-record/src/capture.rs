@@ -275,26 +275,51 @@ fn encoder(ffmpeg: &Path) -> Encoder {
 const COMPUTER: &str = "the computer's sound";
 const MIC: &str = "the microphone";
 
-/// The inputs for computer sound and the microphone: what each is, and its ffmpeg arguments.
-fn sound_inputs(ffmpeg: &Path, settings: &Settings) -> Vec<(&'static str, Vec<String>)> {
+/// The inputs for computer sound and the microphone: what each is, and its ffmpeg arguments
+/// (several, best first, where more than one device could be it).
+fn sound_inputs(ffmpeg: &Path, settings: &Settings) -> Vec<(&'static str, Vec<Vec<String>>)> {
     let mut inputs = Vec::new();
     #[cfg(target_os = "linux")]
     {
         let _ = ffmpeg;
+        let pulse = |name: &str| strings(&["-f", "pulse", "-i", name]);
         let pactl = find("pactl");
-        let get = |what: &str| -> Option<String> {
-            let p = pactl.as_ref()?;
-            let out = output_of(Command::new(p).arg(what));
-            let name = out.lines().next()?.trim().to_owned();
-            (!name.is_empty() && !name.contains(' ')).then_some(name)
+        let ask = |args: &[&str]| -> String { pactl.as_ref().map(|p| output_of(Command::new(p).args(args))).unwrap_or_default() };
+        let one = |what: &str| -> Option<String> {
+            let name = ask(&[what]).lines().next()?.trim().to_owned();
+            (!name.is_empty() && !name.contains(' ') && !name.starts_with('@')).then_some(name)
         };
+        // every source's name: microphones, and the "monitor" of each output
+        let sources: Vec<String> = ask(&["list", "short", "sources"])
+            .lines()
+            .filter_map(|l| l.split('\t').nth(1).map(str::trim).map(str::to_owned))
+            .filter(|n| !n.is_empty() && !n.contains(' '))
+            .collect();
         if settings.computer_sound {
-            let monitor = get("get-default-sink").map(|s| format!("{s}.monitor")).unwrap_or_else(|| "default.monitor".into());
-            inputs.push((COMPUTER, strings(&["-f", "pulse", "-i", &monitor])));
+            let mut names = Vec::new();
+            if let Some(sink) = one("get-default-sink") {
+                names.push(format!("{sink}.monitor"));
+            }
+            names.extend(sources.iter().filter(|n| n.ends_with(".monitor")).cloned());
+            names.push("default.monitor".into());
+            names.dedup();
+            names.truncate(3);
+            inputs.push((COMPUTER, names.iter().map(|n| pulse(n)).collect()));
         }
         if settings.mic {
-            let mic = get("get-default-source").filter(|s| !s.ends_with(".monitor")).unwrap_or_else(|| "default".into());
-            inputs.push((MIC, strings(&["-f", "pulse", "-i", &mic])));
+            let mut names = Vec::new();
+            if let Some(src) = one("get-default-source").filter(|s| !s.ends_with(".monitor")) {
+                names.push(src);
+            }
+            // a real microphone before anything else (a laptop's built-in one, a headset, a USB mic)
+            let mut mics: Vec<&String> = sources.iter().filter(|n| !n.ends_with(".monitor")).collect();
+            mics.sort_by_key(|n| !(n.starts_with("alsa_input") || n.starts_with("bluez_input")));
+            names.extend(mics.into_iter().cloned());
+            names.push("default".into());
+            let mut seen = Vec::new();
+            names.retain(|n| if seen.contains(n) { false } else { seen.push(n.clone()); true });
+            names.truncate(3);
+            inputs.push((MIC, names.iter().map(|n| pulse(n)).collect()));
         }
     }
     #[cfg(windows)]
@@ -314,22 +339,19 @@ fn sound_inputs(ffmpeg: &Path, settings: &Settings) -> Vec<(&'static str, Vec<St
             let n = n.to_lowercase();
             n.contains("stereo mix") || n.contains("what u hear") || n.contains("cable output") || n.contains("loopback")
         };
+        let dshow = |n: &String| vec!["-f".into(), "dshow".into(), "-i".into(), format!("audio={n}")];
         if settings.computer_sound {
-            if let Some(n) = audio.iter().find(|n| is_loopback(n)) {
-                inputs.push((COMPUTER, vec!["-f".into(), "dshow".into(), "-i".into(), format!("audio={n}")]));
-            }
+            inputs.push((COMPUTER, audio.iter().filter(|n| is_loopback(n)).map(dshow).collect()));
         }
         if settings.mic {
-            if let Some(n) = audio.iter().find(|n| !is_loopback(n)) {
-                inputs.push((MIC, vec!["-f".into(), "dshow".into(), "-i".into(), format!("audio={n}")]));
-            }
+            inputs.push((MIC, audio.iter().filter(|n| !is_loopback(n)).map(dshow).collect()));
         }
     }
     #[cfg(target_os = "macos")]
     {
         let _ = ffmpeg;
         if settings.mic {
-            inputs.push((MIC, strings(&["-f", "avfoundation", "-i", ":0"])));
+            inputs.push((MIC, vec![strings(&["-f", "avfoundation", "-i", ":0"])]));
         }
     }
     inputs
@@ -337,16 +359,25 @@ fn sound_inputs(ffmpeg: &Path, settings: &Settings) -> Vec<(&'static str, Vec<St
 
 /// Keeps the sound inputs that open (a fraction of a second each), so a missing sound server or
 /// microphone still records the picture. The note names what was asked for but left out.
-fn working_sound(ffmpeg: &Path, settings: &Settings) -> (Vec<Vec<String>>, Option<String>) {
+fn working_sound(ffmpeg: &Path, settings: &Settings, log: &Path) -> (Vec<Vec<String>>, Option<String>) {
     let mut ok = Vec::new();
     let mut opened = Vec::new();
-    for (what, args) in sound_inputs(ffmpeg, settings) {
-        let mut probe = Command::new(ffmpeg);
-        probe.args(["-hide_banner", "-loglevel", "error"]).args(&args).args(["-t", "0.1", "-f", "null", "-"]);
-        if succeeds(&mut probe) {
-            ok.push(args);
-            opened.push(what);
+    for (what, choices) in sound_inputs(ffmpeg, settings) {
+        for args in choices {
+            let mut probe = Command::new(ffmpeg);
+            probe.args(["-hide_banner", "-loglevel", "error"]).args(&args).args(["-t", "0.1", "-f", "null", "-"]);
+            let device = args.last().cloned().unwrap_or_default();
+            if succeeds(&mut probe) {
+                step(log, &format!("{what}: {device}"));
+                ok.push(args);
+                opened.push(what);
+                break;
+            }
+            step(log, &format!("{what}: {device} didn't open"));
         }
+    }
+    if !settings.mic {
+        step(log, "the microphone is off (turn on Microphone in the tray menu, or mic=true in settings)");
     }
     let mut absent = Vec::new();
     if settings.computer_sound && !opened.contains(&COMPUTER) {
@@ -357,7 +388,11 @@ fn working_sound(ffmpeg: &Path, settings: &Settings) -> (Vec<Vec<String>>, Optio
     }
     let note = (!absent.is_empty()).then(|| {
         let hint = if !absent.contains(&COMPUTER) {
-            ""
+            if cfg!(target_os = "macos") {
+                " Allow the microphone for Jace Record in System Settings, Privacy & Security."
+            } else {
+                " Is a microphone plugged in and turned on?"
+            }
         } else if cfg!(target_os = "macos") {
             " macOS only shares it through an extra sound device such as BlackHole."
         } else if cfg!(windows) {
@@ -367,6 +402,9 @@ fn working_sound(ffmpeg: &Path, settings: &Settings) -> (Vec<Vec<String>>, Optio
         };
         format!("Recording without {}.{hint}", absent.join(" or "))
     });
+    if let Some(n) = &note {
+        step(log, n);
+    }
     (ok, note)
 }
 
@@ -515,7 +553,7 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
     step(&log, &format!("ffmpeg: {}", ffmpeg.display()));
     let enc = encoder(&ffmpeg);
     step(&log, &format!("encoder: {}", enc.args.get(1).map(String::as_str).unwrap_or("?")));
-    let (sound, sound_note) = working_sound(&ffmpeg, settings);
+    let (sound, sound_note) = working_sound(&ffmpeg, settings, &log);
     step(&log, &format!("sound inputs: {}", sound.len()));
     let fps = settings.fps.to_string();
 
