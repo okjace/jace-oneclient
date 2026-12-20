@@ -219,4 +219,8 @@ jobs:
         run: |
           head -1 e2e/run/e2e-result.txt | grep -qx PASS
           grep -q 'chose VIP rank in the preview menu' /tmp/server.log
-          if [ -s /tmp/srv/plugins/Geyser-Spigot.jar ]; then grep -q 'Geyser-Spigot\] Done' /tmp/server.log || grep -qi 'geyser.*started' /tmp/server.log; fi
+          # Geyser is reported, not required: its newest build (2.12.2-b1346) doesn't start on 26.4 yet
+          if [ -s /tmp/srv/plugins/Geyser-Spigot.jar ]; then
+            if grep -q 'Geyser-Spigot\] Done' /tmp/server.log || grep -qi 'geyser.*started' /tmp/server.log; then echo "Geyser started"
+            else echo "::warning::Geyser didn't start on $MC"; fi
+          fi
