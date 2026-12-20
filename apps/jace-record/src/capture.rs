@@ -236,6 +236,18 @@ fn candidates() -> Vec<Encoder> {
     list
 }
 
+/// Whether this ffmpeg takes `-thread_queue_size` on an input (FFmpeg 9 and later only take it
+/// on outputs, and refuse to start if it's given on an input).
+fn input_queues(ffmpeg: &Path) -> bool {
+    static TAKES: OnceLock<bool> = OnceLock::new();
+    *TAKES.get_or_init(|| {
+        let mut cmd = Command::new(ffmpeg);
+        cmd.args(["-hide_banner", "-loglevel", "error", "-thread_queue_size", "64"])
+            .args(["-f", "lavfi", "-i", "color=c=black:s=32x32:r=5:d=0.2", "-f", "null", "-"]);
+        succeeds(&mut cmd)
+    })
+}
+
 /// The first encoder that works here (tried once, on a tiny clip).
 fn encoder(ffmpeg: &Path) -> Encoder {
     static PICKED: OnceLock<Encoder> = OnceLock::new();
@@ -560,8 +572,6 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
         #[cfg(not(target_os = "linux"))]
         let (w, h) = (1920, 1080);
         vec![
-            "-thread_queue_size".into(),
-            "512".into(),
             "-f".into(),
             "rawvideo".into(),
             "-pixel_format".into(),
@@ -575,7 +585,7 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
         ]
     } else if cfg!(target_os = "linux") {
         let display = std::env::var("DISPLAY").map_err(|_| "No screen to record: neither Wayland nor X11 is running.")?;
-        strings(&["-thread_queue_size", "512", "-f", "x11grab", "-framerate", &fps, "-draw_mouse", "1", "-i", &display])
+        strings(&["-f", "x11grab", "-framerate", &fps, "-draw_mouse", "1", "-i", &display])
     } else if cfg!(windows) {
         // Desktop Duplication when this ffmpeg has it (lighter), else GDI
         let mut probe = Command::new(&ffmpeg);
@@ -583,7 +593,7 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
         if succeeds(&mut probe) {
             vec!["-f".into(), "lavfi".into(), "-i".into(), format!("ddagrab=framerate={fps},hwdownload,format=bgra")]
         } else {
-            strings(&["-thread_queue_size", "512", "-f", "gdigrab", "-framerate", &fps, "-draw_mouse", "1", "-i", "desktop"])
+            strings(&["-f", "gdigrab", "-framerate", &fps, "-draw_mouse", "1", "-i", "desktop"])
         }
     } else {
         // macOS: the first screen in avfoundation's list
@@ -597,33 +607,41 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
                 l[a + 1..a + b].parse::<u32>().ok()
             })
             .ok_or("macOS didn't offer the screen. Allow Screen Recording for Jace Record in System Settings, Privacy & Security.")?;
-        strings(&["-thread_queue_size", "512", "-f", "avfoundation", "-capture_cursor", "1", "-framerate", &fps, "-i", &format!("{screen}:none")])
+        strings(&["-f", "avfoundation", "-capture_cursor", "1", "-framerate", &fps, "-i", &format!("{screen}:none")])
     };
 
     // What to try, best first. One that fails in its first seconds (an encoder or a sound
     // input that won't open) moves on to the next, so a recording still saves.
+    // Bigger input queues (fewer dropped frames when busy), where this ffmpeg takes them.
+    let queue = input_queues(&ffmpeg);
     let plain = candidates().pop().expect("x264 is always listed");
-    let mut tries: Vec<(Encoder, Vec<Vec<String>>)> = vec![(enc.clone(), sound.clone())];
+    // (encoder, sound inputs, input queues)
+    let mut tries: Vec<(Encoder, Vec<Vec<String>>, bool)> = vec![(enc.clone(), sound.clone(), queue)];
     if !sound.is_empty() {
-        tries.push((enc.clone(), Vec::new()));
+        tries.push((enc.clone(), Vec::new(), queue));
     }
     if enc.args != plain.args {
-        tries.push((plain.clone(), sound.clone()));
+        tries.push((plain.clone(), sound.clone(), queue));
         if !sound.is_empty() {
-            tries.push((plain.clone(), Vec::new()));
+            tries.push((plain.clone(), Vec::new(), queue));
         }
+    }
+    if queue {
+        // the plainest command there is: x264, the picture only, no extra options
+        tries.push((plain.clone(), Vec::new(), false));
     }
 
     let mut started: Option<(Running, usize)> = None;
     let mut first_error = String::new();
-    for (i, (enc, sound)) in tries.iter().enumerate() {
+    for (i, (enc, sound, queue)) in tries.iter().enumerate() {
         if i > 0 {
             step(
                 &log,
                 &format!(
-                    "trying again with {}{}",
+                    "trying again with {}{}{}",
                     enc.args.get(1).map(String::as_str).unwrap_or("?"),
-                    if sound.is_empty() { " and no sound" } else { "" }
+                    if sound.is_empty() { " and no sound" } else { "" },
+                    if *queue { "" } else { " and no extra options" }
                 ),
             );
         }
@@ -634,6 +652,9 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
         let mut cmd = Command::new(&ffmpeg);
         cmd.args(["-hide_banner", "-loglevel", "warning", "-y"]);
         cmd.args(&enc.before);
+        if *queue {
+            cmd.args(["-thread_queue_size", "512"]);
+        }
         cmd.args(&video_input);
         #[cfg(target_os = "linux")]
         if let (Some(screen), Some(gst)) = (cast.as_mut(), gst.as_ref()) {
@@ -652,7 +673,10 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
         }
         for input in sound {
             // room for a few seconds of sound, so a busy moment doesn't drop any
-            cmd.args(["-thread_queue_size", "1024"]).args(input);
+            if *queue {
+                cmd.args(["-thread_queue_size", "1024"]);
+            }
+            cmd.args(input);
         }
         let mut graph = format!("[0:v]{}[v]", enc.filter);
         match sound.len() {
