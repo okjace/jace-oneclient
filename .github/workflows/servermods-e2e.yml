@@ -126,7 +126,17 @@ jobs:
           mkdir -p e2e/run/mods /tmp/shots
           cp e2e/build/hotwire/*.jar e2e/run/mods/
           ( while true; do import -window root /tmp/shots/$(date +%H%M%S).png 2>/dev/null; sleep 3; done ) &
-          timeout 1500 ./gradlew -p e2e runClient -PserverModsJar=$SERVER_MODS_JAR --no-daemon > /tmp/client.log 2>&1 || echo "client exited with $?"
+          ./gradlew -p e2e runClient -PserverModsJar=$SERVER_MODS_JAR --no-daemon > /tmp/client.log 2>&1 &
+          game=$!
+          # stop early when the game can't open a window, or after 20 minutes
+          for i in $(seq 1 600); do
+            kill -0 $game 2>/dev/null || break
+            if grep -q 'Failed to create backend OpenGL' /tmp/client.log; then echo "the game couldn't open a window"; sleep 5; break; fi
+            sleep 2
+          done
+          pkill -f 'net.fabricmc.devlaunchinjector' || true
+          kill $game 2>/dev/null || true
+          wait $game || echo "client exited with $?"
           echo "---- result"; cat e2e/run/e2e-result.txt || echo "no result file"
       - name: What the server and the pack host saw
         if: always()
