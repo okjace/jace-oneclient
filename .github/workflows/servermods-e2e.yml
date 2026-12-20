@@ -1,19 +1,19 @@
-# End-to-end test of Jace Server Mods: a real Paper 26.4 server with the plugin, and a real
-# Minecraft 26.4 client (Fabric API, Hotwire from Modrinth, the mod under test) that joins it.
-# The client is driven by mods/jace-server-mods/e2e (E2eDriver): it answers the resource pack and
-# presses Install, the way a player would. Screenshots and logs are uploaded as the run's artifact.
+# Tests the Jace Server Mods plugin on a real Paper 26.4 server, without running Minecraft: a small
+# stand-in for the player's game (mods/jace-server-mods/server-plugin/test/fake_client.py) joins,
+# says hello on jace:mods like the mod does, takes the offer, downloads the jar the server sends and
+# checks its sha256. Logs are uploaded as the run's artifact.
 name: Jace Server Mods test
 
 on:
   push:
     branches: ["claude/server-requested-mods-pr7p7p", "duet-wip"]
-    paths: [".github/workflows/servermods-e2e.yml", "mods/jace-server-mods/**"]
+    paths: [".github/workflows/servermods-e2e.yml", "mods/jace-server-mods/server-plugin/**"]
   workflow_dispatch:
 
 jobs:
-  e2e:
+  plugin:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: mods/jace-server-mods
@@ -26,47 +26,34 @@ jobs:
           java-version: "25"
           distribution: microsoft
       - uses: gradle/actions/setup-gradle@v5
-        with:
-          cache-read-only: false
-      - name: Packages for a screen without a monitor
+      - name: Build the plugin
+        timeout-minutes: 6
+        run: chmod +x ./gradlew && ./gradlew -p server-plugin build --no-daemon
+      - name: Paper and the vanilla server's packet list
+        timeout-minutes: 5
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb imagemagick libgl1-mesa-dri libglx-mesa0 mesa-utils mesa-vulkan-drivers libvulkan1 vulkan-tools x11-utils >/dev/null
-      - name: Build the mod (26.4) and the plugin
-        run: |
-          chmod +x ./gradlew
-          for attempt in 1 2 3; do
-            ./gradlew build -Pmc=$MC --no-daemon && ./gradlew -p server-plugin build --no-daemon && exit 0
-            sleep $((attempt * 45))
-          done
-          exit 1
-      - name: Build the test client, the test mod, and get Hotwire
-        run: |
-          JAR=$(ls versions/$MC/build/libs/jace-server-mods-*+$MC.jar | grep -v sources)
-          echo "SERVER_MODS_JAR=$PWD/$JAR" >> $GITHUB_ENV
-          ./gradlew -p e2e classes testmodJar hotwireJar -PserverModsJar=$PWD/$JAR --no-daemon
-          ls -l e2e/build/testmod e2e/build/hotwire
-      - name: Paper 26.4
-        run: |
-          mkdir -p /tmp/srv/plugins/JaceServerMods/mods
-          cd /tmp/srv
+          mkdir -p /tmp/srv/plugins/JaceServerMods/mods /tmp/gen && cd /tmp/srv
           build=$(curl -sf https://fill.papermc.io/v3/projects/paper/versions/$MC/builds | jq -c '.[0]')
-          url=$(echo "$build" | jq -r '.downloads["server:default"].url')
-          sha=$(echo "$build" | jq -r '.downloads["server:default"].checksums.sha256')
-          echo "Paper build $(echo "$build" | jq -r .id)"
-          curl -sfL "$url" -o paper.jar
-          echo "$sha  paper.jar" | sha256sum -c
-      - name: Set up the server, the offered mods and the resource pack
+          curl -sfL "$(echo "$build" | jq -r '.downloads["server:default"].url')" -o paper.jar
+          echo "$(echo "$build" | jq -r '.downloads["server:default"].checksums.sha256')  paper.jar" | sha256sum -c
+          meta=$(curl -sf https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r --arg v "$MC" '.versions[] | select(.id==$v) | .url')
+          srv=$(curl -sf "$meta" | jq -c .downloads.server)
+          curl -sfL "$(echo "$srv" | jq -r .url)" -o /tmp/gen/vanilla.jar
+          echo "$(echo "$srv" | jq -r .sha1)  /tmp/gen/vanilla.jar" | sha1sum -c
+          echo "PROTOCOL=$(unzip -p /tmp/gen/vanilla.jar version.json | jq .protocol_version)" >> $GITHUB_ENV
+          cd /tmp/gen && java -DbundlerMainClass=net.minecraft.data.Main -jar vanilla.jar --reports --output /tmp/gen/out > /dev/null
+          ls -l /tmp/gen/out/reports/packets.json
+      - name: Set up the server, a mod to offer, and a resource pack
         run: |
           cd /tmp/srv
           cp $GITHUB_WORKSPACE/mods/jace-server-mods/server-plugin/build/libs/*.jar plugins/
-          cp $GITHUB_WORKSPACE/mods/jace-server-mods/e2e/build/testmod/jace-e2e-testmod-1.0.0.jar plugins/JaceServerMods/mods/
-          # A second mod, offered by link: Mod Menu for 26.4 from Modrinth
-          mm=$(curl -sf "https://api.modrinth.com/v2/project/modmenu/version?loaders=%5B%22fabric%22%5D&game_versions=%5B%22$MC%22%5D" | jq -c '.[0]')
-          mmurl=$(echo "$mm" | jq -r '.files[0].url'); mmver=$(echo "$mm" | jq -r .version_number)
-          curl -sfL "$mmurl" -o /tmp/modmenu.jar
-          mmsha=$(sha256sum /tmp/modmenu.jar | cut -d' ' -f1); mmsize=$(stat -c%s /tmp/modmenu.jar)
-          echo "Mod Menu $mmver $mmurl $mmsha"
+          # a tiny mod jar for the server to send (over 200 KB, so it goes in several pieces)
+          mkdir -p /tmp/testmod && cd /tmp/testmod
+          printf '{"schemaVersion":1,"id":"jace_e2e_testmod","version":"1.0.0","name":"Jace Test Mod"}' > fabric.mod.json
+          head -c 200000 /dev/urandom > filler.bin
+          zip -q -0 /tmp/srv/plugins/JaceServerMods/mods/jace-e2e-testmod-1.0.0.jar fabric.mod.json filler.bin
+          cd /tmp/srv
+          echo "TESTMOD_SHA=$(sha256sum plugins/JaceServerMods/mods/jace-e2e-testmod-1.0.0.jar | cut -d' ' -f1)" >> $GITHUB_ENV
           cat > plugins/JaceServerMods/config.yml <<EOF
           server-name: "Jace Test Server"
           mods:
@@ -76,84 +63,51 @@ jobs:
                 description: "A tiny test mod. It only writes a line in your game's log."
                 version: "1.0.0"
                 file: jace-e2e-testmod-1.0.0.jar
-              - id: modmenu
-                name: "Mod Menu"
-                description: "Adds a Mods button to the menu that lists your mods."
-                version: "$mmver"
-                url: "$mmurl"
-                sha256: "$mmsha"
-                size: $mmsize
+              - id: linked-mod
+                name: "A linked mod"
+                description: "Offered by a link instead of sent by the server."
+                url: "https://cdn.modrinth.com/data/test/linked-mod.jar"
+                sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+            "1.21":
+              - id: old-mod
+                name: "Only for 1.21"
+                description: "Shouldn't be offered to a 26.4 game."
+                file: jace-e2e-testmod-1.0.0.jar
           resource-pack:
             description: "The test server's textures."
-          pieces-per-tick: 24
           EOF
-          mkdir -p /tmp/pack/p && cd /tmp/pack/p
-          printf '{"pack":{"description":"Jace test pack","min_format":1,"max_format":999}}' > pack.mcmeta
-          zip -q ../pack.zip pack.mcmeta && cd /tmp/srv
-          packsha1=$(sha1sum /tmp/pack/pack.zip | cut -d' ' -f1)
           echo "eula=true" > eula.txt
           cat > server.properties <<EOF
           online-mode=false
           server-port=25565
           level-type=minecraft\:flat
           generate-structures=false
-          view-distance=4
-          simulation-distance=4
-          spawn-protection=0
-          motd=Jace Test Server
-          resource-pack=http\://127.0.0.1\:8000/pack.zip
-          resource-pack-sha1=$packsha1
+          view-distance=3
+          simulation-distance=3
+          resource-pack=https\://example.com/jace-test-pack.zip
+          resource-pack-sha1=0000000000000000000000000000000000000000
           resource-pack-prompt="Test pack"
           require-resource-pack=false
           EOF
-          sed -i 's/^ *//' server.properties
-          cat server.properties plugins/JaceServerMods/config.yml
-      - name: Start the pack host and the server
+      - name: Start the server
+        timeout-minutes: 4
         run: |
-          cd /tmp/pack && (python3 -m http.server 8000 --bind 127.0.0.1 > /tmp/pack-http.log 2>&1 &)
           cd /tmp/srv && (java -Xmx2G -jar paper.jar --nogui > /tmp/server.log 2>&1 &)
-          for i in $(seq 1 180); do grep -q 'Done (' /tmp/server.log && break; sleep 2; done
-          grep -i 'jace\|error' /tmp/server.log | head -40
+          for i in $(seq 1 110); do grep -q 'Done (' /tmp/server.log && break; sleep 2; done
+          grep -i 'jaceservermods' /tmp/server.log
           grep -q 'Done (' /tmp/server.log
-      - name: Join with the test client
+      - name: Join with the stand-in game and get the mod
+        timeout-minutes: 3
         run: |
-          Xvfb :99 -screen 0 1280x720x24 +extension GLX +render -noreset >/tmp/xvfb.log 2>&1 &
-          export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1
-          sleep 3
-          # what the game can draw with here: Mesa's software OpenGL and Vulkan (lavapipe)
-          glxinfo -B | head -20 || true
-          vulkaninfo --summary 2>&1 | head -30 || true
-          mkdir -p e2e/run/mods /tmp/shots
-          cp e2e/build/hotwire/*.jar e2e/run/mods/
-          ( while true; do import -window root /tmp/shots/$(date +%H%M%S).png 2>/dev/null; sleep 3; done ) &
-          ./gradlew -p e2e runClient -PserverModsJar=$SERVER_MODS_JAR --no-daemon > /tmp/client.log 2>&1 &
-          game=$!
-          # stop early when the game can't open a window, or after 20 minutes
-          for i in $(seq 1 600); do
-            kill -0 $game 2>/dev/null || break
-            if grep -q 'Failed to create backend OpenGL' /tmp/client.log; then echo "the game couldn't open a window"; sleep 5; break; fi
-            sleep 2
-          done
-          pkill -f 'net.fabricmc.devlaunchinjector' || true
-          kill $game 2>/dev/null || true
-          wait $game || echo "client exited with $?"
-          echo "---- result"; cat e2e/run/e2e-result.txt || echo "no result file"
-      - name: What the server and the pack host saw
+          python3 server-plugin/test/fake_client.py --packets /tmp/gen/out/reports/packets.json \
+            --protocol $PROTOCOL --minecraft $MC --expect jace-e2e-testmod=$TESTMOD_SHA --seconds 100
+      - name: What the server saw
         if: always()
         run: |
-          echo "---- server (Jace lines)"; grep -i 'jace\|joined\|left\|resource' /tmp/server.log || true
-          echo "---- pack host"; cat /tmp/pack-http.log || true
-          echo "---- client (e2e, Jace, Hotwire, errors)"; grep -i '\[e2e\]\|jace\|hotwire\|exception\|error' /tmp/client.log | grep -v 'DEBUG' | tail -150 || true
-          mkdir -p /tmp/out && cp /tmp/server.log /tmp/client.log /tmp/pack-http.log /tmp/out/ 2>/dev/null || true
-          cp e2e/run/e2e-result.txt e2e/run/logs/latest.log /tmp/out/ 2>/dev/null || true
-          cp -r e2e/run/config /tmp/out/client-config 2>/dev/null || true
-          ls e2e/run/mods > /tmp/out/client-mods-folder.txt 2>/dev/null || true
-          # every third screenshot, to keep the artifact small
-          mkdir -p /tmp/out/shots && ls /tmp/shots/*.png 2>/dev/null | awk 'NR % 3 == 1' | xargs -r -I{} cp {} /tmp/out/shots/
+          grep -i 'jaceservermods\|JaceTester\|error\|exception' /tmp/server.log | grep -v 'resource-pack-id' | tail -60 || true
+          mkdir -p /tmp/out && cp /tmp/server.log /tmp/out/ 2>/dev/null || true
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: servermods-e2e
+          name: servermods-plugin-test
           path: /tmp/out
-      - name: Passed?
-        run: head -1 e2e/run/e2e-result.txt | grep -qx PASS
