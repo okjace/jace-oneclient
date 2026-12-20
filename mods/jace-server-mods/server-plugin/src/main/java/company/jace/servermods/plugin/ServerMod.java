@@ -9,7 +9,11 @@ import com.google.gson.JsonObject;
  * set, the server sends it) or an https link (url is set, the player's game downloads it).
  */
 record ServerMod(String id, String name, String description, String version, Path file, String url,
-		String sha256, long size) {
+		String sha256, long size, String modId) {
+
+	ServerMod(String id, String name, String description, String version, Path file, String url, String sha256, long size) {
+		this(id, name, description, version, file, url, sha256, size, "");
+	}
 
 	boolean fromServer() {
 		return file != null;
@@ -26,6 +30,8 @@ record ServerMod(String id, String name, String description, String version, Pat
 		json.addProperty("size", size);
 		json.addProperty("sha256", sha256);
 		if (url != null) json.addProperty("url", url);
+		// the Fabric mod id inside, when known, so a game that already has it isn't asked again
+		if (modId != null && !modId.isEmpty()) json.addProperty("modId", modId);
 		return json;
 	}
 

@@ -8,8 +8,8 @@ website: https://github.com/okjace/jace-oneclient
 folia-supported: false
 commands:
   jaceservermods:
-    description: Reloads the config, or lists what each Minecraft version is offered.
-    usage: /jaceservermods <reload|list>
+    description: Reloads the config, lists what each Minecraft version is offered, or opens a sample menu.
+    usage: /jaceservermods <reload|list|preview [player]>
     permission: jaceservermods.admin
     aliases: [jsm]
 permissions:

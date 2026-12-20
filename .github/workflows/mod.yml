@@ -4,13 +4,13 @@
 # each Minecraft version in mods/jace-record/versions.
 # The `small` job builds the small mods (Jace Social HUD, Jace Server Mods),
 # one jar for each Minecraft version in mods/<name>/versions, each its own artifact.
-# The `server-plugin` job builds Jace Server Mods' server plugin (Paper and Spigot), for server
-# owners to download from the run's Artifacts (it isn't part of the app).
+# The `server-plugin` job builds Jace Server Mods' server plugin (Paper and Spigot), with Jace Real
+# Menus (mods/jace-real-menus, one jar per version) inside it for the plugin to offer.
 name: Jace Menus mod
 
 on:
   pull_request:
-    paths: ["mods/jace-menus/**", "mods/jace-record/**", "mods/jace-social/**", "mods/jace-social-hud/**", "mods/jace-server-mods/**", ".github/workflows/mod.yml"]
+    paths: ["mods/jace-menus/**", "mods/jace-record/**", "mods/jace-social/**", "mods/jace-social-hud/**", "mods/jace-server-mods/**", "mods/jace-real-menus/**", ".github/workflows/mod.yml"]
   workflow_dispatch:
   workflow_call:
 
@@ -209,8 +209,10 @@ jobs:
       - run: chmod +x ./gradlew
       - name: Build
         run: |
+          chmod +x ../jace-real-menus/gradlew
           for attempt in 1 2 3 4; do
-            ./gradlew -p server-plugin build --no-daemon && exit 0
+            (cd ../jace-real-menus && ./gradlew build --no-daemon) && ./gradlew -p server-plugin build --no-daemon \
+              && unzip -l server-plugin/build/libs/jace-server-mods-plugin-*.jar | grep real-menus/ && exit 0
             echo "build failed (attempt $attempt), retrying in $((attempt * 45))s"
             sleep $((attempt * 45))
           done

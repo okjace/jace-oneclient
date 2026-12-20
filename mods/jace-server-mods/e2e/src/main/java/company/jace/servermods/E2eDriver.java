@@ -45,6 +45,9 @@ public final class E2eDriver implements ClientModInitializer {
 	private boolean packAsked;
 	private boolean done;
 	private final List<String> order = new ArrayList<>();
+	private boolean menuSeen;
+	private boolean menuClicked;
+	private boolean asChest;
 	private int current;
 
 	@Override
@@ -236,14 +239,126 @@ public final class E2eDriver implements ClientModInitializer {
 				if (!held()) return;
 				note("screen at the end: " + screenName());
 				note("restart asked for: " + Session.restartFor());
+				if (!FabricLoader.getInstance().isModLoaded("jace_real_menus")) {
+					note("Jace Real Menus isn't in this game, so no menu test");
+					check();
+					return;
+				}
+				Mc.setScreen(null);
+				try {
+					// the workflow sees this and has the server open its preview menu for us
+					Files.writeString(FabricLoader.getInstance().getGameDir().resolve("e2e-menu-ready"),
+							Minecraft.getInstance().player.getName().getString());
+					note("asked the server for its preview menu");
+				} catch (IOException e) {
+					note("FAIL: couldn't ask for the preview menu: " + e);
+				}
+				to(6);
+			}
+			case 6 -> { // waiting for the preview menu to open as a real menu
+				Screen s = Mc.screen();
+				if (s != null && s.getClass().getName().endsWith("realmenus.MenuScreen")) {
+					note("the preview menu opened as a real menu, titled \"" + s.getTitle().getString() + "\"");
+					menuSeen = true;
+					to(7);
+				} else if (s != null && s.getClass().getName().endsWith("ContainerScreen") && ticks - since > 20 * 5) {
+					note("FAIL: the preview menu stayed a chest (" + s.getClass().getName() + ")");
+					check();
+				} else if (ticks - since > 20 * 90) {
+					note("FAIL: the preview menu never opened (screen " + screenName() + ")");
+					check();
+				}
+			}
+			case 7 -> { // held for a screenshot, then click VIP rank the way a mouse click on its card does
+				if (ticks - since == 60) shot("4-real-menu");
+				if (!held()) return;
+				Screen s = Mc.screen();
+				Object vip = hit(s, 10);
+				if (vip == null) {
+					note("FAIL: no card for slot 10 (VIP rank) on the real menu");
+					check();
+					return;
+				}
+				press(s, vip);
+				note("clicked VIP rank on the real menu");
+				menuClicked = true;
+				to(8);
+			}
+			case 8 -> { // then Show as chest
+				if (ticks - since < 40) return;
+				Screen s = Mc.screen();
+				Object keep = hit(s, -1);
+				if (keep == null) {
+					note("FAIL: no Show as chest button (screen " + screenName() + ")");
+					check();
+					return;
+				}
+				press(s, keep);
+				to(9);
+			}
+			case 9 -> { // the same window as a chest
+				if (ticks - since == 30) {
+					note("after Show as chest the screen is " + screenName());
+					asChest = Mc.screen() != null && Mc.screen().getClass().getName().endsWith("ContainerScreen");
+					shot("5-shown-as-chest");
+				}
+				if (!held()) return;
+				if (Minecraft.getInstance().player != null) Minecraft.getInstance().player.closeContainer();
 				check();
 			}
 			default -> {}
 		}
 	}
 
+	/** The real menu's clickable area for a slot (-1: Show as chest), read from MenuScreen.hits. */
+	private static Object hit(Screen screen, int slot) {
+		try {
+			java.lang.reflect.Field f = screen.getClass().getDeclaredField("hits");
+			f.setAccessible(true);
+			for (Object h : (List<?>) f.get(screen)) {
+				Method m = h.getClass().getDeclaredMethod("slot");
+				m.setAccessible(true);
+				Object s = m.invoke(h);
+				if (slot < 0 ? s == null : s != null && ((net.minecraft.world.inventory.Slot) s).index == slot) return h;
+			}
+		} catch (ReflectiveOperationException | RuntimeException e) {
+			LOG.warn("[e2e] couldn't read the real menu", e);
+		}
+		return null;
+	}
+
+	/** A left click in the middle of that area, through the screen's own click handling. */
+	private static void press(Screen screen, Object hit) {
+		try {
+			int[] box = new int[4];
+			String[] names = {"x", "y", "w", "h"};
+			for (int i = 0; i < 4; i++) {
+				Method m = hit.getClass().getDeclaredMethod(names[i]);
+				m.setAccessible(true);
+				box[i] = (int) m.invoke(hit);
+			}
+			Method press = screen.getClass().getDeclaredMethod("press", double.class, double.class, int.class);
+			press.setAccessible(true);
+			press.invoke(screen, box[0] + box[2] / 2.0, box[1] + box[3] / 2.0, 0);
+		} catch (ReflectiveOperationException | RuntimeException e) {
+			LOG.warn("[e2e] couldn't click the real menu", e);
+		}
+	}
+
 	private void check() {
 		boolean ok = true;
+		if (FabricLoader.getInstance().isModLoaded("jace_real_menus")) {
+			Session.ModState real = mod("jace-real-menus");
+			note("Jace Real Menus offered: " + (real != null) + (real != null ? ", state " + real.state : ""));
+			if (real == null || real.state != Session.State.ALREADY) {
+				note("FAIL: Jace Real Menus should be offered, and known as already in the game");
+				ok = false;
+			}
+			if (!menuSeen || !menuClicked || !asChest) {
+				note("FAIL: real menu test: opened " + menuSeen + ", clicked " + menuClicked + ", shown as chest " + asChest);
+				ok = false;
+			}
+		}
 		Session.ModState test = mod(TESTMOD);
 		if (test == null) {
 			note("FAIL: the test mod wasn't offered");

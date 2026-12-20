@@ -1,7 +1,9 @@
-# In-game test of Jace Server Mods (run by hand; slow): a real Paper 26.4 server with the plugin,
-# and a real Minecraft 26.4 client (Fabric API, Hotwire from Modrinth, the mod under test) joins it.
-# The client is driven by mods/jace-server-mods/e2e (E2eDriver): it answers the resource pack and
-# presses Install, the way a player would. Screenshots and logs are uploaded as the run's artifact.
+# In-game test of Jace Server Mods (run by hand; slow): a real Purpur 26.4 server (what Jace's server
+# moves to) with the plugin and Geyser, and a real Minecraft 26.4 client (Fabric API, Hotwire from
+# Modrinth, the mod under test, and Jace Real Menus as if installed earlier) joins it. The server
+# sends Jace's own resource pack. The client is driven by mods/jace-server-mods/e2e (E2eDriver): it
+# answers the resource pack and presses Install, the way a player would, then has the server open
+# its preview menu and uses it as a real menu. Screenshots and logs are uploaded as the run's artifact.
 name: Jace Server Mods in-game test
 
 on:
@@ -32,30 +34,44 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb imagemagick libgl1-mesa-dri libglx-mesa0 mesa-utils mesa-vulkan-drivers libvulkan1 vulkan-tools x11-utils >/dev/null
-      - name: Build the mod (26.4) and the plugin
+      - name: Build Jace Real Menus (every version), the mod (26.4) and the plugin
         run: |
-          chmod +x ./gradlew
+          chmod +x ./gradlew ../jace-real-menus/gradlew
           for attempt in 1 2 3; do
-            ./gradlew build -Pmc=$MC --no-daemon && ./gradlew -p server-plugin build --no-daemon && exit 0
+            (cd ../jace-real-menus && ./gradlew build --no-daemon) && ./gradlew build -Pmc=$MC --no-daemon \
+              && ./gradlew -p server-plugin build --no-daemon && exit 0
             sleep $((attempt * 45))
           done
           exit 1
+      - name: The plugin jar, readable from the log
+        run: |
+          jar=$(ls server-plugin/build/libs/jace-server-mods-plugin-*.jar)
+          unzip -l "$jar" | grep -i 'real-menus\|plugin.yml'
+          sha256sum "$jar"
+          echo "JAR-BEGIN $(basename "$jar")"; base64 -w 76 "$jar"; echo "JAR-END"
       - name: Build the test client, the test mod, and get Hotwire
         run: |
           JAR=$(ls versions/$MC/build/libs/jace-server-mods-*+$MC.jar | grep -v sources)
           echo "SERVER_MODS_JAR=$PWD/$JAR" >> $GITHUB_ENV
           ./gradlew -p e2e classes testmodJar hotwireJar -PserverModsJar=$PWD/$JAR --no-daemon
           ls -l e2e/build/testmod e2e/build/hotwire
-      - name: Paper 26.4
+      - name: Purpur 26.4 and Geyser
         run: |
           mkdir -p /tmp/srv/plugins/JaceServerMods/mods
           cd /tmp/srv
-          build=$(curl -sf https://fill.papermc.io/v3/projects/paper/versions/$MC/builds | jq -c '.[0]')
-          url=$(echo "$build" | jq -r '.downloads["server:default"].url')
-          sha=$(echo "$build" | jq -r '.downloads["server:default"].checksums.sha256')
-          echo "Paper build $(echo "$build" | jq -r .id)"
-          curl -sfL "$url" -o paper.jar
-          echo "$sha  paper.jar" | sha256sum -c
+          build=$(curl -sf https://api.purpurmc.org/v2/purpur/$MC/latest)
+          echo "Purpur $MC build $(echo "$build" | jq -r .build)"
+          curl -sfL https://api.purpurmc.org/v2/purpur/$MC/latest/download -o paper.jar
+          echo "$(echo "$build" | jq -r .md5)  paper.jar" | md5sum -c
+          g=$(curl -sf https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest)
+          echo "Geyser $(echo "$g" | jq -r '.version + " build " + (.build|tostring)')"
+          curl -sfL https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest/downloads/spigot -o plugins/Geyser-Spigot.jar
+          echo "$(echo "$g" | jq -r .downloads.spigot.sha256)  plugins/Geyser-Spigot.jar" | sha256sum -c
+          for v in 26.4 26.4.1; do
+            meta=$(curl -sf https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r --arg v "$v" '.versions[] | select(.id==$v) | .url')
+            [ -n "$meta" ] && curl -sfL "$(curl -sf "$meta" | jq -r .downloads.server.url)" -o /tmp/vanilla-$v.jar \
+              && echo "$v protocol $(unzip -p /tmp/vanilla-$v.jar version.json | jq .protocol_version)"
+          done
       - name: Set up the server, the offered mods and the resource pack
         run: |
           cd /tmp/srv
@@ -67,9 +83,15 @@ jobs:
           curl -sfL "$mmurl" -o /tmp/modmenu.jar
           mmsha=$(sha256sum /tmp/modmenu.jar | cut -d' ' -f1); mmsize=$(stat -c%s /tmp/modmenu.jar)
           echo "Mod Menu $mmver $mmurl $mmsha"
-          mkdir -p /tmp/pack/p && cd /tmp/pack/p
-          printf '{"pack":{"description":"Jace test pack","min_format":1,"max_format":999}}' > pack.mcmeta
-          zip -q ../pack.zip pack.mcmeta && cd /tmp/srv
+          # Jace's own server resource pack (the one JaceCore sends), served from here
+          mkdir -p /tmp/pack/p
+          if ! curl -sf -m 60 https://mcplay.jace.company:25568/pack/jace-14958f7061be.zip -o /tmp/pack/pack.zip; then
+            echo "couldn't get Jace's pack; using a stand-in"
+            cd /tmp/pack/p && printf '{"pack":{"description":"Jace test pack","min_format":1,"max_format":999}}' > pack.mcmeta
+            zip -q ../pack.zip pack.mcmeta
+          fi
+          unzip -p /tmp/pack/pack.zip pack.mcmeta; echo
+          cd /tmp/srv
           packsha1=$(sha1sum /tmp/pack/pack.zip | cut -d' ' -f1)
           # the pack goes in the plugin's config, not server.properties, so it's asked on one screen with the mods
           cat > plugins/JaceServerMods/config.yml <<EOF
@@ -106,6 +128,9 @@ jobs:
           motd=Jace Test Server
           white-list=false
           enforce-whitelist=false
+          enable-rcon=true
+          rcon.port=25575
+          rcon.password=jace-e2e
           EOF
           sed -i 's/^ *//' server.properties
           cat server.properties plugins/JaceServerMods/config.yml
@@ -128,13 +153,30 @@ jobs:
           # a fresh game would stop on Minecraft's first-run accessibility screen
           printf 'onboardAccessibility:false\nskipMultiplayerWarning:true\njoinedFirstServer:true\ntutorialStep:none\n' > e2e/run/options.txt
           cp e2e/build/hotwire/*.jar e2e/run/mods/
+          # Jace Real Menus as if the player installed it when the server offered it before
+          cp $(ls ../jace-real-menus/versions/$MC/build/libs/jace-real-menus-*.jar | grep -v sources) e2e/run/mods/
           ( while true; do import -window root /tmp/shots/$(date +%H%M%S).png 2>/dev/null; sleep 3; done ) &
           ./gradlew -p e2e runClient -PserverModsJar=$SERVER_MODS_JAR --no-daemon > /tmp/client.log 2>&1 &
           game=$!
           # stop early when the game can't open a window, or after 10 minutes
+          asked=""
           for i in $(seq 1 300); do
             kill -0 $game 2>/dev/null || break
             if grep -q 'Failed to create backend OpenGL' /tmp/client.log; then echo "the game couldn't open a window"; sleep 5; break; fi
+            # the driver is ready for the menu: have the server open its preview menu for that player
+            if [ -z "$asked" ] && [ -f e2e/run/e2e-menu-ready ]; then
+              asked=1
+              python3 - "jsm preview $(cat e2e/run/e2e-menu-ready)" <<'PY'
+          import socket, struct, sys
+          def pkt(i, t, body):
+              b = struct.pack('<ii', i, t) + body.encode() + b'\0\0'
+              return struct.pack('<i', len(b)) + b
+          s = socket.create_connection(('127.0.0.1', 25575), timeout=10)
+          s.sendall(pkt(1, 3, 'jace-e2e')); s.recv(4096)
+          s.sendall(pkt(2, 2, sys.argv[1])); r = s.recv(4096)
+          print('rcon:', sys.argv[1], '->', r[12:-2].decode(errors='replace'))
+          PY
+            fi
             sleep 2
           done
           pkill -f 'net.fabricmc.devlaunchinjector' || true
@@ -144,7 +186,10 @@ jobs:
       - name: What the server and the pack host saw
         if: always()
         run: |
-          echo "---- server (Jace lines)"; grep -i 'jace\|joined\|left\|resource' /tmp/server.log || true
+          echo "---- server (Jace lines)"; grep -i 'jace\|joined\|left\|resource\|rcon' /tmp/server.log || true
+          echo "---- server (Geyser)"; grep -i 'geyser' /tmp/server.log | head -20 || true
+          echo "---- server (errors)"; grep -E 'ERROR|WARN.*(Jace|Geyser)' /tmp/server.log | head -30 || true
+          echo "---- client (resource pack)"; grep -iE 'pack|font' /tmp/client.log | grep -iE 'jace|server|error|warn|fail|couldn' | head -40 || true
           echo "---- pack host"; cat /tmp/pack-http.log || true
           echo "---- client (e2e, Jace, Hotwire, errors)"; grep -i '\[e2e\]\|jace\|hotwire\|exception\|error' /tmp/client.log | grep -v 'DEBUG' | tail -150 || true
           mkdir -p /tmp/out && cp /tmp/server.log /tmp/client.log /tmp/pack-http.log /tmp/out/ 2>/dev/null || true
@@ -164,4 +209,7 @@ jobs:
           name: servermods-e2e
           path: /tmp/out
       - name: Passed?
-        run: head -1 e2e/run/e2e-result.txt | grep -qx PASS
+        run: |
+          head -1 e2e/run/e2e-result.txt | grep -qx PASS
+          grep -q 'chose VIP rank in the preview menu' /tmp/server.log
+          grep -q 'Geyser-Spigot\] Done' /tmp/server.log || grep -qi 'geyser.*started' /tmp/server.log

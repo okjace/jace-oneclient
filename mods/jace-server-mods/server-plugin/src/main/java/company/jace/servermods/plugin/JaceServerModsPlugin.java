@@ -28,6 +28,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -39,9 +41,22 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.Material;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.DoubleChest;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -56,6 +71,9 @@ import org.bukkit.plugin.messaging.PluginMessageListener;
  */
 public final class JaceServerModsPlugin extends JavaPlugin implements PluginMessageListener, Listener {
 	static final String CHANNEL = "jace:mods";
+	/** Jace Real Menus' channel: the game says hello, the plugin says which windows are menus. */
+	static final String MENUS = "jace:menus";
+	static final String REAL_MENUS_ID = "jace-real-menus";
 	static final int PROTOCOL = 1;
 	static final byte JSON = 1;
 	static final byte CHUNK = 2;
@@ -74,6 +92,9 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 	private final Map<UUID, Deque<Transfer>> transfers = new HashMap<>();
 	/** Players this plugin already sent its resource pack (resource-pack.url in config.yml). */
 	private final Set<UUID> packSent = ConcurrentHashMap.newKeySet();
+	/** Players whose game has Jace Real Menus (they installed it when the server offered it). */
+	private final Set<UUID> realMenus = ConcurrentHashMap.newKeySet();
+	private List<String> keepAsChests = List.of();
 	/** Ticks to wait for a game with the mod to say hello before sending the pack on its own. */
 	private static final long PACK_WAIT = 100L;
 	private int piecesPerTick = 24;
@@ -92,6 +113,8 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 		}
 		getServer().getMessenger().registerOutgoingPluginChannel(this, CHANNEL);
 		getServer().getMessenger().registerIncomingPluginChannel(this, CHANNEL, this);
+		getServer().getMessenger().registerOutgoingPluginChannel(this, MENUS);
+		getServer().getMessenger().registerIncomingPluginChannel(this, MENUS, this);
 		getServer().getPluginManager().registerEvents(this, this);
 		load();
 		getServer().getScheduler().runTaskTimer(this, this::sendPieces, 1L, 1L);
@@ -130,7 +153,10 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 				next.put(key.trim(), list);
 			}
 		}
+		count += addRealMenus(next);
 		catalog = next;
+		keepAsChests = getConfig().getStringList("real-menus.keep-as-chests").stream()
+				.filter(t -> t != null && !t.isBlank()).map(t -> t.strip().toLowerCase(Locale.ROOT)).toList();
 		String fromProperties = "";
 		try {
 			fromProperties = Bukkit.getServer().getResourcePack();
@@ -304,6 +330,10 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 
 	@Override
 	public void onPluginMessageReceived(String channel, Player player, byte[] message) {
+		if (MENUS.equals(channel)) {
+			menusHello(player, message);
+			return;
+		}
 		if (!CHANNEL.equals(channel) || message.length < 2 || message[0] != JSON) return;
 		JsonObject json;
 		try {
@@ -500,21 +530,183 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 	 * minecraft:register would).
 	 */
 	private void listens(Player player) {
-		if (player.getListeningPluginChannels().contains(CHANNEL)) return;
+		listens(player, CHANNEL);
+	}
+
+	private void listens(Player player, String channel) {
+		if (player.getListeningPluginChannels().contains(channel)) return;
 		try {
-			player.getClass().getMethod("addChannel", String.class).invoke(player, CHANNEL);
-			getLogger().info(player.getName() + "'s game said hello without registering " + CHANNEL + " here; registered it");
+			player.getClass().getMethod("addChannel", String.class).invoke(player, channel);
+			getLogger().info(player.getName() + "'s game said hello without registering " + channel + " here; registered it");
 		} catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
-			getLogger().warning(player.getName() + "'s game didn't register " + CHANNEL + " and it couldn't be added: " + e);
+			getLogger().warning(player.getName() + "'s game didn't register " + channel + " and it couldn't be added: " + e);
 		}
 	}
 
 	private void send(Player player, JsonObject json) {
+		send(player, CHANNEL, json);
+	}
+
+	private void send(Player player, String channel, JsonObject json) {
 		byte[] text = json.toString().getBytes(StandardCharsets.UTF_8);
 		byte[] data = new byte[text.length + 1];
 		data[0] = JSON;
 		System.arraycopy(text, 0, data, 1, text.length);
-		player.sendPluginMessage(this, CHANNEL, data);
+		player.sendPluginMessage(this, channel, data);
+	}
+
+	// ---- real menus ----
+
+	/**
+	 * Jace Real Menus comes inside this plugin (real-menus/ in the jar, one per Minecraft version).
+	 * With real-menus.offer on, it's offered like any other mod, so only players with Jace Server
+	 * Mods are asked, and only the ones who install it see real menus.
+	 */
+	private int addRealMenus(Map<String, List<ServerMod>> catalog) {
+		if (!getConfig().getBoolean("real-menus.offer", true)) return 0;
+		Path folder = getDataFolder().toPath().resolve("built-in");
+		int added = 0;
+		try (ZipFile jar = new ZipFile(getFile())) {
+			Files.createDirectories(folder);
+			var entries = jar.entries();
+			while (entries.hasMoreElements()) {
+				ZipEntry entry = entries.nextElement();
+				String name = entry.getName();
+				if (!name.startsWith("real-menus/") || !name.endsWith(".jar")) continue;
+				String file = name.substring(name.lastIndexOf('/') + 1);
+				// jace-real-menus-1.0.0+26.4.jar
+				var m = java.util.regex.Pattern.compile("jace-real-menus-(.+)\\+([0-9.]+)\\.jar").matcher(file);
+				if (!m.matches()) continue;
+				Path out = folder.resolve(file);
+				try (InputStream in = jar.getInputStream(entry)) {
+					Files.copy(in, out, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				}
+				String minecraft = m.group(2);
+				List<ServerMod> list = new ArrayList<>(catalog.getOrDefault(minecraft, List.of()));
+				if (list.stream().anyMatch(mod -> mod.id().equals(REAL_MENUS_ID))) continue;
+				list.add(new ServerMod(REAL_MENUS_ID, "Jace Real Menus",
+						"Shows this server's menus (the store, map picker and the rest) as real menus instead of chest"
+						+ " windows. Clicking works the same, and you can switch any menu back to the chest.",
+						m.group(1), out, null, sha256(out), Files.size(out), "jace_real_menus"));
+				catalog.put(minecraft, list);
+				added++;
+			}
+		} catch (IOException e) {
+			getLogger().warning("Couldn't unpack Jace Real Menus from this plugin's jar: " + e);
+		}
+		if (added == 0) getLogger().info("This build of the plugin has no Jace Real Menus inside, so it isn't offered");
+		return added;
+	}
+
+	private void menusHello(Player player, byte[] message) {
+		if (message.length < 2 || message[0] != JSON) return;
+		try {
+			JsonObject json = JsonParser.parseString(new String(message, 1, message.length - 1, StandardCharsets.UTF_8)).getAsJsonObject();
+			if (!json.has("type") || !"hello".equals(json.get("type").getAsString())) return;
+		} catch (RuntimeException e) {
+			return;
+		}
+		listens(player, MENUS);
+		if (realMenus.add(player.getUniqueId())) getLogger().info(player.getName() + " sees real menus (Jace Real Menus)");
+	}
+
+	/**
+	 * A window a plugin made (no chest, barrel or minecart behind it) is a menu: players with
+	 * Jace Real Menus get a word just before it opens, so their game shows it as a real menu.
+	 */
+	@EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+	public void onOpen(InventoryOpenEvent event) {
+		if (!(event.getPlayer() instanceof Player player) || !realMenus.contains(player.getUniqueId())) return;
+		if (!getConfig().getBoolean("real-menus.offer", true)) return;
+		Inventory top = event.getInventory();
+		String title;
+		try {
+			title = event.getView().getTitle();
+		} catch (LinkageError | RuntimeException e) {
+			title = "";
+		}
+		if (!isMenu(top, title)) return;
+		JsonObject json = new JsonObject();
+		json.addProperty("type", "menu");
+		json.addProperty("title", title);
+		send(player, MENUS, json);
+	}
+
+	private boolean isMenu(Inventory top, String title) {
+		InventoryType type = top.getType();
+		if (type != InventoryType.CHEST && type != InventoryType.HOPPER && type != InventoryType.DISPENSER
+				&& type != InventoryType.DROPPER) return false;
+		if (top.getLocation() != null) return false;
+		InventoryHolder holder;
+		try {
+			holder = top.getHolder();
+		} catch (RuntimeException e) {
+			holder = null;
+		}
+		if (holder instanceof BlockState || holder instanceof DoubleChest || holder instanceof Entity) return false;
+		String lower = title == null ? "" : title.toLowerCase(Locale.ROOT);
+		return keepAsChests.stream().noneMatch(lower::contains);
+	}
+
+	/** The preview menu's window, so its clicks are known. */
+	private static final class Preview implements InventoryHolder {
+		Inventory inventory;
+
+		@Override
+		public Inventory getInventory() {
+			return inventory;
+		}
+	}
+
+	/** A sample store menu, to see how menus look with and without Jace Real Menus. */
+	private void openPreview(Player player) {
+		Preview holder = new Preview();
+		Inventory inv = Bukkit.createInventory(holder, 27, "Jace Store (preview)");
+		holder.inventory = inv;
+		ItemStack pane = item(Material.GRAY_STAINED_GLASS_PANE, " ");
+		for (int i = 0; i < 27; i++) inv.setItem(i, pane);
+		inv.setItem(10, item(Material.EMERALD, "\u00a7aVIP rank", "\u00a77A green name tag and /hat.", "\u00a77Price: \u00a7f$5"));
+		inv.setItem(12, item(Material.DIAMOND, "\u00a7bMVP rank", "\u00a77Everything in VIP, plus /fly in the lobby.", "\u00a77Price: \u00a7f$10"));
+		inv.setItem(14, item(Material.NETHER_STAR, "\u00a7dJace+ rank", "\u00a77Everything, and a say in new games.", "\u00a77Price: \u00a7f$20"));
+		inv.setItem(16, item(Material.MAP, "\u00a7eMaps", "\u00a77Pick a Spleef or TNT Run map."));
+		inv.setItem(18, item(Material.ARROW, "\u00a77Back"));
+		inv.setItem(22, item(Material.BARRIER, "\u00a7cClose"));
+		player.openInventory(inv);
+	}
+
+	@SuppressWarnings("deprecation")
+	private static ItemStack item(Material material, String name, String... lore) {
+		ItemStack stack = new ItemStack(material);
+		ItemMeta meta = stack.getItemMeta();
+		if (meta != null) {
+			meta.setDisplayName(name);
+			if (lore.length > 0) meta.setLore(List.of(lore));
+			stack.setItemMeta(meta);
+		}
+		return stack;
+	}
+
+	@EventHandler(ignoreCancelled = true)
+	@SuppressWarnings("deprecation")
+	public void onPreviewClick(InventoryClickEvent event) {
+		if (!(event.getView().getTopInventory().getHolder() instanceof Preview)) return;
+		event.setCancelled(true);
+		if (!(event.getWhoClicked() instanceof Player player) || event.getClickedInventory() != event.getView().getTopInventory()) return;
+		ItemStack clicked = event.getCurrentItem();
+		if (clicked == null || clicked.getType() == Material.GRAY_STAINED_GLASS_PANE) return;
+		if (clicked.getType() == Material.BARRIER) {
+			getServer().getScheduler().runTask(this, () -> player.closeInventory());
+			return;
+		}
+		String name = clicked.hasItemMeta() && clicked.getItemMeta().hasDisplayName()
+				? org.bukkit.ChatColor.stripColor(clicked.getItemMeta().getDisplayName()) : clicked.getType().name();
+		player.sendMessage("Jace Server Mods: you chose " + name + " in the preview menu.");
+		getLogger().info(player.getName() + " chose " + name + " in the preview menu");
+	}
+
+	@EventHandler(ignoreCancelled = true)
+	public void onPreviewDrag(InventoryDragEvent event) {
+		if (event.getView().getTopInventory().getHolder() instanceof Preview) event.setCancelled(true);
 	}
 
 	@EventHandler
@@ -522,6 +714,7 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 		UUID id = event.getPlayer().getUniqueId();
 		versions.remove(id);
 		packSent.remove(id);
+		realMenus.remove(id);
 		Deque<Transfer> queue = transfers.remove(id);
 		if (queue != null) queue.forEach(Transfer::close);
 	}
@@ -550,7 +743,18 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 					}
 				}
 			}
-			default -> sender.sendMessage("/" + label + " reload  reads config.yml again\n/" + label + " list  shows what each Minecraft version is offered");
+			case "preview" -> {
+				Player target = args.length > 1 ? Bukkit.getPlayerExact(args[1]) : sender instanceof Player p ? p : null;
+				if (target == null) {
+					sender.sendMessage("Jace Server Mods: say which player, like /" + label + " preview Jace");
+					return true;
+				}
+				openPreview(target);
+				sender.sendMessage("Jace Server Mods: opened the preview menu for " + target.getName()
+						+ (realMenus.contains(target.getUniqueId()) ? ", who sees real menus." : ", who sees the chest (no Jace Real Menus)."));
+			}
+			default -> sender.sendMessage("/" + label + " reload  reads config.yml again\n/" + label + " list  shows what each Minecraft version is offered"
+					+ "\n/" + label + " preview [player]  opens a sample menu, to see real menus");
 		}
 		return true;
 	}

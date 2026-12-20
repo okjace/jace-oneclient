@@ -62,6 +62,17 @@ resource-pack:
   # Only when another plugin sends the pack: set to true so players are asked about it here.
   sent-by-a-plugin: false
 
+# Real menus: the chest windows plugins use as menus (a store, a map picker) can open as real
+# menus instead, for players who have Jace Real Menus. It comes inside this plugin and is offered
+# like the mods above, so only players with Jace Server Mods are asked, and only the ones who
+# install it see real menus. Everyone else (and Bedrock players) keeps the chest windows.
+# A window counts as a menu when a plugin made it: real chests, barrels and minecarts never do.
+real-menus:
+  offer: true
+  # Windows whose title has any of these words stay chests, for a plugin window that's really
+  # storage (a backpack, a vault). For example: ["Backpack", "Vault"]
+  keep-as-chests: []
+
 # How fast the server sends jars from plugins/JaceServerMods/mods/ (each piece is 30 KB, sent
 # every tick). 24 is about 700 KB a second per player.
 pieces-per-tick: 24

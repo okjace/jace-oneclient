@@ -1,0 +1,27 @@
+{
+	"schemaVersion": 1,
+	"id": "jace_real_menus",
+	"version": "${version}",
+	"name": "Jace Real Menus",
+	"description": "Shows a server's menus (a store, a map picker and the like) as real menus instead of chest windows, on servers with the Jace Server Mods plugin. Works only alongside Jace Server Mods, and only where the server asks for it. You can switch any menu back to the chest.",
+	"authors": ["Jace"],
+	"contact": {
+		"sources": "https://github.com/okjace/jace-oneclient"
+	},
+	"license": "GPL-3.0-or-later",
+	"icon": "assets/jace_real_menus/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": ["company.jace.realmenus.RealMenus"]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "${minecraft}",
+		"java": ">=${java}",
+		"fabric-networking-api-v1": "*",
+		"fabric-lifecycle-events-v1": "*"
+	},
+	"suggests": {
+		"jace_server_mods": "*"
+	}
+}

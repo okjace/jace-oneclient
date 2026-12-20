@@ -40,4 +40,14 @@ jar {
 	from(file('../../../LICENSE')) {
 		rename { 'LICENSE_jace-server-mods' }
 	}
+	// Jace Real Menus, offered by the plugin: one jar per Minecraft version, when it was built
+	// first (../../jace-real-menus: ./gradlew build). Without them the plugin just doesn't offer it.
+	from(fileTree('../../jace-real-menus/versions') {
+		include '*/build/libs/jace-real-menus-*.jar'
+		exclude '**/*-sources.jar', '**/*-dev.jar'
+	}) {
+		into 'real-menus'
+		eachFile { it.path = 'real-menus/' + it.name }
+		includeEmptyDirs = false
+	}
 }
