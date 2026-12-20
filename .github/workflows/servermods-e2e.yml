@@ -1,0 +1,115 @@
+# Tests the Jace Server Mods plugin on a real Paper 26.4 server, without running Minecraft: a small
+# stand-in for the player's game (mods/jace-server-mods/server-plugin/test/fake_client.py) joins,
+# says hello on jace:mods like the mod does, takes the offer, downloads the jar the server sends and
+# checks its sha256. Logs are uploaded as the run's artifact.
+name: Jace Server Mods test
+
+on:
+  push:
+    branches: ["claude/server-requested-mods-pr7p7p", "duet-wip"]
+    paths: [".github/workflows/servermods-e2e.yml", "mods/jace-server-mods/server-plugin/**"]
+  workflow_dispatch:
+
+jobs:
+  plugin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mods/jace-server-mods
+    env:
+      MC: "26.4"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          java-version: "25"
+          distribution: microsoft
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Build the plugin
+        timeout-minutes: 6
+        run: chmod +x ./gradlew && ./gradlew -p server-plugin build --no-daemon
+      - name: Paper and the vanilla server's packet list
+        timeout-minutes: 5
+        run: |
+          mkdir -p /tmp/srv/plugins/JaceServerMods/mods /tmp/gen && cd /tmp/srv
+          build=$(curl -sf https://fill.papermc.io/v3/projects/paper/versions/$MC/builds | jq -c '.[0]')
+          curl -sfL "$(echo "$build" | jq -r '.downloads["server:default"].url')" -o paper.jar
+          echo "$(echo "$build" | jq -r '.downloads["server:default"].checksums.sha256')  paper.jar" | sha256sum -c
+          meta=$(curl -sf https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r --arg v "$MC" '.versions[] | select(.id==$v) | .url')
+          srv=$(curl -sf "$meta" | jq -c .downloads.server)
+          curl -sfL "$(echo "$srv" | jq -r .url)" -o /tmp/gen/vanilla.jar
+          echo "$(echo "$srv" | jq -r .sha1)  /tmp/gen/vanilla.jar" | sha1sum -c
+          echo "PROTOCOL=$(unzip -p /tmp/gen/vanilla.jar version.json | jq .protocol_version)" >> $GITHUB_ENV
+          cd /tmp/gen && java -DbundlerMainClass=net.minecraft.data.Main -jar vanilla.jar --reports --output /tmp/gen/out > /dev/null
+          ls -l /tmp/gen/out/reports/packets.json
+      - name: Set up the server, a mod to offer, and a resource pack
+        run: |
+          cd /tmp/srv
+          cp $GITHUB_WORKSPACE/mods/jace-server-mods/server-plugin/build/libs/*.jar plugins/
+          # a tiny mod jar for the server to send (over 200 KB, so it goes in several pieces)
+          mkdir -p /tmp/testmod && cd /tmp/testmod
+          printf '{"schemaVersion":1,"id":"jace_e2e_testmod","version":"1.0.0","name":"Jace Test Mod"}' > fabric.mod.json
+          head -c 200000 /dev/urandom > filler.bin
+          zip -q -0 /tmp/srv/plugins/JaceServerMods/mods/jace-e2e-testmod-1.0.0.jar fabric.mod.json filler.bin
+          cd /tmp/srv
+          echo "TESTMOD_SHA=$(sha256sum plugins/JaceServerMods/mods/jace-e2e-testmod-1.0.0.jar | cut -d' ' -f1)" >> $GITHUB_ENV
+          cat > plugins/JaceServerMods/config.yml <<EOF
+          server-name: "Jace Test Server"
+          mods:
+            "26.4":
+              - id: jace-e2e-testmod
+                name: "Jace Test Mod"
+                description: "A tiny test mod. It only writes a line in your game's log."
+                version: "1.0.0"
+                file: jace-e2e-testmod-1.0.0.jar
+              - id: linked-mod
+                name: "A linked mod"
+                description: "Offered by a link instead of sent by the server."
+                url: "https://cdn.modrinth.com/data/test/linked-mod.jar"
+                sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+            "1.21":
+              - id: old-mod
+                name: "Only for 1.21"
+                description: "Shouldn't be offered to a 26.4 game."
+                file: jace-e2e-testmod-1.0.0.jar
+          resource-pack:
+            description: "The test server's textures."
+          EOF
+          echo "eula=true" > eula.txt
+          cat > server.properties <<EOF
+          online-mode=false
+          server-port=25565
+          level-type=minecraft\:flat
+          generate-structures=false
+          view-distance=3
+          simulation-distance=3
+          resource-pack=https\://example.com/jace-test-pack.zip
+          resource-pack-sha1=0000000000000000000000000000000000000000
+          resource-pack-prompt="Test pack"
+          require-resource-pack=false
+          white-list=false
+          enforce-whitelist=false
+          EOF
+      - name: Start the server
+        timeout-minutes: 4
+        run: |
+          cd /tmp/srv && (java -Xmx2G -jar paper.jar --nogui > /tmp/server.log 2>&1 &)
+          for i in $(seq 1 110); do grep -q 'Done (' /tmp/server.log && break; sleep 2; done
+          grep -i 'jaceservermods' /tmp/server.log
+          grep -q 'Done (' /tmp/server.log
+      - name: Join with the stand-in game and get the mod
+        timeout-minutes: 3
+        run: |
+          python3 server-plugin/test/fake_client.py --packets /tmp/gen/out/reports/packets.json \
+            --protocol $PROTOCOL --minecraft $MC --expect jace-e2e-testmod=$TESTMOD_SHA --seconds 100
+      - name: What the server saw
+        if: always()
+        run: |
+          grep -i 'jaceservermods\|JaceTester\|error\|exception' /tmp/server.log | grep -v 'resource-pack-id' | tail -60 || true
+          mkdir -p /tmp/out && cp /tmp/server.log /tmp/out/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: servermods-plugin-test
+          path: /tmp/out

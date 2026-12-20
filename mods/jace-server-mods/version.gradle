@@ -102,20 +102,30 @@ sourceSets {
 		java.srcDirs = [preprocessed]
 		resources.srcDirs = [rootProject.file('src/main/resources')]
 	}
-	// Stand-ins for Hotwire's API (dev.moon.hotwire.api), so the install code compiles.
-	// Never put in the mod: the real ones come with Hotwire, which the player installs.
-	stubs {
-		java.srcDirs = [rootProject.file('src/stubs/java')]
-	}
 }
 tasks.named('compileJava') { dependsOn preprocess }
 
+// Hotwire (https://modrinth.com/mod/irenehotwire) keeps its API in META-INF/jars/hotwire-core.jar
+// inside its jar, as its API.md says. Built against the version Jace uses.
+repositories {
+	exclusiveContent {
+		forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+		filter { includeGroup 'maven.modrinth' }
+	}
+}
+configurations {
+	hotwire
+}
+def hotwireApi = { zipTree(configurations.hotwire.singleFile).matching { include 'META-INF/jars/hotwire-core.jar' }.singleFile }
+
 dependencies {
+	hotwire "maven.modrinth:irenehotwire:${rootProject.hotwire_version}"
 	minecraft "com.mojang:minecraft:${mc}"
 	if (!unobfuscated) {
 		mappings loom.officialMojangMappings()
 	}
-	compileOnly sourceSets.stubs.output
+	// Hotwire's API, compiled against and never bundled: the player installs Hotwire itself
+	compileOnly files(hotwireApi)
 	if (unobfuscated) {
 		implementation "net.fabricmc:fabric-loader:${rootProject.loader_version}"
 		implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
