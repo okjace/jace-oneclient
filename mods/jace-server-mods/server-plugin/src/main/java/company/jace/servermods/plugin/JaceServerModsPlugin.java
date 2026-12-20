@@ -74,6 +74,8 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 	static final String CHANNEL = "jace:mods";
 	/** Jace Real Menus' channel: the game says hello, the plugin says which windows are menus. */
 	static final String MENUS = "jace:menus";
+	/** Jace Real Menus 1.1 and later talk here, so a 1.0 left in the same game hears nothing. */
+	static final String REAL_MENUS = "jace:real_menus";
 	static final String REAL_MENUS_ID = "jace-real-menus";
 	static final int PROTOCOL = 1;
 	static final byte JSON = 1;
@@ -95,8 +97,8 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 	private final Set<UUID> packSent = ConcurrentHashMap.newKeySet();
 	/** Players whose game has Jace Real Menus (they installed it when the server offered it). */
 	private final Set<UUID> realMenus = ConcurrentHashMap.newKeySet();
-	/** The newest jace:menus protocol each player's game speaks. */
-	private final Map<UUID, Integer> menusProtocol = new ConcurrentHashMap<>();
+	/** The channel each player's Jace Real Menus talks on (the newest, when 1.0 is there too). */
+	private final Map<UUID, String> menusChannel = new ConcurrentHashMap<>();
 	private List<String> keepAsChests = List.of();
 	/** Ticks to wait for a game with the mod to say hello before sending the pack on its own. */
 	private static final long PACK_WAIT = 100L;
@@ -118,6 +120,8 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 		getServer().getMessenger().registerIncomingPluginChannel(this, CHANNEL, this);
 		getServer().getMessenger().registerOutgoingPluginChannel(this, MENUS);
 		getServer().getMessenger().registerIncomingPluginChannel(this, MENUS, this);
+		getServer().getMessenger().registerOutgoingPluginChannel(this, REAL_MENUS);
+		getServer().getMessenger().registerIncomingPluginChannel(this, REAL_MENUS, this);
 		getServer().getPluginManager().registerEvents(this, this);
 		load();
 		getServer().getScheduler().runTaskTimer(this, this::sendPieces, 1L, 1L);
@@ -333,8 +337,8 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 
 	@Override
 	public void onPluginMessageReceived(String channel, Player player, byte[] message) {
-		if (MENUS.equals(channel)) {
-			menusMessage(player, message);
+		if (MENUS.equals(channel) || REAL_MENUS.equals(channel)) {
+			menusMessage(player, channel, message);
 			return;
 		}
 		if (!CHANNEL.equals(channel) || message.length < 2 || message[0] != JSON) return;
@@ -601,7 +605,7 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 		return added;
 	}
 
-	private void menusMessage(Player player, byte[] message) {
+	private void menusMessage(Player player, String channel, byte[] message) {
 		if (message.length < 2 || message[0] != JSON) return;
 		JsonObject json;
 		try {
@@ -611,14 +615,14 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 		}
 		String type = json.has("type") ? json.get("type").getAsString() : "";
 		if ("hello".equals(type)) {
-			int protocol = json.has("protocol") ? json.get("protocol").getAsInt() : 1;
-			menusProtocol.merge(player.getUniqueId(), protocol, Math::max);
-			listens(player, MENUS);
+			if (REAL_MENUS.equals(channel)) menusChannel.put(player.getUniqueId(), REAL_MENUS);
+			else menusChannel.putIfAbsent(player.getUniqueId(), MENUS);
+			listens(player, channel);
 			if (realMenus.add(player.getUniqueId())) {
 				getLogger().info(player.getName() + " sees real menus (Jace Real Menus"
 						+ (json.has("mod") ? " " + json.get("mod").getAsString() : "") + ")");
 			}
-		} else if ("ask".equals(type) && json.has("id") && realMenus.contains(player.getUniqueId())) {
+		} else if ("ask".equals(type) && json.has("id") && REAL_MENUS.equals(menusChannel.get(player.getUniqueId()))) {
 			// the game has a window open that it wasn't told about (reopened to change its title, say)
 			InventoryView view = player.getOpenInventory();
 			String title = title(view);
@@ -626,7 +630,7 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 			JsonObject answer = new JsonObject();
 			answer.addProperty("type", menu ? "window" : "chest");
 			answer.addProperty("id", json.get("id").getAsInt());
-			send(player, MENUS, answer);
+			send(player, REAL_MENUS, answer);
 			if (logMenus()) getLogger().info("[menus] " + player.getName() + "'s game asked about \"" + plain(title) + "\": "
 					+ (menu ? "a menu" : "not a menu") + " (" + describe(view.getTopInventory()) + ")");
 		}
@@ -680,10 +684,10 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 				+ (menu ? "a menu" : "not a menu") + " (" + describe(top) + ")");
 		if (!menu) return;
 		JsonObject json = new JsonObject();
-		// protocol 2 games hear "window", so a Real Menus 1.0 left in the same game stays out of it
-		json.addProperty("type", menusProtocol.getOrDefault(player.getUniqueId(), 1) >= 2 ? "window" : "menu");
+		String channel = menusChannel.getOrDefault(player.getUniqueId(), MENUS);
+		json.addProperty("type", REAL_MENUS.equals(channel) ? "window" : "menu");
 		json.addProperty("title", title);
-		send(player, MENUS, json);
+		send(player, channel, json);
 	}
 
 	/** What players with real menus click in menus, in the log, so a click that goes wrong can be looked into. */
@@ -870,7 +874,7 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 		versions.remove(id);
 		packSent.remove(id);
 		realMenus.remove(id);
-		menusProtocol.remove(id);
+		menusChannel.remove(id);
 		Deque<Transfer> queue = transfers.remove(id);
 		if (queue != null) queue.forEach(Transfer::close);
 	}

@@ -12,7 +12,7 @@
 	"icon": "assets/jace_real_menus/icon.png",
 	"environment": "client",
 	"entrypoints": {
-		"client": ["company.jace.realmenus.RealMenus"]
+		"client": ["company.jace.menus.RealMenus"]
 	},
 	"depends": {
 		"fabricloader": ">=0.20.1",

@@ -1,4 +1,4 @@
-package company.jace.realmenus;
+package company.jace.menus;
 
 import java.nio.charset.StandardCharsets;
 
@@ -28,11 +28,11 @@ import net.minecraft.resources.Identifier;
  * menus on the plugin channel jace:menus, so a real chest, barrel or backpack stays a chest. It's
  * offered by the server through Jace Server Mods and only does anything next to it.
  *
- * jace:menus messages are a byte 1 then a JSON object in UTF-8, with a "type":
+ * This version talks on jace:real_menus (1.0 used jace:menus, and can still be in the game this
+ * session: on its own channel, it hears nothing from a server that knows this one is here).
+ * Messages are a byte 1 then a JSON object in UTF-8, with a "type":
  *   game to server: "hello" (protocol, mod): this game shows real menus.
- *   server to game: "menu" (title): the window the server opens next is a menu (protocol 1).
- *   server to game: "window" (title): the same, for protocol 2 and later, so a 1.0 still in the
- *     game this session doesn't take the window too.
+ *   server to game: "window" (title): the window the server opens next is a menu.
  *   game to server: "ask" (id): is the window open now a menu? (Protocol 2. For windows the
  *     server didn't say about first, like one a plugin reopened to change its title.)
  *   server to game: "window" (id) or "chest" (id): the answer.
@@ -60,7 +60,7 @@ public final class RealMenus implements ClientModInitializer {
 	private static Screen asked;
 
 	record Raw(byte[] data) implements CustomPacketPayload {
-		static final Type<Raw> TYPE = new Type<>(Identifier.fromNamespaceAndPath("jace", "menus"));
+		static final Type<Raw> TYPE = new Type<>(Identifier.fromNamespaceAndPath("jace", "real_menus"));
 		static final StreamCodec<FriendlyByteBuf, Raw> CODEC = StreamCodec.of(
 				(buf, raw) -> buf.writeBytes(raw.data()),
 				buf -> {

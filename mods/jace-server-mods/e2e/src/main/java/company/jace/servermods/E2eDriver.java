@@ -367,7 +367,7 @@ public final class E2eDriver implements ClientModInitializer {
 	}
 
 	private static boolean isMenu(Screen s) {
-		return s != null && s.getClass().getName().endsWith("realmenus.MenuScreen");
+		return s != null && s.getClass().getName().endsWith("company.jace.menus.MenuScreen");
 	}
 
 	@SuppressWarnings("unchecked")

@@ -1,4 +1,4 @@
-package company.jace.realmenus;
+package company.jace.menus;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;

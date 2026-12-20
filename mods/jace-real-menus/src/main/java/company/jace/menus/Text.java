@@ -1,4 +1,4 @@
-package company.jace.realmenus;
+package company.jace.menus;
 
 import java.util.ArrayList;
 import java.util.List;
