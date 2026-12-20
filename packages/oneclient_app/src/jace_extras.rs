@@ -1,5 +1,6 @@
 //! Small Jace mods, each in mods/<name> and each with its own switch in a cluster's
-//! settings: Jace Social HUD (friends online and message pop-ups). Only what OneClient doesn't
+//! settings: Jace Social HUD (friends online and message pop-ups) and Jace Server Mods (lets a
+//! server with the Jace Server Mods plugin offer mods, which the player chooses to install). Only what OneClient doesn't
 //! already have (it has zoom, keystrokes and screenshot tools of its own). Bundled in the app, one jar per Minecraft version, and
 //! the right one is copied into a cluster's mods folder when it's turned on. Fabric only; they
 //! need Fabric API.
@@ -14,20 +15,27 @@ mod social_hud {
     pub(super) const BUILT: &[(&str, &[u8])] = JARS;
 }
 
+mod server_mods {
+    include!(concat!(env!("OUT_DIR"), "/jace_server_mods_jars.rs"));
+    pub(super) const BUILT: &[(&str, &[u8])] = JARS;
+}
+
 /// The versions the mods are made for (mods/<name>/versions).
 const MADE_FOR: [&str; 2] = ["26.3", "26.4"];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum JaceMod {
     SocialHud,
+    ServerMods,
 }
 
 impl JaceMod {
-    pub const ALL: [Self; 1] = [Self::SocialHud];
+    pub const ALL: [Self; 2] = [Self::SocialHud, Self::ServerMods];
 
     fn jars(self) -> &'static [(&'static str, &'static [u8])] {
         match self {
             Self::SocialHud => social_hud::BUILT,
+            Self::ServerMods => server_mods::BUILT,
         }
     }
 
@@ -35,6 +43,7 @@ impl JaceMod {
     pub fn file_name(self) -> &'static str {
         match self {
             Self::SocialHud => "jace-social-hud.jar",
+            Self::ServerMods => "jace-server-mods.jar",
         }
     }
 
@@ -42,6 +51,7 @@ impl JaceMod {
     pub fn name(self) -> &'static str {
         match self {
             Self::SocialHud => "Jace Social HUD",
+            Self::ServerMods => "Jace Server Mods",
         }
     }
 
@@ -107,18 +117,21 @@ impl JaceMod {
     pub fn title_key(self) -> &'static str {
         match self {
             Self::SocialHud => "oneclient.cluster.settings.social_hud.title",
+            Self::ServerMods => "oneclient.cluster.settings.server_mods.title",
         }
     }
 
     pub fn description_key(self) -> &'static str {
         match self {
             Self::SocialHud => "oneclient.cluster.settings.social_hud.description",
+            Self::ServerMods => "oneclient.cluster.settings.server_mods.description",
         }
     }
 
     pub fn not_bundled_key(self) -> &'static str {
         match self {
             Self::SocialHud => "oneclient.cluster.settings.social_hud.not_bundled",
+            Self::ServerMods => "oneclient.cluster.settings.server_mods.not_bundled",
         }
     }
 }

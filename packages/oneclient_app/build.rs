@@ -3,6 +3,7 @@ fn main() {
     bundle_mod("jace-record", "jace_record_jars.rs");
     bundle_mod("jace-social", "jace_social_jars.rs");
     bundle_mod("jace-social-hud", "jace_social_hud_jars.rs");
+    bundle_mod("jace-server-mods", "jace_server_mods_jars.rs");
 
     #[cfg(windows)]
     {

@@ -14,8 +14,9 @@ import com.google.gson.JsonParser;
 import net.fabricmc.loader.api.FabricLoader;
 
 /**
- * What the player chose, per server and per mod, in config/jace-server-mods.json. A choice is for
- * one exact jar (its sha256): if the server changes the jar, the player is asked again.
+ * What the player chose, per server, in config/jace-server-mods.json: for each mod (a choice is
+ * for one exact jar, its sha256: if the server changes the jar, the player is asked again) and for
+ * each resource pack (by its hash).
  */
 final class Choices {
 	private Choices() {}
@@ -54,7 +55,7 @@ final class Choices {
 	/** install, skip, or null when not asked yet (or asked about another jar). */
 	static String get(String server, Offer.ModOffer mod) {
 		JsonObject s = server(server, false);
-		if (s == null || !(s.get(mod.id()) instanceof JsonObject c)) return null;
+		if (s == null || !(s.get("mods") instanceof JsonObject all) || !(all.get(mod.id()) instanceof JsonObject c)) return null;
 		if (!mod.sha256().equals(c.has("sha256") ? c.get("sha256").getAsString() : "")) return null;
 		return c.has("choice") ? c.get("choice").getAsString() : null;
 	}
@@ -65,7 +66,23 @@ final class Choices {
 		c.addProperty("sha256", mod.sha256());
 		c.addProperty("name", mod.name());
 		if (installed != null) c.addProperty("file", installed.toString());
-		server(server, true).add(mod.id(), c);
+		JsonObject s = server(server, true);
+		if (!(s.get("mods") instanceof JsonObject)) s.add("mods", new JsonObject());
+		s.getAsJsonObject("mods").add(mod.id(), c);
+		save();
+	}
+
+	/** install or skip for a resource pack (by its hash), or null when not asked yet. */
+	static String getPack(String server, String pack) {
+		JsonObject s = server(server, false);
+		if (s == null || !(s.get("packs") instanceof JsonObject packs) || !packs.has(pack)) return null;
+		return packs.get(pack).getAsString();
+	}
+
+	static void setPack(String server, String pack, String choice) {
+		JsonObject s = server(server, true);
+		if (!(s.get("packs") instanceof JsonObject)) s.add("packs", new JsonObject());
+		s.getAsJsonObject("packs").addProperty(pack, choice);
 		save();
 	}
 

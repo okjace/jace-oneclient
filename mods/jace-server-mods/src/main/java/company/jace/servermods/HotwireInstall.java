@@ -3,6 +3,7 @@ package company.jace.servermods;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
 
 import dev.moon.hotwire.api.ApiStatus;
 import dev.moon.hotwire.api.ChangePlan;
@@ -19,7 +20,7 @@ import dev.moon.hotwire.api.SwitchResult;
 final class HotwireInstall {
 	private HotwireInstall() {}
 
-	static CompletableFuture<Install.Outcome> install(Path jar) {
+	static CompletableFuture<Install.Outcome> install(Path jar, Supplier<Install.Outcome> withoutHotwire) {
 		HotwireApi api = HotwireApi.getInstance();
 		ApiStatus status = api.getStatus();
 		if (status.state() == ApiStatus.State.STARTING || status.state() == ApiStatus.State.BUSY) {
@@ -54,6 +55,11 @@ final class HotwireInstall {
 			return done(Install.Kind.FAILED, why.isEmpty() ? "Hotwire couldn't add it." : why);
 		}).exceptionally(e -> {
 			Throwable cause = e.getCause() == null ? e : e.getCause();
+			// a Hotwire whose API differs from the one this was built against
+			if (cause instanceof LinkageError) {
+				JaceServerMods.LOG.warn("Hotwire's API isn't usable ({}); using the mods folder", cause.toString());
+				return withoutHotwire.get();
+			}
 			return new Install.Outcome(Install.Kind.FAILED, "Hotwire couldn't add it: " + nice(cause.getMessage()));
 		});
 	}

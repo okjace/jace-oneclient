@@ -1,0 +1,58 @@
+# Jace Server Mods
+#
+# Offers mods to players who have the Jace Server Mods mod (Jace OneClient comes with it). When
+# one of them joins, their game shows each mod below with its name, what you say it does and its
+# size, under a warning to only install mods from people they know and trust. Nothing is installed
+# until they press Install, and they can say no. Players without the mod see nothing.
+#
+# After a change, run /jaceservermods reload (or restart the server).
+
+# The name players see: "<name> offers these mods". Empty uses the server's name.
+server-name: ""
+
+# The mods, per Minecraft version (the version of the player's game).
+# "26.4" matches 26.4 and 26.4.x; "*" matches every version. A player gets every list that matches.
+#
+# Each mod:
+#   id           your short name for it: letters, digits, dashes. Players' choices are kept by it.
+#   name         what players see as its title.
+#   description  what it does, in plain words. Players decide on this, so be honest and clear.
+#   version      optional, shown next to the name.
+#   file         a jar in plugins/JaceServerMods/mods/ . The server sends it to the player itself,
+#                and works out its SHA-256 and size for you.
+#   url          or: an https link the player's game downloads it from (Modrinth, GitHub...).
+#   sha256       with url: the jar's SHA-256, so a changed or swapped file is refused. Left out,
+#                the plugin downloads the jar once when it starts, works it out, and logs the
+#                value for you to paste here.
+#   size         optional with url: the jar's size in bytes (shown to players).
+#
+# The player's game checks every download against the SHA-256 before installing it, and refuses
+# jars over 64 MB.
+mods:
+  "26.4":
+    # - id: example-mod
+    #   name: "Example Mod"
+    #   description: "Shows the server's custom items properly. Without it they look like paper."
+    #   version: "1.0.0"
+    #   file: example-mod-1.0.0+26.4.jar
+  "26.3":
+    # - id: example-mod
+    #   name: "Example Mod"
+    #   description: "Shows the server's custom items properly. Without it they look like paper."
+    #   url: https://cdn.modrinth.com/data/XXXXXXXX/versions/YYYYYYYY/example-mod-1.0.0+26.3.jar
+    #   sha256: 0000000000000000000000000000000000000000000000000000000000000000
+
+# The server's resource pack, if it has one (resource-pack in server.properties, or one another
+# plugin sends). Players with the mod are asked about it on the same screen as the mods, with
+# what you write here, instead of Minecraft's own question.
+resource-pack:
+  # What the pack changes, in plain words. Empty uses the prompt in server.properties.
+  description: ""
+  # Set to true when another plugin sends the pack (so it isn't in server.properties).
+  sent-by-a-plugin: false
+  # Only with sent-by-a-plugin: whether players must accept it to play.
+  required: false
+
+# How fast the server sends jars from plugins/JaceServerMods/mods/ (each piece is 30 KB, sent
+# every tick). 24 is about 700 KB a second per player.
+pieces-per-tick: 24
