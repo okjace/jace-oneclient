@@ -10,20 +10,24 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.ItemLore;
 
 /**
  * A server's chest menu as a real menu, in OneClient's look: each choice is a card with its item,
  * its name and what it says about itself, and Back, Close and page arrows sit along the bottom.
  * It's the same window underneath: a click is the same click on the same slot, so the server
  * does exactly what it would for the chest, and whatever it changes shows straight away.
- * Show as chest switches back to the chest window.
+ * Show as chest switches back to the chest window. A row of choices along the top (or down the
+ * left) with the rest of the menu under it is the menu's categories: they show as tabs.
  */
 final class MenuScreen extends Screen {
 	private static final int PAD = 12;
@@ -32,9 +36,15 @@ final class MenuScreen extends Screen {
 	private static final Pattern NAV = Pattern.compile(
 			"(?i)^(<<|>>|<|>|←|→|«|»)?\\s*(back|go back|close|exit|next( page)?|previous( page)?|prev( page)?|page \\d+|return)\\s*(<<|>>|<|>|←|→|«|»)?$");
 
-	private record Choice(Slot slot, ItemStack stack, Component name, List<Component> lines, boolean nav) {}
+	enum Kind { CARD, TAB, NAV }
 
-	private record Hit(int x, int y, int w, int h, Slot slot, Runnable action) {
+	private record Choice(Slot slot, ItemStack stack, Component name, List<Component> lines, Kind kind, boolean chosen) {
+		Choice as(Kind k) {
+			return new Choice(slot, stack, name, lines, k, chosen);
+		}
+	}
+
+	private record Hit(int x, int y, int w, int h, Choice choice, Runnable action) {
 		boolean contains(double mx, double my) {
 			return Look.over(mx, my, x, y, w, h);
 		}
@@ -65,14 +75,58 @@ final class MenuScreen extends Screen {
 		for (Slot slot : menu.slots) {
 			if (slot.container == mc.player.getInventory() || !slot.hasItem()) continue;
 			ItemStack stack = slot.getItem();
+			// one button drawn over several slots is the same item in each: show it once
+			if (out.stream().anyMatch(c -> ItemStack.isSameItemSameComponents(c.stack(), stack))) continue;
 			List<Component> tooltip = Text.lines(Screen.getTooltipFromItem(mc, stack));
-			Component name = tooltip.isEmpty() ? Component.empty() : tooltip.remove(0);
+			Component name;
+			if (tooltip.isEmpty()) {
+				// a hidden tooltip: menus drawn with a resource pack hide them on their buttons,
+				// so the button's own name and lore say what it is
+				if (!stack.has(DataComponents.CUSTOM_NAME) && !stack.has(DataComponents.ITEM_NAME)) continue;
+				name = Text.clean(stack.getHoverName());
+				ItemLore lore = stack.get(DataComponents.LORE);
+				if (lore != null) tooltip = Text.lines(lore.lines());
+			} else {
+				name = tooltip.remove(0);
+			}
 			if (Text.blank(name) && tooltip.isEmpty()) continue; // a filler pane
 			if (filler(stack, name, tooltip)) continue;
 			if (Text.blank(name)) name = Component.literal("Choose");
-			out.add(new Choice(slot, stack, name, tooltip, nav(stack, name)));
+			out.add(new Choice(slot, stack, name, tooltip, nav(stack, name) ? Kind.NAV : Kind.CARD, chosen(stack, name, tooltip)));
 		}
+		return tabs(out);
+	}
+
+	/**
+	 * Categories: two or more choices along the top row (or down the left column) of a chest menu,
+	 * with more choices under (or beside) them, are tabs.
+	 */
+	private List<Choice> tabs(List<Choice> all) {
+		if (!(menu instanceof ChestMenu chestMenu) || chestMenu.getRowCount() < 3) return all;
+		List<Choice> top = new ArrayList<>();
+		List<Choice> left = new ArrayList<>();
+		int restTop = 0;
+		int restLeft = 0;
+		for (Choice c : all) {
+			if (c.kind() == Kind.NAV) continue;
+			int i = c.slot().getContainerSlot();
+			if (i < 9) top.add(c); else restTop++;
+			if (i % 9 == 0 && i / 9 < chestMenu.getRowCount() - 1) left.add(c); else restLeft++;
+		}
+		List<Choice> tabs = top.size() >= 2 && restTop >= 1 ? top : left.size() >= 2 && restLeft >= 1 ? left : List.of();
+		if (tabs.isEmpty()) return all;
+		List<Choice> out = new ArrayList<>();
+		for (Choice c : all) out.add(tabs.contains(c) ? c.as(Kind.TAB) : c);
 		return out;
+	}
+
+	private static final Pattern CHOSEN = Pattern.compile("(?i)\\b(selected|currently (viewing|selected|open)|you are here)\\b");
+
+	/** The open category: menus mark it with a glint or say so. */
+	private static boolean chosen(ItemStack stack, Component name, List<Component> lines) {
+		if (stack.hasFoil()) return true;
+		if (CHOSEN.matcher(name.getString()).find()) return true;
+		return lines.stream().anyMatch(l -> CHOSEN.matcher(l.getString()).find());
 	}
 
 	private static boolean filler(ItemStack stack, Component name, List<Component> lines) {
@@ -110,8 +164,9 @@ final class MenuScreen extends Screen {
 		in = 1 - (1 - in) * (1 - in);
 
 		List<Choice> all = choices();
-		List<Choice> cards = all.stream().filter(c -> !c.nav()).toList();
-		List<Choice> navs = all.stream().filter(Choice::nav).toList();
+		List<Choice> cards = all.stream().filter(c -> c.kind() == Kind.CARD).toList();
+		List<Choice> navs = all.stream().filter(c -> c.kind() == Kind.NAV).toList();
+		List<Choice> tabs = all.stream().filter(c -> c.kind() == Kind.TAB).toList();
 
 		int pw = Math.min(460, this.width - 24);
 		int inner = pw - PAD * 2;
@@ -119,7 +174,7 @@ final class MenuScreen extends Screen {
 		int cardW = (inner - GAP * (columns - 1)) / columns;
 		int rows = (cards.size() + columns - 1) / columns;
 		int contentH = Math.max(CARD_H, rows * (CARD_H + GAP) - GAP);
-		int header = 36;
+		int header = tabs.isEmpty() ? 36 : 64;
 		int footer = 36;
 		int ph = Math.min(this.height - 24, header + contentH + footer + 4);
 		int left = this.width / 2 - pw / 2;
@@ -133,11 +188,32 @@ final class MenuScreen extends Screen {
 		g.text(this.font, clip(Component.literal(sub), inner), left + PAD, top + PAD + 12,
 				Look.fade(carried.isEmpty() ? Look.DIM : Look.ACCENT, in), false);
 
+		Choice hovered = null;
+		if (!tabs.isEmpty()) {
+			// the categories, as tabs under the title
+			int ty = top + PAD + 26;
+			int widths = 0;
+			for (Choice c : tabs) widths += Math.min(150, this.font.width(c.name()) + 30) + 4;
+			float squeeze = widths > inner ? (float) inner / widths : 1f;
+			int tx = left + PAD;
+			for (Choice c : tabs) {
+				int w = Math.max(24, (int) ((Math.min(150, this.font.width(c.name()) + 30) + 4) * squeeze) - 4);
+				boolean over = Look.over(mx, my, tx, ty, w, 22);
+				if (over) hovered = c;
+				int fill = c.chosen() ? Look.HOVERED : over ? Look.BUTTON_HOVER : Look.BUTTON;
+				Look.round(g, tx, ty, w, 22, 5, Look.fade(fill, in));
+				if (c.chosen()) g.fill(tx + 4, ty + 20, tx + w - 4, ty + 22, Look.fade(Look.ACCENT, in));
+				g.item(c.stack(), tx + 3, ty + 3);
+				g.text(this.font, clip(c.name(), w - 26), tx + 22, ty + 7, Look.fade(c.chosen() ? Look.TEXT : Look.MUTED, in), false);
+				hits.add(new Hit(tx, ty, w, 22, c, null));
+				tx += w + 4;
+			}
+		}
+
 		int listTop = top + header;
 		int listBottom = top + ph - footer;
 		maxScroll = Math.max(0, contentH - (listBottom - listTop));
 		scroll = Math.max(0, Math.min(maxScroll, scroll));
-		Choice hovered = null;
 		g.enableScissor(left + 1, listTop, left + pw - 1, listBottom);
 		if (cards.isEmpty()) {
 			g.text(this.font, "Nothing to choose here yet.", left + PAD, listTop + 14, Look.fade(Look.MUTED, in), false);
@@ -152,7 +228,7 @@ final class MenuScreen extends Screen {
 			drawCard(g, c, x, y, cardW, over, in);
 			int clipTop = Math.max(y, listTop);
 			int clipBottom = Math.min(y + CARD_H, listBottom);
-			hits.add(new Hit(x, clipTop, cardW, clipBottom - clipTop, c.slot(), null));
+			hits.add(new Hit(x, clipTop, cardW, clipBottom - clipTop, c, null));
 		}
 		g.disableScissor();
 		if (maxScroll > 0) {
@@ -173,7 +249,7 @@ final class MenuScreen extends Screen {
 			Look.round(g, bx, by, w, 20, 4, Look.fade(over ? Look.BUTTON_HOVER : Look.BUTTON, in));
 			g.item(c.stack(), bx + 4, by + 2);
 			g.text(this.font, clip(c.name(), w - 30), bx + 24, by + 6, Look.fade(Look.TEXT, in), false);
-			hits.add(new Hit(bx, by, w, 20, c.slot(), null));
+			hits.add(new Hit(bx, by, w, 20, c, null));
 			bx += w + GAP;
 		}
 		String keep = "Show as chest";
@@ -184,7 +260,7 @@ final class MenuScreen extends Screen {
 			hits.add(new Hit(kx, by, kw, 20, null, () -> RealMenus.keepAsChest(chest)));
 		}
 
-		if (hovered != null && hovered.lines().size() > 2) {
+		if (hovered != null && (hovered.lines().size() > 2 || (hovered.kind() == Kind.TAB && !hovered.lines().isEmpty()))) {
 			List<Component> tip = new ArrayList<>();
 			tip.add(hovered.name());
 			tip.addAll(hovered.lines());
@@ -220,6 +296,42 @@ final class MenuScreen extends Screen {
 		return Component.literal(plain + "…").withStyle(text.getStyle());
 	}
 
+	/** The window number the server gave this menu. */
+	int window() {
+		return menu.containerId;
+	}
+
+	/** For the in-game test: what the menu shows, as kind and name. */
+	List<String> shown() {
+		return choices().stream().map(c -> c.kind() + (c.chosen() ? "*" : "") + " " + c.name().getString()).toList();
+	}
+
+	/** For the in-game test: clicks the shown choice with this name, as the mouse would. */
+	boolean pressNamed(String name) {
+		for (Hit h : List.copyOf(hits)) {
+			if (h.choice() != null && h.choice().name().getString().strip().equalsIgnoreCase(name)) {
+				return press(h.x() + h.w() / 2.0, h.y() + h.h() / 2.0, 0);
+			}
+		}
+		return false;
+	}
+
+	/** What the server put in the window, in the log, so a menu that looks wrong can be looked into. */
+	void describe() {
+		Minecraft mc = Minecraft.getInstance();
+		StringBuilder line = new StringBuilder("Real menu \"").append(heading.getString()).append("\" (window ")
+				.append(menu.containerId).append(", ").append(menu.slots.size()).append(" slots):");
+		for (Slot slot : menu.slots) {
+			if (mc.player != null && slot.container == mc.player.getInventory() || !slot.hasItem()) continue;
+			ItemStack stack = slot.getItem();
+			line.append(' ').append(slot.index).append('=').append(BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath())
+					.append(" \"").append(Text.clean(stack.getHoverName()).getString()).append('"');
+			if (Screen.getTooltipFromItem(mc, stack).isEmpty()) line.append("(hidden)");
+		}
+		RealMenus.LOG.info(line.toString());
+		RealMenus.LOG.info("Shown as: {}", String.join(", ", shown()));
+	}
+
 	// ---- input ----
 
 	@Override
@@ -250,7 +362,10 @@ final class MenuScreen extends Screen {
 			} else {
 				Minecraft mc = Minecraft.getInstance();
 				if (mc.gameMode != null && mc.player != null) {
-					mc.gameMode.handleContainerInput(menu.containerId, h.slot().index, button, ContainerInput.PICKUP, mc.player);
+					Slot slot = h.choice().slot();
+					RealMenus.LOG.info("Clicked {} \"{}\" (slot {}) in \"{}\"", button == 1 ? "right" : "left",
+							h.choice().name().getString(), slot.index, heading.getString());
+					mc.gameMode.handleContainerInput(menu.containerId, slot.index, button, ContainerInput.PICKUP, mc.player);
 				}
 			}
 			return true;

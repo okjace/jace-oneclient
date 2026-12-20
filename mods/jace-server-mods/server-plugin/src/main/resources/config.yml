@@ -72,6 +72,9 @@ real-menus:
   # Windows whose title has any of these words stay chests, for a plugin window that's really
   # storage (a backpack, a vault). For example: ["Backpack", "Vault"]
   keep-as-chests: []
+  # Writes each menu a player with real menus opens or clicks in to the console, starting
+  # with [menus], so a menu that shows or clicks wrong can be looked into. false turns it off.
+  log: true
 
 # How fast the server sends jars from plugins/JaceServerMods/mods/ (each piece is 30 KB, sent
 # every tick). 24 is about 700 KB a second per player.

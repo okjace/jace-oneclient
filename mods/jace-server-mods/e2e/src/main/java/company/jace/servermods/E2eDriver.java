@@ -48,6 +48,9 @@ public final class E2eDriver implements ClientModInitializer {
 	private boolean menuSeen;
 	private boolean menuClicked;
 	private boolean asChest;
+	private boolean tabsSeen;
+	private boolean gamesSeen;
+	private boolean mapsSeen;
 	private int current;
 
 	@Override
@@ -239,7 +242,7 @@ public final class E2eDriver implements ClientModInitializer {
 				if (!held()) return;
 				note("screen at the end: " + screenName());
 				note("restart asked for: " + Session.restartFor());
-				if (!FabricLoader.getInstance().isModLoaded("jace_real_menus")) {
+				if (!FabricLoader.getInstance().isModLoaded("jace_real_menus_2")) {
 					note("Jace Real Menus isn't in this game, so no menu test");
 					check();
 					return;
@@ -257,9 +260,21 @@ public final class E2eDriver implements ClientModInitializer {
 			}
 			case 6 -> { // waiting for the preview menu to open as a real menu
 				Screen s = Mc.screen();
-				if (s != null && s.getClass().getName().endsWith("realmenus.MenuScreen")) {
+				if (isMenu(s)) {
 					note("the preview menu opened as a real menu, titled \"" + s.getTitle().getString() + "\"");
+					List<String> shown = shown(s);
+					note("it shows: " + shown);
 					menuSeen = true;
+					tabsSeen = shown.contains("TAB Games") && shown.contains("TAB* Store") && shown.contains("TAB Maps");
+					if (!tabsSeen) note("FAIL: the categories (Games, Store open, Maps with its tooltip hidden) aren't tabs");
+					boolean aside;
+					try (var files = Files.list(FabricLoader.getInstance().getGameDir().resolve("mods"))) {
+						aside = files.anyMatch(f -> f.getFileName().toString().startsWith("jace-real-menus-1.0.0")
+								&& f.getFileName().toString().endsWith(".jar.replaced"));
+					} catch (IOException e) {
+						aside = false;
+					}
+					note("Jace Real Menus 1.0 set aside: " + aside);
 					to(7);
 				} else if (s != null && s.getClass().getName().endsWith("ContainerScreen") && ticks - since > 20 * 5) {
 					note("FAIL: the preview menu stayed a chest (" + s.getClass().getName() + ")");
@@ -269,38 +284,79 @@ public final class E2eDriver implements ClientModInitializer {
 					check();
 				}
 			}
-			case 7 -> { // held for a screenshot, then click VIP rank the way a mouse click on its card does
+			case 7 -> { // held for a screenshot, then the Games tab
 				if (ticks - since == 60) shot("4-real-menu");
 				if (!held()) return;
-				Screen s = Mc.screen();
-				Object vip = hit(s, 10);
-				if (vip == null) {
-					note("FAIL: no card for slot 10 (VIP rank) on the real menu");
+				if (!pressNamed(Mc.screen(), "Games")) {
+					note("FAIL: no Games tab to click");
 					check();
 					return;
 				}
-				press(s, vip);
-				note("clicked VIP rank on the real menu");
-				menuClicked = true;
+				note("clicked the Games tab (the server changes the window's title, which reopens it)");
 				to(8);
 			}
-			case 8 -> { // then Show as chest
-				if (ticks - since < 40) return;
+			case 8 -> { // the games, still as a real menu
 				Screen s = Mc.screen();
-				Object keep = hit(s, -1);
-				if (keep == null) {
-					note("FAIL: no Show as chest button (screen " + screenName() + ")");
+				if (isMenu(s) && shown(s).contains("CARD Spleef")) {
+					List<String> shown = shown(s);
+					note("the Games category shows: " + shown);
+					gamesSeen = shown.contains("TAB* Games") && shown.stream().filter("CARD Spleef"::equals).count() == 1
+							&& shown.contains("CARD Leaderboard");
+					if (!gamesSeen) note("FAIL: Games should be the open tab, with one Spleef card and the Leaderboard");
+					to(9);
+				} else if (s != null && s.getClass().getName().endsWith("ContainerScreen") && ticks - since > 20 * 5) {
+					note("FAIL: the Games category stayed a chest after the title change");
+					check();
+				} else if (ticks - since > 20 * 20) {
+					note("FAIL: the Games category never showed (screen " + screenName() + ")");
+					check();
+				}
+			}
+			case 9 -> { // screenshot, then click Spleef (not the Leaderboard)
+				if (ticks - since == 60) shot("5-games");
+				if (!held()) return;
+				if (!pressNamed(Mc.screen(), "Spleef")) {
+					note("FAIL: no Spleef card to click");
 					check();
 					return;
 				}
-				press(s, keep);
-				to(9);
+				note("clicked Spleef on the real menu");
+				menuClicked = true;
+				to(10);
 			}
-			case 9 -> { // the same window as a chest
+			case 10 -> { // then the Maps tab, whose items change in place
+				if (ticks - since < 40) return;
+				if (!pressNamed(Mc.screen(), "Maps")) {
+					note("FAIL: no Maps tab to click (screen " + screenName() + ")");
+					check();
+					return;
+				}
+				note("clicked the Maps tab (the server changes the items in place)");
+				to(11);
+			}
+			case 11 -> {
+				Screen s = Mc.screen();
+				if (isMenu(s) && shown(s).contains("CARD Arena")) {
+					note("the Maps category shows: " + shown(s));
+					mapsSeen = true;
+					Object keep = hit(s, -1);
+					if (keep == null) {
+						note("FAIL: no Show as chest button");
+						check();
+						return;
+					}
+					press(s, keep);
+					to(12);
+				} else if (ticks - since > 20 * 20) {
+					note("FAIL: the Maps category never showed (screen " + screenName() + ", " + (isMenu(s) ? shown(s) : "") + ")");
+					check();
+				}
+			}
+			case 12 -> { // the same window as a chest
 				if (ticks - since == 30) {
 					note("after Show as chest the screen is " + screenName());
 					asChest = Mc.screen() != null && Mc.screen().getClass().getName().endsWith("ContainerScreen");
-					shot("5-shown-as-chest");
+					shot("6-shown-as-chest");
 				}
 				if (!held()) return;
 				if (Minecraft.getInstance().player != null) Minecraft.getInstance().player.closeContainer();
@@ -310,16 +366,44 @@ public final class E2eDriver implements ClientModInitializer {
 		}
 	}
 
-	/** The real menu's clickable area for a slot (-1: Show as chest), read from MenuScreen.hits. */
-	private static Object hit(Screen screen, int slot) {
+	private static boolean isMenu(Screen s) {
+		return s != null && s.getClass().getName().endsWith("realmenus.MenuScreen");
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<String> shown(Screen screen) {
+		try {
+			Method m = screen.getClass().getDeclaredMethod("shown");
+			m.setAccessible(true);
+			return (List<String>) m.invoke(screen);
+		} catch (ReflectiveOperationException | RuntimeException e) {
+			LOG.warn("[e2e] couldn't read the real menu", e);
+			return List.of();
+		}
+	}
+
+	/** Clicks a tab, card or button by its name, the way a mouse click in its middle does. */
+	private static boolean pressNamed(Screen screen, String name) {
+		if (!isMenu(screen)) return false;
+		try {
+			Method m = screen.getClass().getDeclaredMethod("pressNamed", String.class);
+			m.setAccessible(true);
+			return (boolean) m.invoke(screen, name);
+		} catch (ReflectiveOperationException | RuntimeException e) {
+			LOG.warn("[e2e] couldn't click the real menu", e);
+			return false;
+		}
+	}
+
+	/** The real menu's Show as chest button (the one hit with no choice), read from MenuScreen.hits. */
+	private static Object hit(Screen screen, int unused) {
 		try {
 			java.lang.reflect.Field f = screen.getClass().getDeclaredField("hits");
 			f.setAccessible(true);
 			for (Object h : (List<?>) f.get(screen)) {
-				Method m = h.getClass().getDeclaredMethod("slot");
+				Method m = h.getClass().getDeclaredMethod("choice");
 				m.setAccessible(true);
-				Object s = m.invoke(h);
-				if (slot < 0 ? s == null : s != null && ((net.minecraft.world.inventory.Slot) s).index == slot) return h;
+				if (m.invoke(h) == null) return h;
 			}
 		} catch (ReflectiveOperationException | RuntimeException e) {
 			LOG.warn("[e2e] couldn't read the real menu", e);
@@ -347,15 +431,16 @@ public final class E2eDriver implements ClientModInitializer {
 
 	private void check() {
 		boolean ok = true;
-		if (FabricLoader.getInstance().isModLoaded("jace_real_menus")) {
+		if (FabricLoader.getInstance().isModLoaded("jace_real_menus_2")) {
 			Session.ModState real = mod("jace-real-menus");
 			note("Jace Real Menus offered: " + (real != null) + (real != null ? ", state " + real.state : ""));
 			if (real == null || real.state != Session.State.ALREADY) {
 				note("FAIL: Jace Real Menus should be offered, and known as already in the game");
 				ok = false;
 			}
-			if (!menuSeen || !menuClicked || !asChest) {
-				note("FAIL: real menu test: opened " + menuSeen + ", clicked " + menuClicked + ", shown as chest " + asChest);
+			if (!menuSeen || !tabsSeen || !gamesSeen || !menuClicked || !mapsSeen || !asChest) {
+				note("FAIL: real menu test: opened " + menuSeen + ", tabs " + tabsSeen + ", games " + gamesSeen + ", clicked "
+						+ menuClicked + ", maps " + mapsSeen + ", shown as chest " + asChest);
 				ok = false;
 			}
 		}

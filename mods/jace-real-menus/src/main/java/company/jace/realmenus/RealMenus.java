@@ -30,12 +30,21 @@ import net.minecraft.resources.Identifier;
  *
  * jace:menus messages are a byte 1 then a JSON object in UTF-8, with a "type":
  *   game to server: "hello" (protocol, mod): this game shows real menus.
- *   server to game: "menu" (title): the window the server opens next is a menu.
+ *   server to game: "menu" (title): the window the server opens next is a menu (protocol 1).
+ *   server to game: "window" (title): the same, for protocol 2 and later, so a 1.0 still in the
+ *     game this session doesn't take the window too.
+ *   game to server: "ask" (id): is the window open now a menu? (Protocol 2. For windows the
+ *     server didn't say about first, like one a plugin reopened to change its title.)
+ *   server to game: "window" (id) or "chest" (id): the answer.
+ * A window that was a menu stays one when the server opens it again under the same number, as
+ * plugins do to change a menu's title or background.
  */
 public final class RealMenus implements ClientModInitializer {
-	public static final String ID = "jace_real_menus";
+	public static final String ID = "jace_real_menus_2";
+	/** The first Jace Real Menus (1.0), which this one takes over from. */
+	private static final String FIRST = "jace_real_menus";
 	public static final Logger LOG = LoggerFactory.getLogger("Jace Real Menus");
-	static final int PROTOCOL = 1;
+	static final int PROTOCOL = 2;
 	/** How long a "menu" note waits for its window, in milliseconds. */
 	private static final long WAIT = 1500;
 
@@ -43,6 +52,12 @@ public final class RealMenus implements ClientModInitializer {
 	private static long menuUntil;
 	/** The window the player switched back to a chest, so it isn't turned into a menu again. */
 	private static int keptAsChest = -1;
+	/** The window shown as a real menu last, while it stays open. */
+	private static int menuWindow = -1;
+	/** The window the server said is a menu, when the game asked. */
+	private static int answeredMenu = -1;
+	/** The chest screen the game asked the server about, so it asks once. */
+	private static Screen asked;
 
 	record Raw(byte[] data) implements CustomPacketPayload {
 		static final Type<Raw> TYPE = new Type<>(Identifier.fromNamespaceAndPath("jace", "menus"));
@@ -68,11 +83,46 @@ public final class RealMenus implements ClientModInitializer {
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(RealMenus::hello));
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(RealMenus::reset));
 		ClientTickEvents.END_CLIENT_TICK.register(client -> tick());
+		retireFirst();
+	}
+
+	/**
+	 * Jace Real Menus 1.0 had another mod id, so it can still be in the game next to this one.
+	 * Its jar is set aside (renamed, not deleted) so it doesn't load at the next start; until
+	 * then the server talks to this one only, so the old one does nothing.
+	 */
+	private static void retireFirst() {
+		FabricLoader.getInstance().getModContainer(FIRST).ifPresent(old -> {
+			java.util.List<java.nio.file.Path> paths;
+			try {
+				paths = old.getOrigin().getPaths();
+			} catch (RuntimeException e) {
+				return; // not a jar of its own
+			}
+			for (java.nio.file.Path jar : paths) {
+				if (!jar.getFileName().toString().endsWith(".jar")) continue;
+				java.nio.file.Path aside = jar.resolveSibling(jar.getFileName() + ".replaced");
+				try {
+					java.nio.file.Files.move(jar, aside, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+					LOG.info("Set Jace Real Menus 1.0 aside ({}): this version replaces it", aside.getFileName());
+				} catch (java.io.IOException | RuntimeException e) {
+					LOG.warn("Couldn't set Jace Real Menus 1.0 aside ({}); remove {} from the mods folder", e.toString(), jar);
+				}
+			}
+		});
 	}
 
 	/** Real menus only come with Jace Server Mods, which the server offered this mod through. */
 	static boolean active() {
 		return FabricLoader.getInstance().isModLoaded("jace_server_mods");
+	}
+
+	private static void send(JsonObject json) {
+		byte[] text = json.toString().getBytes(StandardCharsets.UTF_8);
+		byte[] data = new byte[text.length + 1];
+		data[0] = 1;
+		System.arraycopy(text, 0, data, 1, text.length);
+		ClientPlayNetworking.send(new Raw(data));
 	}
 
 	private static void hello() {
@@ -83,11 +133,7 @@ public final class RealMenus implements ClientModInitializer {
 		hello.addProperty("protocol", PROTOCOL);
 		hello.addProperty("mod", FabricLoader.getInstance().getModContainer(ID)
 				.map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("?"));
-		byte[] text = hello.toString().getBytes(StandardCharsets.UTF_8);
-		byte[] data = new byte[text.length + 1];
-		data[0] = 1;
-		System.arraycopy(text, 0, data, 1, text.length);
-		ClientPlayNetworking.send(new Raw(data));
+		send(hello);
 		LOG.info("Told the server this game shows real menus");
 	}
 
@@ -95,6 +141,9 @@ public final class RealMenus implements ClientModInitializer {
 		helloSent = false;
 		menuUntil = 0;
 		keptAsChest = -1;
+		menuWindow = -1;
+		answeredMenu = -1;
+		asked = null;
 	}
 
 	private static void receive(byte[] data) {
@@ -105,27 +154,50 @@ public final class RealMenus implements ClientModInitializer {
 		} catch (RuntimeException e) {
 			return;
 		}
-		if (json.has("type") && "menu".equals(json.get("type").getAsString())) {
-			menuUntil = System.currentTimeMillis() + WAIT;
+		String type = json.has("type") ? json.get("type").getAsString() : "";
+		if ("window".equals(type)) {
+			if (json.has("id")) answeredMenu = json.get("id").getAsInt();
+			else menuUntil = System.currentTimeMillis() + WAIT;
 		}
 	}
 
 	private static void tick() {
 		if (!helloSent) hello();
-		if (menuUntil == 0) return;
 		Minecraft mc = Minecraft.getInstance();
 		Screen screen = Mc.screen();
-		if (mc.player == null || System.currentTimeMillis() > menuUntil) {
-			menuUntil = 0;
+		if (menuUntil != 0 && System.currentTimeMillis() > menuUntil) menuUntil = 0;
+		if (mc.player == null || !helloSent) return;
+		if (screen instanceof MenuScreen menu) {
+			menuWindow = menu.window();
 			return;
 		}
-		if (screen instanceof AbstractContainerScreen<?> chest && !(screen instanceof MenuScreen)) {
-			int id = chest.getMenu().containerId;
-			// 0 is the player's own inventory
-			if (id == 0 || id == keptAsChest) return;
-			menuUntil = 0;
+		if (!(screen instanceof AbstractContainerScreen<?> chest)) {
+			// closed, or some other screen: the windows start over
+			menuWindow = -1;
 			keptAsChest = -1;
-			Mc.setScreen(new MenuScreen(chest));
+			answeredMenu = -1;
+			asked = null;
+			return;
+		}
+		int id = chest.getMenu().containerId;
+		// 0 is the player's own inventory
+		if (id == 0 || id == keptAsChest) return;
+		if (menuUntil != 0 || id == menuWindow || id == answeredMenu) {
+			menuUntil = 0;
+			answeredMenu = -1;
+			keptAsChest = -1;
+			MenuScreen menu = new MenuScreen(chest);
+			Mc.setScreen(menu);
+			menu.describe();
+			return;
+		}
+		// a window the server didn't say about: ask, once
+		if (asked != chest && ClientPlayNetworking.canSend(Raw.TYPE)) {
+			asked = chest;
+			JsonObject ask = new JsonObject();
+			ask.addProperty("type", "ask");
+			ask.addProperty("id", id);
+			send(ask);
 		}
 	}
 

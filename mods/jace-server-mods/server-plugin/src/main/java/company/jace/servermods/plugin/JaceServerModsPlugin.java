@@ -55,6 +55,7 @@ import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.event.player.PlayerJoinEvent;
@@ -94,6 +95,8 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 	private final Set<UUID> packSent = ConcurrentHashMap.newKeySet();
 	/** Players whose game has Jace Real Menus (they installed it when the server offered it). */
 	private final Set<UUID> realMenus = ConcurrentHashMap.newKeySet();
+	/** The newest jace:menus protocol each player's game speaks. */
+	private final Map<UUID, Integer> menusProtocol = new ConcurrentHashMap<>();
 	private List<String> keepAsChests = List.of();
 	/** Ticks to wait for a game with the mod to say hello before sending the pack on its own. */
 	private static final long PACK_WAIT = 100L;
@@ -331,7 +334,7 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 	@Override
 	public void onPluginMessageReceived(String channel, Player player, byte[] message) {
 		if (MENUS.equals(channel)) {
-			menusHello(player, message);
+			menusMessage(player, message);
 			return;
 		}
 		if (!CHANNEL.equals(channel) || message.length < 2 || message[0] != JSON) return;
@@ -587,7 +590,7 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 				list.add(new ServerMod(REAL_MENUS_ID, "Jace Real Menus",
 						"Shows this server's menus (the store, map picker and the rest) as real menus instead of chest"
 						+ " windows. Clicking works the same, and you can switch any menu back to the chest.",
-						m.group(1), out, null, sha256(out), Files.size(out), "jace_real_menus"));
+						m.group(1), out, null, sha256(out), Files.size(out), "jace_real_menus_2"));
 				catalog.put(minecraft, list);
 				added++;
 			}
@@ -598,16 +601,68 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 		return added;
 	}
 
-	private void menusHello(Player player, byte[] message) {
+	private void menusMessage(Player player, byte[] message) {
 		if (message.length < 2 || message[0] != JSON) return;
+		JsonObject json;
 		try {
-			JsonObject json = JsonParser.parseString(new String(message, 1, message.length - 1, StandardCharsets.UTF_8)).getAsJsonObject();
-			if (!json.has("type") || !"hello".equals(json.get("type").getAsString())) return;
+			json = JsonParser.parseString(new String(message, 1, message.length - 1, StandardCharsets.UTF_8)).getAsJsonObject();
 		} catch (RuntimeException e) {
 			return;
 		}
-		listens(player, MENUS);
-		if (realMenus.add(player.getUniqueId())) getLogger().info(player.getName() + " sees real menus (Jace Real Menus)");
+		String type = json.has("type") ? json.get("type").getAsString() : "";
+		if ("hello".equals(type)) {
+			int protocol = json.has("protocol") ? json.get("protocol").getAsInt() : 1;
+			menusProtocol.merge(player.getUniqueId(), protocol, Math::max);
+			listens(player, MENUS);
+			if (realMenus.add(player.getUniqueId())) {
+				getLogger().info(player.getName() + " sees real menus (Jace Real Menus"
+						+ (json.has("mod") ? " " + json.get("mod").getAsString() : "") + ")");
+			}
+		} else if ("ask".equals(type) && json.has("id") && realMenus.contains(player.getUniqueId())) {
+			// the game has a window open that it wasn't told about (reopened to change its title, say)
+			InventoryView view = player.getOpenInventory();
+			String title = title(view);
+			boolean menu = getConfig().getBoolean("real-menus.offer", true) && isMenu(view.getTopInventory(), title);
+			JsonObject answer = new JsonObject();
+			answer.addProperty("type", menu ? "window" : "chest");
+			answer.addProperty("id", json.get("id").getAsInt());
+			send(player, MENUS, answer);
+			if (logMenus()) getLogger().info("[menus] " + player.getName() + "'s game asked about \"" + plain(title) + "\": "
+					+ (menu ? "a menu" : "not a menu") + " (" + describe(view.getTopInventory()) + ")");
+		}
+	}
+
+	private boolean logMenus() {
+		return getConfig().getBoolean("real-menus.log", true);
+	}
+
+	private static String title(InventoryView view) {
+		try {
+			return view.getTitle();
+		} catch (LinkageError | RuntimeException e) {
+			return "";
+		}
+	}
+
+	/** A title or name without colours or resource-pack pictures, for the log. */
+	@SuppressWarnings("deprecation")
+	private static String plain(String text) {
+		if (text == null) return "";
+		String stripped = org.bukkit.ChatColor.stripColor(text);
+		StringBuilder out = new StringBuilder();
+		stripped.codePoints().filter(c -> !(c >= 0xE000 && c <= 0xF8FF) && c < 0xF0000 && !Character.isISOControl(c))
+				.forEach(out::appendCodePoint);
+		return out.toString().strip();
+	}
+
+	private static String describe(Inventory top) {
+		InventoryHolder holder;
+		try {
+			holder = top.getHolder();
+		} catch (RuntimeException e) {
+			holder = null;
+		}
+		return top.getType() + ", " + top.getSize() + " slots, held by " + (holder == null ? "nothing" : holder.getClass().getName());
 	}
 
 	/**
@@ -619,38 +674,55 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 		if (!(event.getPlayer() instanceof Player player) || !realMenus.contains(player.getUniqueId())) return;
 		if (!getConfig().getBoolean("real-menus.offer", true)) return;
 		Inventory top = event.getInventory();
-		String title;
-		try {
-			title = event.getView().getTitle();
-		} catch (LinkageError | RuntimeException e) {
-			title = "";
-		}
-		if (!isMenu(top, title)) return;
+		String title = title(event.getView());
+		boolean menu = isMenu(top, title);
+		if (logMenus()) getLogger().info("[menus] " + player.getName() + " opened \"" + plain(title) + "\": "
+				+ (menu ? "a menu" : "not a menu") + " (" + describe(top) + ")");
+		if (!menu) return;
 		JsonObject json = new JsonObject();
-		json.addProperty("type", "menu");
+		// protocol 2 games hear "window", so a Real Menus 1.0 left in the same game stays out of it
+		json.addProperty("type", menusProtocol.getOrDefault(player.getUniqueId(), 1) >= 2 ? "window" : "menu");
 		json.addProperty("title", title);
 		send(player, MENUS, json);
 	}
 
+	/** What players with real menus click in menus, in the log, so a click that goes wrong can be looked into. */
+	@EventHandler(priority = EventPriority.MONITOR)
+	@SuppressWarnings("deprecation")
+	public void onMenuClick(InventoryClickEvent event) {
+		if (!logMenus() || !(event.getWhoClicked() instanceof Player player) || !realMenus.contains(player.getUniqueId())) return;
+		Inventory top = event.getView().getTopInventory();
+		if (event.getClickedInventory() != top || !isMenu(top, title(event.getView()))) return;
+		ItemStack clicked = event.getCurrentItem();
+		String name = clicked == null || clicked.getType().isAir() ? "nothing"
+				: clicked.hasItemMeta() && clicked.getItemMeta().hasDisplayName() ? plain(clicked.getItemMeta().getDisplayName())
+				: clicked.getType().name().toLowerCase(Locale.ROOT);
+		getLogger().info("[menus] " + player.getName() + " clicked slot " + event.getRawSlot() + " (" + name + ") with "
+				+ event.getClick() + " in \"" + plain(title(event.getView())) + "\"");
+	}
+
+	private static final Set<InventoryType> MENU_TYPES = Set.of(InventoryType.CHEST, InventoryType.BARREL,
+			InventoryType.SHULKER_BOX, InventoryType.ENDER_CHEST, InventoryType.HOPPER, InventoryType.DISPENSER,
+			InventoryType.DROPPER);
+
 	private boolean isMenu(Inventory top, String title) {
-		InventoryType type = top.getType();
-		if (type != InventoryType.CHEST && type != InventoryType.HOPPER && type != InventoryType.DISPENSER
-				&& type != InventoryType.DROPPER) return false;
-		if (top.getLocation() != null) return false;
+		if (!MENU_TYPES.contains(top.getType())) return false;
 		InventoryHolder holder;
 		try {
 			holder = top.getHolder();
 		} catch (RuntimeException e) {
 			holder = null;
 		}
+		// a real chest, barrel, shulker box, minecart, chest boat or ender chest stays a chest
 		if (holder instanceof BlockState || holder instanceof DoubleChest || holder instanceof Entity) return false;
 		String lower = title == null ? "" : title.toLowerCase(Locale.ROOT);
 		return keepAsChests.stream().noneMatch(lower::contains);
 	}
 
-	/** The preview menu's window, so its clicks are known. */
+	/** The preview menu's window, so its clicks are known, and the category it shows. */
 	private static final class Preview implements InventoryHolder {
 		Inventory inventory;
+		String category = "Store";
 
 		@Override
 		public Inventory getInventory() {
@@ -658,20 +730,73 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 		}
 	}
 
-	/** A sample store menu, to see how menus look with and without Jace Real Menus. */
+	/**
+	 * A sample menu built the way server menus often are, to see how they look with and without
+	 * Jace Real Menus: category tabs along the top (the open one glints), a background picture
+	 * from a resource pack in the title, a game button two slots wide, a tab with its tooltip
+	 * hidden, Back and Close along the bottom. Store opens a new window, Games changes the title
+	 * of the same window (which reopens it in the game), Maps changes the items in place.
+	 */
 	private void openPreview(Player player) {
 		Preview holder = new Preview();
-		Inventory inv = Bukkit.createInventory(holder, 27, "Jace Store (preview)");
+		Inventory inv = Bukkit.createInventory(holder, 54, previewTitle(holder.category));
 		holder.inventory = inv;
-		ItemStack pane = item(Material.GRAY_STAINED_GLASS_PANE, " ");
-		for (int i = 0; i < 27; i++) inv.setItem(i, pane);
-		inv.setItem(10, item(Material.EMERALD, "\u00a7aVIP rank", "\u00a77A green name tag and /hat.", "\u00a77Price: \u00a7f$5"));
-		inv.setItem(12, item(Material.DIAMOND, "\u00a7bMVP rank", "\u00a77Everything in VIP, plus /fly in the lobby.", "\u00a77Price: \u00a7f$10"));
-		inv.setItem(14, item(Material.NETHER_STAR, "\u00a7dJace+ rank", "\u00a77Everything, and a say in new games.", "\u00a77Price: \u00a7f$20"));
-		inv.setItem(16, item(Material.MAP, "\u00a7eMaps", "\u00a77Pick a Spleef or TNT Run map."));
-		inv.setItem(18, item(Material.ARROW, "\u00a77Back"));
-		inv.setItem(22, item(Material.BARRIER, "\u00a7cClose"));
+		fillPreview(holder);
 		player.openInventory(inv);
+	}
+
+	private static String previewTitle(String category) {
+		// U+E000 and U+F801: the kind of characters a resource pack draws a menu's background with
+		return "\u00a7f\ue000\uf801\u00a7rJace Menu (preview) - " + category;
+	}
+
+	private static void fillPreview(Preview holder) {
+		Inventory inv = holder.inventory;
+		inv.clear();
+		ItemStack pane = item(Material.BLACK_STAINED_GLASS_PANE, " ");
+		for (int i = 9; i < 18; i++) inv.setItem(i, pane);
+		for (int i = 45; i < 54; i++) inv.setItem(i, pane);
+		inv.setItem(1, tab(Material.DIAMOND_SWORD, "Games", holder));
+		inv.setItem(4, tab(Material.EMERALD, "Store", holder));
+		ItemStack maps = tab(Material.MAP, "Maps", holder);
+		ItemMeta mapsMeta = maps.getItemMeta();
+		if (mapsMeta != null) {
+			mapsMeta.setHideTooltip(true); // hidden, as menus drawn with a resource pack do
+			maps.setItemMeta(mapsMeta);
+		}
+		inv.setItem(7, maps);
+		switch (holder.category) {
+			case "Games" -> {
+				ItemStack spleef = item(Material.DIAMOND_SHOVEL, "\u00a7bSpleef", "\u00a77Dig the floor out from under them.", "\u00a77Playing: \u00a7f4");
+				inv.setItem(20, spleef);
+				inv.setItem(21, spleef.clone()); // one button, two slots wide
+				inv.setItem(23, item(Material.TNT, "\u00a7cTNT Run", "\u00a77Keep running.", "\u00a77Playing: \u00a7f2"));
+				inv.setItem(25, item(Material.RED_BED, "\u00a7cBedwars", "\u00a77Protect your bed.", "\u00a77Playing: \u00a7f8"));
+				inv.setItem(40, item(Material.OAK_SIGN, "\u00a7eLeaderboard", "\u00a77Who has won the most."));
+			}
+			case "Maps" -> {
+				inv.setItem(20, item(Material.GRASS_BLOCK, "\u00a7aLobby", "\u00a77Where everyone starts."));
+				inv.setItem(22, item(Material.SNOW_BLOCK, "\u00a7fArena", "\u00a77The Spleef arena."));
+			}
+			default -> {
+				inv.setItem(20, item(Material.EMERALD, "\u00a7aVIP rank", "\u00a77A green name tag and /hat.", "\u00a77Price: \u00a7f$5"));
+				inv.setItem(22, item(Material.DIAMOND, "\u00a7bMVP rank", "\u00a77Everything in VIP, plus /fly in the lobby.", "\u00a77Price: \u00a7f$10"));
+				inv.setItem(24, item(Material.NETHER_STAR, "\u00a7dJace+ rank", "\u00a77Everything, and a say in new games.", "\u00a77Price: \u00a7f$20"));
+			}
+		}
+		inv.setItem(45, item(Material.ARROW, "\u00a77Back"));
+		inv.setItem(49, item(Material.BARRIER, "\u00a7cClose"));
+	}
+
+	private static ItemStack tab(Material material, String name, Preview holder) {
+		boolean open = name.equals(holder.category);
+		ItemStack stack = item(material, (open ? "\u00a7a" : "\u00a77") + name, open ? "\u00a77Open now" : "\u00a77Click to see " + name);
+		ItemMeta meta = stack.getItemMeta();
+		if (meta != null) {
+			meta.setEnchantmentGlintOverride(open);
+			stack.setItemMeta(meta);
+		}
+		return stack;
 	}
 
 	@SuppressWarnings("deprecation")
@@ -689,17 +814,47 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 	@EventHandler(ignoreCancelled = true)
 	@SuppressWarnings("deprecation")
 	public void onPreviewClick(InventoryClickEvent event) {
-		if (!(event.getView().getTopInventory().getHolder() instanceof Preview)) return;
+		if (!(event.getView().getTopInventory().getHolder() instanceof Preview holder)) return;
 		event.setCancelled(true);
 		if (!(event.getWhoClicked() instanceof Player player) || event.getClickedInventory() != event.getView().getTopInventory()) return;
 		ItemStack clicked = event.getCurrentItem();
-		if (clicked == null || clicked.getType() == Material.GRAY_STAINED_GLASS_PANE) return;
+		if (clicked == null || clicked.getType().isAir() || clicked.getType() == Material.BLACK_STAINED_GLASS_PANE) return;
 		if (clicked.getType() == Material.BARRIER) {
 			getServer().getScheduler().runTask(this, () -> player.closeInventory());
 			return;
 		}
 		String name = clicked.hasItemMeta() && clicked.getItemMeta().hasDisplayName()
 				? org.bukkit.ChatColor.stripColor(clicked.getItemMeta().getDisplayName()) : clicked.getType().name();
+		int slot = event.getRawSlot();
+		if (slot == 1 || slot == 4 || slot == 7) {
+			String category = name;
+			getLogger().info(player.getName() + " opened the " + category + " category of the preview menu");
+			getServer().getScheduler().runTask(this, () -> {
+				switch (category) {
+					case "Store" -> { // a new window
+						Preview next = new Preview();
+						next.category = category;
+						next.inventory = Bukkit.createInventory(next, 54, previewTitle(category));
+						fillPreview(next);
+						player.openInventory(next.inventory);
+					}
+					case "Games" -> { // the same window under a new title, as for a new background picture
+						holder.category = category;
+						fillPreview(holder);
+						try {
+							player.getOpenInventory().setTitle(previewTitle(category));
+						} catch (LinkageError | RuntimeException e) {
+							getLogger().info("This server can't change a window's title: " + e);
+						}
+					}
+					default -> { // the same window, new items
+						holder.category = category;
+						fillPreview(holder);
+					}
+				}
+			});
+			return;
+		}
 		player.sendMessage("Jace Server Mods: you chose " + name + " in the preview menu.");
 		getLogger().info(player.getName() + " chose " + name + " in the preview menu");
 	}
@@ -715,6 +870,7 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 		versions.remove(id);
 		packSent.remove(id);
 		realMenus.remove(id);
+		menusProtocol.remove(id);
 		Deque<Transfer> queue = transfers.remove(id);
 		if (queue != null) queue.forEach(Transfer::close);
 	}
