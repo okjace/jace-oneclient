@@ -123,6 +123,7 @@ def main():
     deadline = time.time() + a.seconds
     said_hello = False
     play_since = None
+    seen = 0
 
     def jace(payload):
         c.send("minecraft:custom_payload", string("jace:mods") + payload)
@@ -140,11 +141,15 @@ def main():
             name, b = c.recv()
         except socket.timeout:
             continue
+        seen += 1
+        if seen <= 60 or (name not in ("minecraft:level_chunk_with_light", "minecraft:keep_alive") and seen <= 400):
+            print("<", c.state, name, flush=True)
         if name == "minecraft:login_compression":
             c.threshold = b.varint()
         elif name == "minecraft:login_finished":
             c.send("minecraft:login_acknowledged")
             c.state = "configuration"
+            c.send("minecraft:custom_payload", string("minecraft:brand") + string("vanilla"))
             print("logged in", flush=True)
         elif name == "minecraft:custom_query":
             c.send("minecraft:custom_query_answer", varint(b.varint()) + b"\x00")
