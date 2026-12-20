@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mc: ['26.4', '26.4.1']
+        mc: ['26.3', '26.4']
     steps:
       - uses: actions/setup-java@v4
         with:
@@ -28,7 +28,7 @@ jobs:
         run: |
           echo "---- GeyserMC API"
           curl -s -m 30 -w '\nHTTP %{http_code}\n' https://download.geysermc.org/v2/projects/geyser | head -c 2000; echo
-          curl -s -m 30 -w '\nHTTP %{http_code}\n' https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest | head -c 3000; echo
+          curl -sI -m 30 https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest | grep -i '^location'; curl -sI -m 30 https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest/downloads/spigot | grep -iE '^(HTTP|location)'
           echo "---- Modrinth (newest 8)"
           curl -s 'https://api.modrinth.com/v2/project/geyser/version?loaders=%5B%22paper%22,%22spigot%22%5D' \
             | jq -r '.[0:8][] | "\(.version_number)  \(.date_published)  games \(.game_versions[-3:] | join(","))"'
