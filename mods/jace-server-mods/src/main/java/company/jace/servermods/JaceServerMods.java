@@ -10,7 +10,6 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.C2SPlayChannelEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.network.chat.Component;
@@ -30,10 +29,6 @@ public final class JaceServerMods implements ClientModInitializer {
 	public void onInitializeClient() {
 		Net.register();
 		ClientPlayNetworking.registerGlobalReceiver(Net.Raw.TYPE, (payload, context) -> Session.receive(payload.data()));
-		// The server says it speaks jace:mods (Bukkit tells the game which channels it listens on)
-		C2SPlayChannelEvents.REGISTER.register((handler, sender, client, channels) -> {
-			if (channels.contains(Net.Raw.TYPE.id())) client.execute(Session::hello);
-		});
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(Session::hello));
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(Session::reset));
 		ClientTickEvents.END_CLIENT_TICK.register(client -> Session.tick());

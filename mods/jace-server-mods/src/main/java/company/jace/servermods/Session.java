@@ -550,8 +550,13 @@ final class Session {
 		Mc.setScreen(new RestartScreen(Mc.screen()));
 	}
 
-	/** Every tick: drop stalled downloads; bring back a question another screen pushed away. */
+	/**
+	 * Every tick: say hello once the server says it listens on jace:mods (Bukkit tells the game its
+	 * channels just after joining); drop stalled downloads; bring back a question another screen
+	 * pushed away.
+	 */
 	static void tick() {
+		if (!helloSent && Minecraft.getInstance().getConnection() != null) hello();
 		long now = System.currentTimeMillis();
 		for (var it = incoming.values().iterator(); it.hasNext();) {
 			Incoming in = it.next();

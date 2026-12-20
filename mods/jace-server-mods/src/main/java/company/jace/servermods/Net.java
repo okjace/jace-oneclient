@@ -17,7 +17,12 @@ import net.minecraft.resources.Identifier;
 
 /**
  * The plugin channel, jace:mods. Every message is raw bytes: the first byte says what it is.
- * 1: a JSON object in UTF-8 (the rest of the message).
+ * 1: a JSON object in UTF-8 (the rest of the message), with a "type":
+ *    game to server: "hello" (protocol, minecraft: the game's version, mod, hotwire), sent once the
+ *      server registers the channel; "get" (id): send me that mod's jar; "status" (id, result):
+ *      how it went, for the server's log.
+ *    server to game: "offer" (server: its name, mods: [{id, name, description, version, file,
+ *      size, sha256, url?}], pack?: {description, required}); "error" (id, message).
  * 2: a piece of a mod's jar: id (Java modified UTF-8, as DataOutput.writeUTF), offset (long),
  *    total size (long), then the bytes.
  * The server plugin (server-plugin/ in this folder) speaks the same.
