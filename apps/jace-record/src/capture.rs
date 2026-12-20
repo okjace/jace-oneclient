@@ -366,20 +366,6 @@ struct Running {
     reader: Option<Child>,
 }
 
-fn tail(log: &Path) -> String {
-    let Ok(mut f) = File::open(log) else { return String::new() };
-    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
-    let _ = f.seek(SeekFrom::Start(len.saturating_sub(2000)));
-    let mut s = String::new();
-    let _ = f.read_to_string(&mut s);
-    s.lines()
-        .rev()
-        .map(str::trim)
-        .find(|l| !l.is_empty() && !l.starts_with("Press [q]"))
-        .unwrap_or("")
-        .to_owned()
-}
-
 fn log_file(log: &Path) -> Result<File, String> {
     OpenOptions::new()
         .create(true)
@@ -397,6 +383,85 @@ fn wait(child: &mut Child, up_to: Duration) -> bool {
         thread::sleep(Duration::from_millis(100));
     }
     false
+}
+
+/// Even sizes for H.264; 1920×1080 if the portal didn't say.
+#[cfg(target_os = "linux")]
+fn screen_size(cast: Option<&crate::portal::Cast>) -> (i32, i32) {
+    cast.and_then(|c| c.size).map(|(w, h)| (w.max(2) & !1, h.max(2) & !1)).unwrap_or((1920, 1080))
+}
+
+/// GStreamer reading the portal's PipeWire stream as raw NV12 frames on its stdout.
+#[cfg(target_os = "linux")]
+fn screen_reader(gst: &Path, screen: &crate::portal::Cast, w: i32, h: i32, fps: &str, log: &Path) -> Result<Child, String> {
+    let caps = format!("video/x-raw,format=NV12,width={w},height={h},framerate={fps}/1");
+    let mut g = Command::new(gst);
+    g.args(["-q", "pipewiresrc", "fd=3"])
+        .arg(format!("path={}", screen.node))
+        .args(["do-timestamp=true", "keepalive-time=1000", "!", "videoconvert", "!", "videoscale", "!", "videorate", "!"])
+        .arg(caps)
+        .args(["!", "fdsink", "fd=1", "sync=false"]);
+    let raw = std::os::fd::AsRawFd::as_raw_fd(&screen.fd);
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: only async-signal-safe calls between fork and exec.
+        unsafe {
+            g.pre_exec(move || {
+                if raw == 3 {
+                    let flags = libc::fcntl(3, libc::F_GETFD);
+                    libc::fcntl(3, libc::F_SETFD, flags & !libc::FD_CLOEXEC);
+                } else if libc::dup2(raw, 3) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+                Ok(())
+            });
+        }
+    }
+    g.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::from(log_file(log)?));
+    step(log, "starting GStreamer (pipewiresrc)");
+    g.spawn().map_err(|e| format!("Can't start GStreamer ({e})."))
+}
+
+/// A command as it would be typed, for the log.
+fn shown(cmd: &Command) -> String {
+    std::iter::once(cmd.get_program())
+        .chain(cmd.get_args())
+        .map(|a| {
+            let a = a.to_string_lossy();
+            if a.is_empty() || a.contains(' ') { format!("'{a}'") } else { a.into_owned() }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// What ffmpeg and GStreamer wrote to the log after `from` (its last lines).
+fn output_since(log: &Path, from: u64) -> Vec<String> {
+    let Ok(mut f) = File::open(log) else { return Vec::new() };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let _ = f.seek(SeekFrom::Start(from.max(len.saturating_sub(16_000))));
+    let mut bytes = Vec::new();
+    let _ = f.read_to_end(&mut bytes);
+    let text = String::from_utf8_lossy(&bytes);
+    let lines: Vec<String> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with("[jace-record]") && !l.starts_with("Press [q]"))
+        .map(str::to_owned)
+        .collect();
+    lines[lines.len().saturating_sub(15)..].to_vec()
+}
+
+/// The line that says most about why it failed: the first error, which names the input.
+fn key_line(lines: &[String]) -> String {
+    let generic = |l: &str| l.starts_with("Error opening input file") || l.starts_with("Error opening output file");
+    lines
+        .iter()
+        .find(|l| (l.contains("rror") || l.contains("ERROR") || l.contains("ailed")) && !generic(l))
+        .or_else(|| lines.iter().find(|l| l.contains("rror")))
+        .or(lines.last())
+        .map(|l| l.trim_end_matches('.').to_owned())
+        .unwrap_or_else(|| "it gave no reason".to_owned())
 }
 
 /// Ends ffmpeg the gentle way, so the video is finished properly.
@@ -447,22 +512,20 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
     #[cfg(not(target_os = "linux"))]
     let wayland = false;
 
-    // the portal, kept open while recording
+    // Wayland: the portal's screen, kept open while recording
     #[cfg(target_os = "linux")]
     let mut cast: Option<crate::portal::Cast> = None;
+    #[cfg(target_os = "linux")]
+    let mut gst: Option<PathBuf> = None;
 
-    let mut cmd = Command::new(&ffmpeg);
-    cmd.args(["-hide_banner", "-loglevel", "warning", "-y"]);
-    cmd.args(&enc.before);
-    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
-    let mut reader: Option<Child> = None;
-
+    // the picture's input arguments (on Wayland: raw frames from GStreamer on stdin)
+    let video_input: Vec<String>;
     if wayland {
         #[cfg(target_os = "linux")]
         {
-            let gst = find("gst-launch-1.0").ok_or(
+            gst = Some(find("gst-launch-1.0").ok_or(
                 "Recording the screen on Wayland needs GStreamer with PipeWire (gst-launch-1.0 and gst-plugin-pipewire).",
-            )?;
+            )?);
             let rt = crate::dbus::runtime();
             step(&log, "asking the screen-sharing portal for the screen");
             // The portal waits for a choice (or for nothing, if the desktop's portal isn't
@@ -491,53 +554,38 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
             if let Some(t) = &screen.restore_token {
                 events(Event::Token(t.clone()));
             }
-            // even sizes for H.264; 1920×1080 if the portal didn't say
-            let (w, h) = screen.size.map(|(w, h)| (w.max(2) & !1, h.max(2) & !1)).unwrap_or((1920, 1080));
-            let caps = format!("video/x-raw,format=NV12,width={w},height={h},framerate={fps}/1");
-            let mut g = Command::new(gst);
-            g.args(["-q", "pipewiresrc", "fd=3"])
-                .arg(format!("path={}", screen.node))
-                .args(["do-timestamp=true", "keepalive-time=1000", "!", "videoconvert", "!", "videoscale", "!", "videorate", "!"])
-                .arg(caps)
-                .args(["!", "fdsink", "fd=1", "sync=false"]);
-            let raw = std::os::fd::AsRawFd::as_raw_fd(&screen.fd);
-            {
-                use std::os::unix::process::CommandExt;
-                // SAFETY: only async-signal-safe calls between fork and exec.
-                unsafe {
-                    g.pre_exec(move || {
-                        if raw == 3 {
-                            let flags = libc::fcntl(3, libc::F_GETFD);
-                            libc::fcntl(3, libc::F_SETFD, flags & !libc::FD_CLOEXEC);
-                        } else if libc::dup2(raw, 3) < 0 {
-                            return Err(std::io::Error::last_os_error());
-                        }
-                        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
-                        Ok(())
-                    });
-                }
-            }
-            g.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::from(log_file(&log)?));
-            step(&log, "starting GStreamer (pipewiresrc)");
-            let mut child = g.spawn().map_err(|e| format!("Can't start GStreamer ({e})."))?;
-            let frames = child.stdout.take().ok_or("GStreamer gave no picture.")?;
-            reader = Some(child);
-            cmd.args(["-thread_queue_size", "512", "-f", "rawvideo", "-pix_fmt", "nv12", "-video_size", &format!("{w}x{h}"), "-framerate", &fps, "-i", "pipe:0"]);
-            cmd.stdin(Stdio::from(frames));
             cast = Some(screen);
         }
+        #[cfg(target_os = "linux")]
+        let (w, h) = screen_size(cast.as_ref());
+        #[cfg(not(target_os = "linux"))]
+        let (w, h) = (1920, 1080);
+        video_input = vec![
+            "-thread_queue_size".into(),
+            "512".into(),
+            "-f".into(),
+            "rawvideo".into(),
+            "-pixel_format".into(),
+            "nv12".into(),
+            "-video_size".into(),
+            format!("{w}x{h}"),
+            "-framerate".into(),
+            fps.clone(),
+            "-i".into(),
+            "pipe:0".into(),
+        ];
     } else if cfg!(target_os = "linux") {
         let display = std::env::var("DISPLAY").map_err(|_| "No screen to record: neither Wayland nor X11 is running.")?;
-        cmd.args(["-thread_queue_size", "512", "-f", "x11grab", "-framerate", &fps, "-draw_mouse", "1", "-i", &display]);
+        video_input = strings(&["-thread_queue_size", "512", "-f", "x11grab", "-framerate", &fps, "-draw_mouse", "1", "-i", &display]);
     } else if cfg!(windows) {
         // Desktop Duplication when this ffmpeg has it (lighter), else GDI
         let mut probe = Command::new(&ffmpeg);
         probe.args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "ddagrab=framerate=5", "-frames:v", "1", "-f", "null", "-"]);
-        if succeeds(&mut probe) {
-            cmd.args(["-f", "lavfi", "-i", &format!("ddagrab=framerate={fps},hwdownload,format=bgra")]);
+        video_input = if succeeds(&mut probe) {
+            vec!["-f".into(), "lavfi".into(), "-i".into(), format!("ddagrab=framerate={fps},hwdownload,format=bgra")]
         } else {
-            cmd.args(["-thread_queue_size", "512", "-f", "gdigrab", "-framerate", &fps, "-draw_mouse", "1", "-i", "desktop"]);
-        }
+            strings(&["-thread_queue_size", "512", "-f", "gdigrab", "-framerate", &fps, "-draw_mouse", "1", "-i", "desktop"])
+        };
     } else {
         // macOS: the first screen in avfoundation's list
         let list = output_of(Command::new(&ffmpeg).args(["-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""]));
@@ -550,51 +598,146 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
                 l[a + 1..a + b].parse::<u32>().ok()
             })
             .ok_or("macOS didn't offer the screen. Allow Screen Recording for Jace Record in System Settings, Privacy & Security.")?;
-        cmd.args(["-thread_queue_size", "512", "-f", "avfoundation", "-capture_cursor", "1", "-framerate", &fps, "-i", &format!("{screen}:none")]);
+        video_input = strings(&["-thread_queue_size", "512", "-f", "avfoundation", "-capture_cursor", "1", "-framerate", &fps, "-i", &format!("{screen}:none")]);
     }
 
-    for input in &sound {
-        // room for a few seconds of sound, so a busy moment doesn't drop any
-        cmd.args(["-thread_queue_size", "1024"]).args(input);
-    }
-    let mut graph = format!("[0:v]{}[v]", enc.filter);
-    match sound.len() {
-        0 => {}
-        1 => graph.push_str(";[1:a]anull[a]"),
-        n => {
-            for i in 1..=n {
-                graph.push_str(&format!("{}[{i}:a]", if i == 1 { ";" } else { "" }));
-            }
-            graph.push_str(&format!("amix=inputs={n}:duration=longest:normalize=0[a]"));
-        }
-    }
-    cmd.args(["-filter_complex", &graph, "-map", "[v]"]);
+    // What to try, best first. One that fails in its first seconds (an encoder or a sound
+    // input that won't open) moves on to the next, so a recording still saves.
+    let plain = candidates().pop().expect("x264 is always listed");
+    let mut tries: Vec<(Encoder, Vec<Vec<String>>)> = vec![(enc.clone(), sound.clone())];
     if !sound.is_empty() {
-        cmd.args(["-map", "[a]", "-c:a", "aac", "-b:a", "160k"]);
+        tries.push((enc.clone(), Vec::new()));
     }
-    cmd.args(&enc.args);
-    if wayland {
-        cmd.arg("-shortest");
-    }
-    cmd.args(["-f", "mp4"]).arg(&part);
-    quiet(&mut cmd);
-    if !wayland {
-        cmd.stdin(if cfg!(windows) { Stdio::piped() } else { Stdio::null() });
-    }
-    cmd.stdout(Stdio::null()).stderr(Stdio::from(log_file(&log)?));
-    step(&log, "starting ffmpeg");
-    let ffmpeg_child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(e) => {
-            if let Some(mut r) = reader {
-                let _ = r.kill();
-                let _ = r.wait();
-            }
-            return Err(format!("Can't start ffmpeg ({e})."));
+    if enc.args != plain.args {
+        tries.push((plain.clone(), sound.clone()));
+        if !sound.is_empty() {
+            tries.push((plain.clone(), Vec::new()));
         }
+    }
+
+    let mut started: Option<(Running, usize)> = None;
+    let mut first_error = String::new();
+    for (i, (enc, sound)) in tries.iter().enumerate() {
+        if i > 0 {
+            step(
+                &log,
+                &format!(
+                    "trying again with {}{}",
+                    enc.args.get(1).map(String::as_str).unwrap_or("?"),
+                    if sound.is_empty() { " and no sound" } else { "" }
+                ),
+            );
+        }
+        let from = fs::metadata(&log).map(|m| m.len()).unwrap_or(0);
+
+        #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+        let mut reader: Option<Child> = None;
+        let mut cmd = Command::new(&ffmpeg);
+        cmd.args(["-hide_banner", "-loglevel", "warning", "-y"]);
+        cmd.args(&enc.before);
+        cmd.args(&video_input);
+        #[cfg(target_os = "linux")]
+        if let (Some(screen), Some(gst)) = (cast.as_mut(), gst.as_ref()) {
+            if i > 0 {
+                // a fresh connection to PipeWire for the new reader (same screen, no question)
+                match crate::dbus::runtime().block_on(screen.proxy.open_pipe_wire_remote(&screen.session, Default::default())) {
+                    Ok(fd) => screen.fd = fd,
+                    Err(e) => return Err(format!("The screen-sharing portal stopped sharing the screen ({e}).")),
+                }
+            }
+            let (w, h) = screen_size(Some(screen));
+            let mut child = screen_reader(gst, screen, w, h, &fps, &log)?;
+            let frames = child.stdout.take().ok_or("GStreamer gave no picture.")?;
+            cmd.stdin(Stdio::from(frames));
+            reader = Some(child);
+        }
+        for input in sound {
+            // room for a few seconds of sound, so a busy moment doesn't drop any
+            cmd.args(["-thread_queue_size", "1024"]).args(input);
+        }
+        let mut graph = format!("[0:v]{}[v]", enc.filter);
+        match sound.len() {
+            0 => {}
+            1 => graph.push_str(";[1:a]anull[a]"),
+            n => {
+                for i in 1..=n {
+                    graph.push_str(&format!("{}[{i}:a]", if i == 1 { ";" } else { "" }));
+                }
+                graph.push_str(&format!("amix=inputs={n}:duration=longest:normalize=0[a]"));
+            }
+        }
+        cmd.args(["-filter_complex", &graph, "-map", "[v]"]);
+        if !sound.is_empty() {
+            cmd.args(["-map", "[a]", "-c:a", "aac", "-b:a", "160k"]);
+        }
+        cmd.args(&enc.args);
+        if wayland {
+            cmd.arg("-shortest");
+        }
+        cmd.args(["-f", "mp4"]).arg(&part);
+        quiet(&mut cmd);
+        if !wayland {
+            cmd.stdin(if cfg!(windows) { Stdio::piped() } else { Stdio::null() });
+        }
+        cmd.stdout(Stdio::null()).stderr(Stdio::from(log_file(&log)?));
+        step(&log, &format!("starting ffmpeg: {}", shown(&cmd)));
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => {
+                if let Some(mut r) = reader {
+                    let _ = r.kill();
+                    let _ = r.wait();
+                }
+                return Err(format!("Can't start ffmpeg ({e})."));
+            }
+        };
+
+        // ffmpeg that can't open its inputs or encoder stops within a few seconds
+        let end = Instant::now() + Duration::from_secs(4);
+        let mut failed = false;
+        while Instant::now() < end {
+            if let Ok(Some(status)) = child.try_wait() {
+                failed = !status.success();
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        if !failed {
+            started = Some((Running { ffmpeg: child, reader }, i));
+            break;
+        }
+        if let Some(mut r) = reader {
+            let _ = r.kill();
+            let _ = r.wait();
+        }
+        let _ = fs::remove_file(&part);
+        let lines = output_since(&log, from);
+        eprintln!("Jace Record: ffmpeg stopped. What it said:");
+        for l in &lines {
+            eprintln!("    {l}");
+        }
+        if first_error.is_empty() {
+            first_error = key_line(&lines);
+        }
+    }
+
+    #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+    let Some((mut run, used)) = started else {
+        #[cfg(target_os = "linux")]
+        if let Some(screen) = cast.take() {
+            let _ = crate::dbus::runtime().block_on(screen.session.close());
+        }
+        return Err(format!(
+            "ffmpeg couldn't start recording: {first_error}. Everything it said is in {}",
+            log.display()
+        ));
     };
-    let mut run = Running { ffmpeg: ffmpeg_child, reader };
     events(Event::Started);
+    let sound_note = if !sound.is_empty() && tries[used].1.is_empty() {
+        Some(format!("Recording without sound, because ffmpeg couldn't open it ({first_error})."))
+    } else {
+        sound_note
+    };
     if let Some(n) = sound_note {
         events(Event::Note(n));
     }
@@ -608,8 +751,12 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
         }
         if let Ok(Some(status)) = run.ffmpeg.try_wait() {
             if !status.success() {
-                let why = tail(&log);
-                problem = Some(if why.is_empty() { "ffmpeg stopped.".into() } else { format!("ffmpeg stopped: {why}") });
+                let lines = output_since(&log, 0);
+                eprintln!("Jace Record: ffmpeg stopped. What it said:");
+                for l in &lines {
+                    eprintln!("    {l}");
+                }
+                problem = Some(format!("ffmpeg stopped: {}.", key_line(&lines)));
             }
             break;
         }
@@ -633,8 +780,11 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
     if size < 1024 {
         let _ = fs::remove_file(&part);
         return Err(problem.unwrap_or_else(|| {
-            let why = tail(&log);
-            if why.is_empty() { "Nothing was recorded.".into() } else { format!("Nothing was recorded: {why}") }
+            let lines = output_since(&log, 0);
+            for l in &lines {
+                eprintln!("    {l}");
+            }
+            if lines.is_empty() { "Nothing was recorded.".into() } else { format!("Nothing was recorded: {}.", key_line(&lines)) }
         }));
     }
     fs::rename(&part, &out).map_err(|e| format!("Recorded, but couldn't name it ({e}): {}", part.display()))?;
