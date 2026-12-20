@@ -92,7 +92,12 @@ class Conn:
             b = Buf(data)
             size = b.varint()
             raw = b.rest()
-            data = inflate(raw, size) if size else raw
+            if 0 < size < self.threshold:
+                # Paper can send the packet right after setup_compression before its compression
+                # is on: a compressed packet is never below the threshold, so this one is plain
+                pass
+            else:
+                data = inflate(raw, size) if size else raw
         b = Buf(data)
         pid = b.varint()
         names = self.ids[self.state]["clientbound"]
