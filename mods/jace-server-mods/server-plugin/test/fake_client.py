@@ -144,7 +144,7 @@ def main():
         seen += 1
         if seen <= 60 or (name not in ("minecraft:level_chunk_with_light", "minecraft:keep_alive") and seen <= 400):
             print("<", c.state, name, flush=True)
-        if name == "minecraft:login_compression":
+        if name in ("minecraft:login_compression", "minecraft:setup_compression"):
             c.threshold = b.varint()
         elif name == "minecraft:login_finished":
             c.send("minecraft:login_acknowledged")
