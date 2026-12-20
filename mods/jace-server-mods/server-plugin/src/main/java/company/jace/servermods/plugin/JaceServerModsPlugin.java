@@ -36,6 +36,8 @@ import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -107,7 +109,7 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 		reloadConfig();
 		piecesPerTick = Math.max(1, Math.min(200, getConfig().getInt("pieces-per-tick", 24)));
 		Map<String, List<ServerMod>> next = new LinkedHashMap<>();
-		ConfigurationSection mods = getConfig().getConfigurationSection("mods");
+		ConfigurationSection mods = modsSection();
 		int count = 0;
 		if (mods != null) {
 			for (String key : mods.getKeys(false)) {
@@ -125,6 +127,22 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 		catalog = next;
 		getLogger().info("Offering " + count + " mod" + (count == 1 ? "" : "s") + " across " + next.size()
 				+ " Minecraft version" + (next.size() == 1 ? "" : "s"));
+	}
+
+	/**
+	 * The mods: section, read with '/' between keys instead of Bukkit's '.', since the keys are
+	 * versions like "26.4" (with '.', Bukkit would read that as "26" holding "4").
+	 */
+	private ConfigurationSection modsSection() {
+		YamlConfiguration yaml = new YamlConfiguration();
+		yaml.options().pathSeparator('/');
+		try {
+			yaml.load(getDataFolder().toPath().resolve("config.yml").toFile());
+		} catch (IOException | InvalidConfigurationException e) {
+			getLogger().warning("Couldn't read config.yml: " + e.getMessage());
+			return null;
+		}
+		return yaml.getConfigurationSection("mods");
 	}
 
 	private ServerMod read(String version, Map<?, ?> entry) {
