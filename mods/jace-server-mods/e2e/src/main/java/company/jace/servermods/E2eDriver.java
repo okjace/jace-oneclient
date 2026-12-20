@@ -38,6 +38,8 @@ public final class E2eDriver implements ClientModInitializer {
 	private final List<String> lines = new ArrayList<>();
 	private int ticks;
 	private int phase;
+	private int packSeenAt = -1;
+	private boolean pressedPackFirst;
 	private int since;
 	private boolean hotwirePromptSeen;
 	private boolean packAsked;
@@ -63,7 +65,6 @@ public final class E2eDriver implements ClientModInitializer {
 	private void shot(String label) {
 		try {
 			Minecraft mc = Minecraft.getInstance();
-			Object target = Minecraft.class.getMethod("getMainRenderTarget").invoke(mc);
 			Class<?> screenshot = Class.forName("net.minecraft.client.Screenshot");
 			for (Method m : screenshot.getMethods()) {
 				if (!m.getName().equals("grab") || !Modifier.isStatic(m.getModifiers())) continue;
@@ -75,9 +76,8 @@ public final class E2eDriver implements ClientModInitializer {
 					if (t == File.class) args[i] = FabricLoader.getInstance().getGameDir().toFile();
 					else if (t == String.class) args[i] = "e2e-" + label + ".png";
 					else if (t == int.class) args[i] = 1;
-					else if (target != null && t.isInstance(target)) args[i] = target;
 					else if (t == Consumer.class) args[i] = (Consumer<Object>) message -> LOG.info("[e2e] screenshot {}: {}", label, message);
-					else fits = false;
+					else if ((args[i] = fromGame(mc, t)) == null) fits = false;
 				}
 				if (fits) {
 					m.invoke(null, args);
@@ -89,6 +89,20 @@ public final class E2eDriver implements ClientModInitializer {
 		} catch (Throwable t) {
 			note("screenshot " + label + " failed: " + t);
 		}
+	}
+
+	/** Something of this type the game holds (its main render target, whatever 26.4 calls the getter). */
+	private static Object fromGame(Minecraft mc, Class<?> type) {
+		for (Method g : Minecraft.class.getMethods()) {
+			if (g.getParameterCount() == 0 && !Modifier.isStatic(g.getModifiers()) && type.isAssignableFrom(g.getReturnType())) {
+				try {
+					Object v = g.invoke(mc);
+					if (v != null) return v;
+				} catch (Throwable ignored) {
+				}
+			}
+		}
+		return null;
 	}
 
 	private void note(String line) {
@@ -132,6 +146,18 @@ public final class E2eDriver implements ClientModInitializer {
 		}
 		switch (phase) {
 			case 0 -> { // joining; waiting for the offer screen
+				// Paper asks about its resource pack while joining, before the mod list can arrive:
+				// that question shows on its own first, so answer it and keep waiting for the mods.
+				if (Mc.screen() instanceof OfferScreen && Session.mods().isEmpty() && !Session.packs().isEmpty() && !pressedPackFirst) {
+					if (packSeenAt < 0) packSeenAt = ticks;
+					if (ticks - packSeenAt == 60) shot("0-pack-question-while-joining");
+					if (ticks - packSeenAt < HOLD) return;
+					note("resource pack asked on its own while joining (required " + Session.packs().get(0).required() + ")");
+					Session.answerPacks(true);
+					note("pressed Use it on the resource pack");
+					pressedPackFirst = true;
+					return;
+				}
 				if (Mc.screen() instanceof OfferScreen && !Session.mods().isEmpty()) {
 					note("offer screen open after " + ticks / 20 + "s from " + Session.serverName());
 					for (Session.ModState m : Session.mods()) {
