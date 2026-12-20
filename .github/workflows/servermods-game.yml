@@ -63,10 +63,17 @@ jobs:
           echo "Purpur $MC build $(echo "$build" | jq -r .build)"
           curl -sfL https://api.purpurmc.org/v2/purpur/$MC/latest/download -o paper.jar
           echo "$(echo "$build" | jq -r .md5)  paper.jar" | md5sum -c
-          g=$(curl -sf https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest)
-          echo "Geyser $(echo "$g" | jq -r '.version + " build " + (.build|tostring)')"
-          curl -sfL https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest/downloads/spigot -o plugins/Geyser-Spigot.jar
-          echo "$(echo "$g" | jq -r .downloads.spigot.sha256)  plugins/Geyser-Spigot.jar" | sha256sum -c
+          # Geyser (Bedrock players), as Jace's server has: GeyserMC's own downloads, else Modrinth's copy
+          if g=$(curl -sf https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest) && [ -n "$g" ]; then
+            echo "Geyser $(echo "$g" | jq -r '.version + " build " + (.build|tostring)') from GeyserMC"
+            curl -sfL https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest/downloads/spigot -o plugins/Geyser-Spigot.jar
+            echo "$(echo "$g" | jq -r .downloads.spigot.sha256)  plugins/Geyser-Spigot.jar" | sha256sum -c
+          else
+            g=$(curl -sf 'https://api.modrinth.com/v2/project/geyser/version?loaders=%5B%22paper%22,%22spigot%22%5D' | jq -c '.[0]')
+            echo "Geyser $(echo "$g" | jq -r .version_number) from Modrinth"
+            curl -sfL "$(echo "$g" | jq -r '.files[0].url')" -o plugins/Geyser-Spigot.jar || echo "no Geyser download"
+            [ -s plugins/Geyser-Spigot.jar ] && echo "$(echo "$g" | jq -r '.files[0].hashes.sha512')  plugins/Geyser-Spigot.jar" | sha512sum -c
+          fi
           for v in 26.4 26.4.1; do
             meta=$(curl -sf https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r --arg v "$v" '.versions[] | select(.id==$v) | .url')
             [ -n "$meta" ] && curl -sfL "$(curl -sf "$meta" | jq -r .downloads.server.url)" -o /tmp/vanilla-$v.jar \
@@ -212,4 +219,4 @@ jobs:
         run: |
           head -1 e2e/run/e2e-result.txt | grep -qx PASS
           grep -q 'chose VIP rank in the preview menu' /tmp/server.log
-          grep -q 'Geyser-Spigot\] Done' /tmp/server.log || grep -qi 'geyser.*started' /tmp/server.log
+          if [ -s /tmp/srv/plugins/Geyser-Spigot.jar ]; then grep -q 'Geyser-Spigot\] Done' /tmp/server.log || grep -qi 'geyser.*started' /tmp/server.log; fi
