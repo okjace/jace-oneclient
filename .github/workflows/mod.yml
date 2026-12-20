@@ -14,6 +14,9 @@ on:
 
 jobs:
   build:
+    permissions:
+      contents: read
+      actions: read   # to fetch the last good 1.8.9 jar when Ornithe is down
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -34,11 +37,37 @@ jobs:
       - name: Build
         run: |
           for attempt in 1 2 3 4; do
-            ./gradlew build --no-daemon && ./gradlew -p legacy build --no-daemon && exit 0
+            ./gradlew build --no-daemon && exit 0
             echo "build failed (attempt $attempt), retrying in $((attempt * 45))s"
             sleep $((attempt * 45))
           done
           exit 1
+      # 1.8.9 needs Ornithe's Gradle plugin, which only Ornithe's own server has. When that server
+      # is down, use the 1.8.9 jar from the last good build instead of failing everything.
+      - name: Build 1.8.9
+        id: legacy
+        continue-on-error: true
+        run: |
+          for attempt in 1 2; do
+            ./gradlew -p legacy build --no-daemon && exit 0
+            echo "1.8.9 build failed (attempt $attempt), retrying in 60s"
+            sleep 60
+          done
+          exit 1
+      - name: Use the last good 1.8.9 jar
+        if: steps.legacy.outcome != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::warning::Ornithe's server didn't answer; using the 1.8.9 Jace Menus jar from the last good build"
+          mkdir -p legacy/build/libs
+          for run in $(gh run list -R "$GITHUB_REPOSITORY" -w Build -b main -s success -L 10 --json databaseId -q '.[].databaseId'); do
+            rm -rf prev && gh run download "$run" -R "$GITHUB_REPOSITORY" -n jace-menus -D prev 2>/dev/null || continue
+            if ls prev/*1.8.9*.jar >/dev/null 2>&1; then
+              cp prev/*1.8.9*.jar legacy/build/libs/ && echo "from run $run" && exit 0
+            fi
+          done
+          echo "no earlier 1.8.9 jar found"; exit 1
       - name: Gather the jars
         run: |
           mkdir -p out
