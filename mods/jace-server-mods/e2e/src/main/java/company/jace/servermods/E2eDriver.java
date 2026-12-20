@@ -267,14 +267,9 @@ public final class E2eDriver implements ClientModInitializer {
 					menuSeen = true;
 					tabsSeen = shown.contains("TAB Games") && shown.contains("TAB* Store") && shown.contains("TAB Maps");
 					if (!tabsSeen) note("FAIL: the categories (Games, Store open, Maps with its tooltip hidden) aren't tabs");
-					boolean aside;
-					try (var files = Files.list(FabricLoader.getInstance().getGameDir().resolve("mods"))) {
-						aside = files.anyMatch(f -> f.getFileName().toString().startsWith("jace-real-menus-1.0.0")
-								&& f.getFileName().toString().endsWith(".jar.replaced"));
-					} catch (IOException e) {
-						aside = false;
-					}
-					note("Jace Real Menus 1.0 set aside: " + aside);
+					// 1.0 is set aside when the game closes; the test checks the mods folder after that
+					note("Jace Real Menus 1.0 still loaded for this session: "
+							+ FabricLoader.getInstance().isModLoaded("jace_real_menus"));
 					to(7);
 				} else if (s != null && s.getClass().getName().endsWith("ContainerScreen") && ticks - since > 20 * 5) {
 					note("FAIL: the preview menu stayed a chest (" + s.getClass().getName() + ")");

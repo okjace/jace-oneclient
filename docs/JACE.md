@@ -362,7 +362,7 @@ How it talks: plugin channel `jace:mods`; the messages are described in
 `mods/jace-server-mods/src/main/java/company/jace/servermods/Net.java`. Real menus use
 `jace:real_menus` (`mods/jace-real-menus/.../RealMenus.java`); 1.0 used `jace:menus` and the mod
 id `jace_real_menus`, so 1.1 (`jace_real_menus_2`) can be offered over it, and it sets the 1.0 jar
-aside. Players without the mods never hear
+aside when the game closes. Players without the mods never hear
 about any of it.
 
 ## Other things a fork must not ship

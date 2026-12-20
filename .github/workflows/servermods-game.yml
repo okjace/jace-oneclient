@@ -231,7 +231,7 @@ jobs:
           grep -q 'Games category of the preview menu' /tmp/server.log
           grep -q 'chose Spleef in the preview menu' /tmp/server.log
           if grep -q 'chose Leaderboard' /tmp/server.log; then echo "a click went to the Leaderboard"; exit 1; fi
-          grep -q 'Jace Real Menus 1.0 set aside: true' e2e/run/e2e-result.txt
+          ls e2e/run/mods/jace-real-menus-1.0.0*.jar.replaced || { echo "Jace Real Menus 1.0 wasn't set aside when the game closed"; exit 1; }
           # Geyser is reported, not required: its newest build (2.12.2-b1346) doesn't start on 26.4 yet
           if [ -s /tmp/srv/plugins/Geyser-Spigot.jar ]; then
             if grep -q 'Geyser-Spigot\] Done' /tmp/server.log || grep -qi 'geyser.*started' /tmp/server.log; then echo "Geyser started"

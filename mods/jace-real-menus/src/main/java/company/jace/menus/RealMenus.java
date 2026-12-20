@@ -9,6 +9,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -83,13 +84,14 @@ public final class RealMenus implements ClientModInitializer {
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(RealMenus::hello));
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(RealMenus::reset));
 		ClientTickEvents.END_CLIENT_TICK.register(client -> tick());
-		retireFirst();
+		// set 1.0 aside only when the game closes: its jar is still being read while the game starts
+		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> retireFirst());
 	}
 
 	/**
 	 * Jace Real Menus 1.0 had another mod id, so it can still be in the game next to this one.
-	 * Its jar is set aside (renamed, not deleted) so it doesn't load at the next start; until
-	 * then the server talks to this one only, so the old one does nothing.
+	 * Its jar is set aside (renamed, not deleted) when the game closes, so it doesn't load at the
+	 * next start; until then the server talks to this one only, so the old one does nothing.
 	 */
 	private static void retireFirst() {
 		FabricLoader.getInstance().getModContainer(FIRST).ifPresent(old -> {
