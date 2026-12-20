@@ -320,8 +320,9 @@ everything you write about each mod, so write plainly what it does and why your 
    Either way the game refuses a jar whose SHA-256 doesn't match, that isn't a Fabric mod, or
    that's over 64 MB.
 4. Run `/jaceservermods reload` (permission `jaceservermods.admin`, ops by default), and
-   `/jaceservermods list` to check what each version gets. The console logs each player's
-   answers (installed, declined, failed).
+   `/jaceservermods list` to check what each version gets (Jace Real Menus is added to that
+   list when the plugin was built with it). The console logs each player's answers (installed,
+   declined, failed).
 
 For the resource pack, put its link and SHA-1 in `resource-pack.url` and `resource-pack.sha1`
 and take it out of `server.properties`. The plugin then sends it right after the mod list, so
@@ -332,9 +333,29 @@ player is joining, before the mods can be offered, so they're asked twice (the p
 at startup). If another plugin sends the pack, set `sent-by-a-plugin: true` and `required`. A
 required pack still disconnects a player who says no, as in Minecraft.
 
+### Real menus
+
+The chest windows plugins use as menus (a store, a map picker) can open as real menus for
+players who want them. **Jace Real Menus** (`mods/jace-real-menus`) comes inside the plugin, one
+jar per Minecraft version, and the plugin offers it like any other mod (`real-menus.offer`, on by
+default), so only players with Mods from servers are asked, and only the ones who install it see
+real menus. Everyone else, Bedrock players included, keeps the chest windows.
+
+A real menu shows each choice as a card with its item, its name and what its description says;
+Back, Close and page arrows sit along the bottom, and **Show as chest** switches back. A click is
+the same click on the same slot, so the plugin behind the menu works as it did. Picture glyphs and
+pack fonts in titles and names (the tricks that make a chest look like a custom menu) are left
+out, since the real menu draws its own look.
+
+A window counts as a menu when a plugin made it: real chests, barrels, hoppers and minecarts never
+do. If a plugin window is really storage (a backpack, a vault), add a word from its title to
+`real-menus.keep-as-chests` so it stays a chest. `/jaceservermods preview [player]` opens a sample
+store menu, to see the difference.
+
 How it talks: plugin channel `jace:mods`; the messages are described in
-`mods/jace-server-mods/src/main/java/company/jace/servermods/Net.java`. Players without the mod
-never hear about any of it.
+`mods/jace-server-mods/src/main/java/company/jace/servermods/Net.java`. Real menus use
+`jace:menus` (`mods/jace-real-menus/.../RealMenus.java`). Players without the mods never hear
+about any of it.
 
 ## Other things a fork must not ship
 
