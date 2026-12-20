@@ -174,12 +174,25 @@ final class JaceChats {
 	// -- reading from the launcher
 
 	/** Friends and chats, every 15 seconds (and after anything changes them) */
+	/** Why there's no Jace Social right now, in words for the player ("" when it works). JaceSocial shows it once. */
+	static volatile String problem = "";
+
+	/** The launcher's answer, said so the player knows what to do. */
+	static String explain(String message) {
+		if (message.contains("is off")) {
+			return "Jace Social is off. In Jace OneClient, turn on Settings > Launcher > Use Jace Social to get your "
+				+ "Jace Social friends, chats and calls here";
+		}
+		return "Jace Social: " + message;
+	}
+
 	static void refresh() {
 		if (!Link.available()) {
 			return;
 		}
 		try {
 			JsonObject social = Link.get("/social");
+			problem = "";
 			String self = Link.str(social, "self");
 			List<Friend> friends = new ArrayList<>();
 			Map<String, String> names = new HashMap<>();
@@ -217,7 +230,11 @@ final class JaceChats {
 				roster = Roster.EMPTY;
 				rosterVersion++;
 			}
-			JaceSocial.LOG.debug("[Jace Social] {}", e.getMessage());
+			String why = explain(e.getMessage());
+			if (!why.equals(problem)) {
+				JaceSocial.LOG.info("[Jace Social] no friends or chats: {}", e.getMessage());
+			}
+			problem = why;
 		} catch (RuntimeException e) {
 			JaceSocial.LOG.warn("[Jace Social] couldn't read friends and chats: {}", e.toString());
 		}

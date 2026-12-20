@@ -17,6 +17,10 @@ public final class JaceSocial implements ClientModInitializer {
 	static final Logger LOG = LoggerFactory.getLogger("Jace Social");
 
 	private static String lastCallState = "idle";
+	/** The last problem told to the player (JaceChats.problem), so each is said once */
+	private static String toldProblem = "";
+	/** Notices only after the game has had time to show its menus */
+	private static final long TELL_AFTER = System.currentTimeMillis() + 20_000;
 
 	@Override
 	public void onInitializeClient() {
@@ -51,6 +55,13 @@ public final class JaceSocial implements ClientModInitializer {
 				if (now >= nextCall) {
 					nextCall = now + 2_000;
 					JaceChats.work().execute(JaceSocial::checkCall);
+				}
+				String problem = JaceChats.problem;
+				if (problem.isEmpty()) {
+					toldProblem = "";
+				} else if (now >= TELL_AFTER && !problem.equals(toldProblem)) {
+					toldProblem = problem;
+					Poly.notice(problem, null, null, null, null);
 				}
 				JaceChats.tick();
 				JaceCapes.tick();
