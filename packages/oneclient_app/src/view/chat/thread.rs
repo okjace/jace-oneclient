@@ -21,6 +21,7 @@ use super::common::{
     presence_color, use_player_name,
 };
 use super::list::{accent_button, conversation_title};
+use super::call::CallButton;
 use super::people::{AddMembersDialog, RenameGroupDialog};
 
 const PAGE_TRIGGER_PX: f32 = 240.;
@@ -475,9 +476,19 @@ impl Component for ThreadHeader {
                             .text_overflow(TextOverflow::Ellipsis),
                     ),
             )
+            // one-to-one: Call for every friend (Jace Social rings; Poly+ invites to a party)
             .maybe_child(
-                call.map(|_| {
-                    // the call runs in the launcher (the bar at the bottom shows it)
+                counterpart
+                    .filter(|player| *player != uuid::Uuid::from_u128(0xace))
+                    .map(|player| CallButton {
+                        player,
+                        name: call_title.clone(),
+                        online,
+                    }),
+            )
+            .maybe_child(
+                call.filter(|_| counterpart.is_none()).map(|_| {
+                    // a group's voice room runs in the launcher (the bar at the bottom shows it)
                     let chat = self.conversation.id;
                     let title = call_title.clone();
                     HeaderButton {

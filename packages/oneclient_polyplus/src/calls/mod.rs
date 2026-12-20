@@ -340,6 +340,32 @@ async fn call_friend_now(player: Uuid, name: String) -> Result<(), String> {
     call_now(player.simple().to_string(), name).await
 }
 
+/// How a Call button reached a friend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallRoute {
+    /// A Jace Social call, ringing now (the call bar shows it)
+    Ringing,
+    /// A Poly+ friend: invited to your Poly+ party, whose voice runs in game
+    PartyInvite,
+}
+
+/// A Call button for any friend: a Jace Social friend rings on Jace Social; a Poly+ friend is
+/// invited to your Poly+ party (made if you have none), since Poly+'s voice only runs in game.
+pub async fn call_or_invite(player: Uuid, name: String) -> Result<CallRoute, String> {
+    let client = crate::client().ok_or_else(|| "Not signed in yet".to_string())?;
+    if !crate::jace_blocked() && client.is_jace_friend(player).await {
+        call_now(player.simple().to_string(), name).await?;
+        return Ok(CallRoute::Ringing);
+    }
+    let poly = |err: crate::PlusError| crate::party::error_message(&err).unwrap_or_else(|| err.to_string());
+    let account = client.account().await.map_err(poly)?;
+    if crate::party::current(&account).await.map_err(poly)?.is_none() {
+        crate::party::create(&account).await.map_err(poly)?;
+    }
+    crate::party::invite(&account, player).await.map_err(poly)?;
+    Ok(CallRoute::PartyInvite)
+}
+
 /// Rings a friend (their Jace Social or Minecraft ID).
 pub fn call(player: Uuid, name: String) {
     spawn(call_now(player.simple().to_string(), name));

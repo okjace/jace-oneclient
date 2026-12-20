@@ -294,7 +294,7 @@ impl Component for MemberOption {
     }
 }
 
-fn dialog_title(text: &str, on_close: EventHandler<()>) -> impl IntoElement {
+pub(super) fn dialog_title(text: &str, on_close: EventHandler<()>) -> impl IntoElement {
     rect()
         .horizontal()
         .width(Size::fill())
@@ -317,7 +317,7 @@ fn dialog_title(text: &str, on_close: EventHandler<()>) -> impl IntoElement {
         )
 }
 
-fn dialog(on_close: EventHandler<()>, height: Size, body: Element) -> Element {
+pub(super) fn dialog(on_close: EventHandler<()>, height: Size, body: Element) -> Element {
     OverlayPopup::new()
         .overlay_level(OVERLAY_MAX_LEVEL)
         .on_close(on_close)

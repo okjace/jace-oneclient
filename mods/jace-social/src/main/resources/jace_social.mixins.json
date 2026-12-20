@@ -12,7 +12,9 @@
 		"FriendsRepositoryMixin",
 		"GroupsRepositoryMixin",
 		"CapeResolverMixin",
-		"SocialPartsMixin"
+		"SocialPartsMixin",
+		"SocialRowsMixin",
+		"OverviewPaneMixin"
 	],
 	"injectors": {
 		"defaultRequire": 0

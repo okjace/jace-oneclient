@@ -161,10 +161,11 @@ In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, 
   already busy answers with a hang-up. Incoming calls arrive over Jace Social's live events
   (Supabase Realtime, the player's inbox channel, `calls/live.rs`), which sign-in now keeps.
   Video isn't in the app: a friend's camera still works on the website. **Open Jace Social on
-  the web** sits in the chat list. **Calling a friend needs no party or chat**: hover a friend
-  in the Friends tab for the call button, or right click and choose **Call**
-  (`calls::call_friend`). Calls run on Jace Social, so that's for Jace Social friends; anyone
-  else is told to call them in game from Poly+'s Social tab.
+  the web** sits in the chat list. **Calling a friend needs no party or chat**: every friend in
+  the Friends tab and every one-to-one chat's header has a Call button (`view/chat/call.rs`,
+  greyed out while they're offline). A Jace Social friend rings on Jace Social; a Poly+ friend
+  gets an invite to your Poly+ party (made if you have none, `calls::call_or_invite`), and a
+  popup explains that Poly+ voice runs in game, with a button to start your game.
 - **The link to the game** (`oneclient_polyplus/src/link.rs`): the app listens on 127.0.0.1
   (a random port) and starts games with `-Djacelauncher.link=PORT:TOKEN`, as Jace Launcher
   does; every request needs the `X-Jace-Token` header. The routes are Jace Launcher's call
@@ -182,8 +183,10 @@ In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, 
   - **Jace Social friends and chats** show in Poly+'s in-game friends list and chat, merged
     the same way as in the app (Jace Social chats keep their numbers from 1,900,000,000),
     through the link. Inviting a Jace Social-only friend to a party calls them instead.
-  - **Call on every friend**: each friend's menu in Poly+'s Social screens (the in-game Social
-    tab and the lobby) starts with **Call**. No party needed: a Jace Social friend rings on
+  - **Call on every friend**: each friend's row in Poly+'s Social screens (the in-game Social
+    tab, its overview and the lobby) has a phone button next to Message, the same kind of icon
+    button (`assets/jace_social/phone.svg`, Feather's phone, MIT), and each friend's menu starts
+    with **Call**. No party needed: a Jace Social friend rings on
     Jace Social (the launcher runs the call), anyone else gets a Poly+ voice call in a party made
     just for it, which they join from the invite (and which goes away when the call ends).
   - **Chat commands** in any chat: `/call` (a Jace Social call through the launcher, or a

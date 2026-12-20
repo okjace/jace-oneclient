@@ -18,6 +18,9 @@ final class PartyCall {
 	private static volatile long checkedAt;
 	private static volatile boolean voiceOn;
 
+	/** The icon on Call buttons and menu items: a phone, drawn like Poly+'s own icons (in this jar). */
+	static final String CALL_ICON = "assets/jace_social/phone.svg";
+
 	private PartyCall() {}
 
 	static boolean canCallWithoutParty() {
@@ -108,7 +111,7 @@ final class PartyCall {
 		String id = (String) Kt.call(person, "getId");
 		String name = (String) Kt.call(person, "getName");
 		java.util.ArrayList<Object> out = new java.util.ArrayList<>(items.size() + 1);
-		out.add(Poly.menuAction("Call", "assets/polyplus/mainmenu/headphones-02.svg", () -> callFriend(id, name)));
+		out.add(Poly.menuAction("Call", CALL_ICON, () -> callFriend(id, name)));
 		out.addAll(items);
 		return out;
 	}

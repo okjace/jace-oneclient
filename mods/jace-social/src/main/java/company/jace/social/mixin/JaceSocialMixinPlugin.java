@@ -37,6 +37,8 @@ import net.fabricmc.loader.api.FabricLoader;
  * party, and a party that was only made for a call is left again when the call ends.</li>
  * <li><b>Call on every friend</b>: the menu Poly+ builds for a friend (right click, and the
  * row's own buttons) starts with Call, which needs no party (Hooks.friendItems).</li>
+ * <li><b>A Call button on every friend row</b>: next to Poly+'s own Message button, the same
+ * kind of icon button (Hooks.iconButtonWithCall).</li>
  * <li><b>Jace Social</b>: the friends and chat lists Poly+'s screens read also hold Jace
  * Social's (from Jace OneClient, see Link), and anything about a Jace Social chat goes to
  * JaceChats instead of Poly+'s servers. Inviting a Jace Social friend to a party calls them
@@ -55,6 +57,9 @@ public final class JaceSocialMixinPlugin implements IMixinConfigPlugin {
 	private static final String FRIENDS = "org/polyfrost/polyplus/client/social/FriendsRepository";
 	private static final String GROUPS = "org/polyfrost/polyplus/client/social/GroupsRepository";
 	private static final String SOCIAL_PARTS = "org/polyfrost/polyplus/client/gui/lobbysocial/SocialPartsKt";
+	private static final String SOCIAL_ROWS = "org/polyfrost/polyplus/client/gui/lobbysocial/SocialRowsKt";
+	private static final String OVERVIEW = "org/polyfrost/polyplus/client/gui/gamesocial/OverviewPaneKt";
+	private static final String ICON_BUTTON = "org/polyfrost/design/ui/components/IconButtonKt";
 	private static final String CAPES = "org/polyfrost/polyplus/client/cosmetics/CapeResolver";
 	private static final String VOICE_SETTINGS = "org/polyfrost/polyplus/client/party/PartyVoiceSettings";
 	private static final String STATE_FLOW = "kotlinx/coroutines/flow/StateFlow";
@@ -117,6 +122,8 @@ public final class JaceSocialMixinPlugin implements IMixinConfigPlugin {
 				case SOCIAL_PARTS -> report("call on friends", wrapList(target, "friendMenuItems",
 					"(Lorg/polyfrost/polyplus/client/gui/lobbysocial/SocialPageState;Lorg/polyfrost/polyplus/client/gui/lobbysocial/SocialPerson;)Ljava/util/List;",
 					1, "friendItems"));
+				case SOCIAL_ROWS -> report("call button on friend rows", callButtonBeforeMessage(target, "RowActions-XO-JAsU"));
+				case OVERVIEW -> report("call button on friends (overview)", callButtonBeforeMessage(target, "FriendCell"));
 				case CAPES -> report("capes", head(target, "decide$org_polyfrost_polyplus",
 					"(Lorg/polyfrost/polyplus/client/cosmetics/capes/CapeTarget;Lorg/polyfrost/polyplus/client/cosmetics/access/VanillaCapeLookup;Lorg/polyfrost/polyplus/client/cosmetics/capes/CapeCache;)V",
 					"Capes.decide"));
@@ -239,6 +246,47 @@ public final class JaceSocialMixinPlugin implements IMixinConfigPlugin {
 			}
 		}
 		method.maxStack += 1;
+		return changed;
+	}
+
+	/**
+	 * In a static composable whose second argument is the friend (SocialPerson), its one
+	 * IconButton (Poly+'s Message button) becomes Hooks.iconButtonWithCall(the same arguments,
+	 * the friend), which draws a Call icon button first and then Message as before.
+	 */
+	private static int callButtonBeforeMessage(ClassNode owner, String name) {
+		int changed = 0;
+		for (MethodNode method : owner.methods) {
+			if (!method.name.equals(name) || (method.access & Opcodes.ACC_STATIC) == 0
+					|| !method.desc.startsWith("(Lorg/polyfrost/polyplus/client/gui/lobbysocial/SocialPageState;Lorg/polyfrost/polyplus/client/gui/lobbysocial/SocialPerson;")) {
+				continue;
+			}
+			boolean message = false;
+			MethodInsnNode button = null;
+			int buttons = 0;
+			for (AbstractInsnNode insn : method.instructions) {
+				if (insn instanceof LdcInsnNode ldc && "Message".equals(ldc.cst)) {
+					message = true;
+				}
+				if (insn instanceof MethodInsnNode call && call.owner.equals(ICON_BUTTON) && call.name.startsWith("IconButton")
+						&& call.desc.endsWith("Landroidx/compose/runtime/Composer;IIII)V")) {
+					button = call;
+					buttons++;
+				}
+			}
+			if (!message || buttons != 1) {
+				continue;
+			}
+			StringBuilder desc = new StringBuilder("(");
+			for (Type arg : Type.getArgumentTypes(button.desc)) {
+				desc.append(arg.getSort() == Type.OBJECT || arg.getSort() == Type.ARRAY ? "Ljava/lang/Object;" : arg.getDescriptor());
+			}
+			desc.append("Ljava/lang/Object;)V");
+			method.instructions.insertBefore(button, new VarInsnNode(Opcodes.ALOAD, 1));
+			method.instructions.set(button, new MethodInsnNode(Opcodes.INVOKESTATIC, HOOKS, "iconButtonWithCall", desc.toString(), false));
+			method.maxStack += 1;
+			changed++;
+		}
 		return changed;
 	}
 

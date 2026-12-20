@@ -20,6 +20,7 @@ use crate::i18n::{t, tf};
 use crate::theme::{colors, rounded, text_size};
 use crate::ui::relative_since;
 
+use super::call::CallButton;
 use super::common::{
     CARD_RADIUS_PX, CHIP_RADIUS_PX, EscapeGuard, HeaderButton, ROW_RADIUS_PX, area_contains,
     chip_button, count_badge, edge_border, group_heads, head_with_dot, hint, inset_border,
@@ -1416,7 +1417,6 @@ impl Component for FriendRow {
         let call_name = name.clone();
         let context = (*menu.read()).map(|(x, y)| {
             let message = dispatch.clone();
-            let ring = call_name.clone();
             let remove = dispatch.clone();
             let block = dispatch.clone();
             ContextMenu::new(x, y)
@@ -1431,9 +1431,6 @@ impl Component for FriendRow {
                         view.set(PanelView::Chat);
                     },
                 )
-                .action(IconType::Phone01, t("oneclient.chat.friends.call"), move |()| {
-                    oneclient_polyplus::calls::call_friend(player, ring.clone());
-                })
                 .separator()
                 .danger_action(
                     IconType::Trash01,
@@ -1462,18 +1459,11 @@ impl Component for FriendRow {
         };
 
         let row = person_line(avatar, name, Some(activity.to_string()), !online)
-            .maybe_child(hovered().then(|| {
-                let ring = call_name.clone();
-                square_button(
-                    IconType::Phone01,
-                    t("oneclient.chat.friends.call"),
-                    false,
-                    move |e: Event<PressEventData>| {
-                        e.stop_propagation();
-                        oneclient_polyplus::calls::call_friend(player, ring.clone());
-                    },
-                )
-            }))
+            .child(CallButton {
+                player,
+                name: call_name.clone(),
+                online,
+            })
             .background(if hovered() {
                 colors::ghost_overlay()
             } else {
