@@ -2,10 +2,8 @@ package company.jace.realmenus;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 
@@ -21,32 +19,47 @@ final class Text {
 	/** The words in a line, without picture glyphs or custom fonts. Empty when there are none. */
 	static Component clean(Component in) {
 		MutableComponent out = Component.empty();
+		StringBuilder run = new StringBuilder();
+		Style[] runStyle = {null};
 		boolean[] started = {false};
 		boolean[] space = {false};
-		in.visit((FormattedText.StyledContentConsumer<Object>) (style, text) -> {
-			StringBuilder kept = new StringBuilder();
-			text.codePoints().forEach(c -> {
-				if (picture(c) || Character.isISOControl(c)) return;
-				if (Character.isWhitespace(c) || Character.isSpaceChar(c)) {
-					if (started[0] && !space[0]) kept.append(' ');
-					space[0] = true;
-					return;
-				}
-				started[0] = true;
-				space[0] = false;
-				kept.appendCodePoint(c);
-			});
-			if (!kept.isEmpty()) {
-				out.append(Component.literal(kept.toString()).withStyle(Style.EMPTY
+		Runnable flush = () -> {
+			if (!run.isEmpty() && runStyle[0] != null) {
+				Style style = runStyle[0];
+				out.append(Component.literal(run.toString()).withStyle(Style.EMPTY
 						.withColor(style.getColor())
 						.withBold(style.isBold())
 						.withItalic(style.isItalic())
 						.withUnderlined(style.isUnderlined())
 						.withStrikethrough(style.isStrikethrough())));
 			}
-			return Optional.empty();
-		}, Style.EMPTY);
+			run.setLength(0);
+		};
+		// character by character, as the game draws it (the sink's API has stayed the same)
+		in.getVisualOrderText().accept((index, style, c) -> {
+			if (picture(c) || Character.isISOControl(c)) return true;
+			boolean white = Character.isWhitespace(c) || Character.isSpaceChar(c);
+			if (white && (!started[0] || space[0])) return true;
+			if (runStyle[0] != null && !sameLook(runStyle[0], style)) flush.run();
+			runStyle[0] = style;
+			if (white) {
+				run.append(' ');
+				space[0] = true;
+			} else {
+				run.appendCodePoint(c);
+				started[0] = true;
+				space[0] = false;
+			}
+			return true;
+		});
+		flush.run();
 		return out;
+	}
+
+	private static boolean sameLook(Style a, Style b) {
+		return java.util.Objects.equals(a.getColor(), b.getColor()) && a.isBold() == b.isBold()
+				&& a.isItalic() == b.isItalic() && a.isUnderlined() == b.isUnderlined()
+				&& a.isStrikethrough() == b.isStrikethrough();
 	}
 
 	static boolean blank(Component c) {

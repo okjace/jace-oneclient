@@ -9,7 +9,7 @@ name: Jace Server Mods in-game test
 on:
   push:
     branches: ["claude/server-requested-mods-pr7p7p"]
-    paths: [".github/workflows/servermods-game.yml"]
+    paths: [".github/workflows/servermods-game.yml", "mods/jace-real-menus/**"]
   workflow_dispatch:
 
 jobs:
