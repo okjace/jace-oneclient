@@ -519,8 +519,7 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
     let mut gst: Option<PathBuf> = None;
 
     // the picture's input arguments (on Wayland: raw frames from GStreamer on stdin)
-    let video_input: Vec<String>;
-    if wayland {
+    let video_input: Vec<String> = if wayland {
         #[cfg(target_os = "linux")]
         {
             gst = Some(find("gst-launch-1.0").ok_or(
@@ -560,7 +559,7 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
         let (w, h) = screen_size(cast.as_ref());
         #[cfg(not(target_os = "linux"))]
         let (w, h) = (1920, 1080);
-        video_input = vec![
+        vec![
             "-thread_queue_size".into(),
             "512".into(),
             "-f".into(),
@@ -573,19 +572,19 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
             fps.clone(),
             "-i".into(),
             "pipe:0".into(),
-        ];
+        ]
     } else if cfg!(target_os = "linux") {
         let display = std::env::var("DISPLAY").map_err(|_| "No screen to record: neither Wayland nor X11 is running.")?;
-        video_input = strings(&["-thread_queue_size", "512", "-f", "x11grab", "-framerate", &fps, "-draw_mouse", "1", "-i", &display]);
+        strings(&["-thread_queue_size", "512", "-f", "x11grab", "-framerate", &fps, "-draw_mouse", "1", "-i", &display])
     } else if cfg!(windows) {
         // Desktop Duplication when this ffmpeg has it (lighter), else GDI
         let mut probe = Command::new(&ffmpeg);
         probe.args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "ddagrab=framerate=5", "-frames:v", "1", "-f", "null", "-"]);
-        video_input = if succeeds(&mut probe) {
+        if succeeds(&mut probe) {
             vec!["-f".into(), "lavfi".into(), "-i".into(), format!("ddagrab=framerate={fps},hwdownload,format=bgra")]
         } else {
             strings(&["-thread_queue_size", "512", "-f", "gdigrab", "-framerate", &fps, "-draw_mouse", "1", "-i", "desktop"])
-        };
+        }
     } else {
         // macOS: the first screen in avfoundation's list
         let list = output_of(Command::new(&ffmpeg).args(["-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""]));
@@ -598,8 +597,8 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
                 l[a + 1..a + b].parse::<u32>().ok()
             })
             .ok_or("macOS didn't offer the screen. Allow Screen Recording for Jace Record in System Settings, Privacy & Security.")?;
-        video_input = strings(&["-thread_queue_size", "512", "-f", "avfoundation", "-capture_cursor", "1", "-framerate", &fps, "-i", &format!("{screen}:none")]);
-    }
+        strings(&["-thread_queue_size", "512", "-f", "avfoundation", "-capture_cursor", "1", "-framerate", &fps, "-i", &format!("{screen}:none")])
+    };
 
     // What to try, best first. One that fails in its first seconds (an encoder or a sound
     // input that won't open) moves on to the next, so a recording still saves.
