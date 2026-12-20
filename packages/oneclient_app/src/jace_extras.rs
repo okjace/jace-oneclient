@@ -20,6 +20,28 @@ mod server_mods {
     pub(super) const BUILT: &[(&str, &[u8])] = JARS;
 }
 
+mod server_plugin {
+    include!(concat!(env!("OUT_DIR"), "/jace_server_mods_plugin.rs"));
+    pub(super) const JAR: Option<&[u8]> = PLUGIN;
+}
+
+/// The name the server plugin is saved under.
+pub const SERVER_PLUGIN_FILE: &str = "JaceServerMods.jar";
+
+/// This build has the Jace Server Mods server plugin in it, to save for a server.
+pub fn server_plugin_bundled() -> bool {
+    server_plugin::JAR.is_some()
+}
+
+/// Writes the server plugin to `path` (a .jar the player picked).
+pub fn save_server_plugin(path: &Path) -> io::Result<()> {
+    let jar = server_plugin::JAR.ok_or_else(|| io::Error::other("this build doesn't include the server plugin"))?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(path, jar)
+}
+
 /// The versions the mods are made for (mods/<name>/versions).
 const MADE_FOR: [&str; 2] = ["26.3", "26.4"];
 

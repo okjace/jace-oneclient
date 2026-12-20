@@ -154,6 +154,11 @@ impl Component for ClusterSettings {
                         .into_element()
                     }),
             )
+            // right under Mods from servers: the plugin for a server, when this build has it
+            .chain(
+                (cluster.mc_loader == GameLoader::Fabric && crate::jace_extras::server_plugin_bundled())
+                    .then(|| ServerPluginRow.into_element()),
+            )
             .collect()
         } else {
             Vec::new()
@@ -2516,6 +2521,75 @@ impl Component for JaceModRow {
             .clone()
             .unwrap_or_else(|| t(kind.description_key()).to_string());
         settings_row(icon, t(kind.title_key()), description, toggle_controlled(enabled, on_toggle)).into_element()
+    }
+}
+
+/// Saves the Jace Server Mods server plugin, for someone who runs a server (crate::jace_extras)
+#[derive(PartialEq)]
+struct ServerPluginRow;
+
+impl Component for ServerPluginRow {
+    fn render(&self) -> impl IntoElement {
+        let mut busy = use_state(|| false);
+        let mut note = use_state(|| None::<String>);
+        let saving = *busy.read();
+
+        let button = Button::new()
+            .small()
+            .secondary()
+            .enabled(!saving)
+            .maybe(!saving, |el| {
+                el.on_press(move |_| {
+                    if *busy.peek() {
+                        return;
+                    }
+                    busy.set(true);
+                    spawn(async move {
+                        let mut dialog = rfd::AsyncFileDialog::new()
+                            .set_title(t("oneclient.cluster.settings.server_plugin.dialog"))
+                            .set_file_name(crate::jace_extras::SERVER_PLUGIN_FILE)
+                            .add_filter("Java", &["jar"]);
+                        if let Some(dir) = directories::UserDirs::new()
+                            .and_then(|dirs| dirs.download_dir().map(PathBuf::from))
+                        {
+                            dialog = dialog.set_directory(dir);
+                        }
+                        if let Some(handle) = dialog.save_file().await {
+                            let mut path = handle.path().to_path_buf();
+                            if path.extension().and_then(|ext| ext.to_str()) != Some("jar") {
+                                path.set_extension("jar");
+                            }
+                            match crate::jace_extras::save_server_plugin(&path) {
+                                Ok(()) => {
+                                    note.set(Some(tf(
+                                        "oneclient.cluster.settings.server_plugin.saved",
+                                        &[&path.display()],
+                                    )));
+                                    crate::platform::reveal_file(path);
+                                }
+                                Err(err) => note.set(Some(tf(
+                                    "oneclient.cluster.settings.server_plugin.failed",
+                                    &[&err],
+                                ))),
+                            }
+                        }
+                        busy.set(false);
+                    });
+                })
+            })
+            .text(t("oneclient.cluster.settings.server_plugin.button"));
+
+        let description = note
+            .read()
+            .clone()
+            .unwrap_or_else(|| t("oneclient.cluster.settings.server_plugin.description").to_string());
+        settings_row(
+            IconType::FolderDownload,
+            t("oneclient.cluster.settings.server_plugin.title"),
+            description,
+            button,
+        )
+        .into_element()
     }
 }
 

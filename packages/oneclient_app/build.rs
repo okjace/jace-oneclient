@@ -4,6 +4,7 @@ fn main() {
     bundle_mod("jace-social", "jace_social_jars.rs");
     bundle_mod("jace-social-hud", "jace_social_hud_jars.rs");
     bundle_mod("jace-server-mods", "jace_server_mods_jars.rs");
+    bundle_plugin("jace-server-mods-plugin", "jace_server_mods_plugin.rs");
 
     #[cfg(windows)]
     {
@@ -53,4 +54,29 @@ fn bundle_mod(name: &str, out_file: &str) {
     code.push_str("];\n");
     let out = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join(out_file);
     std::fs::write(out, code).unwrap_or_else(|err| panic!("couldn't list the {name} jars: {err}"));
+}
+
+/// The Jace Server Mods server plugin (one jar for every Minecraft version), which CI puts in
+/// bundled/jace-server-mods-plugin. Players can save it from a cluster's settings to give to a
+/// server. A local build without it just doesn't offer the button.
+fn bundle_plugin(name: &str, out_file: &str) {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("bundled").join(name);
+    println!("cargo::rerun-if-changed={}", dir.display());
+    let mut jars: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "jar"))
+        .collect();
+    jars.sort();
+    let code = match jars.last() {
+        Some(path) => {
+            println!("cargo::rerun-if-changed={}", path.display());
+            format!("const PLUGIN: Option<&[u8]> = Some(include_bytes!({:?}));\n", path.display().to_string())
+        }
+        None => "const PLUGIN: Option<&[u8]> = None;\n".to_string(),
+    };
+    let out = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join(out_file);
+    std::fs::write(out, code).unwrap_or_else(|err| panic!("couldn't list the {name} jar: {err}"));
 }
