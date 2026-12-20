@@ -186,10 +186,6 @@ def main():
             c.state = "play"
             play_since = time.time()
             print("in the game", flush=True)
-        elif name == "minecraft:player_position":
-            c.send("minecraft:accept_teleportation", varint(b.varint()))
-        elif name == "minecraft:chunk_batch_finished":
-            c.send("minecraft:chunk_batch_received", struct.pack(">f", 20.0))
         elif name == "minecraft:start_configuration":
             c.send("minecraft:configuration_acknowledged")
             c.state = "configuration"
