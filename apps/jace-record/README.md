@@ -11,6 +11,17 @@ the recordings too.
   from the tray menu (right-click). The icon turns red while it records.
 - **Settings in the menu:** Microphone, Computer sound, 60 frames a second (30 is lighter).
 - **From a terminal or a key binding:** `jace-record toggle` (also `start`, `stop`, `quit`).
+- **Edit:** *Edit recordings…* in the tray menu, or `jace-record edit`, opens the editor in
+  your web browser. Pick a recording, split it (**S**), cut parts out (**Delete**), trim the
+  start and end (**I** and **O**), set the game and microphone volume, then *Export a copy*.
+  The copy is saved next to the recording as "(edited)"; the recording itself isn't changed.
+
+## Sound
+
+The microphone and the computer's sound are recorded at 48 kHz. The microphone is cleaned up
+as it records (low rumble cut, steady background hiss reduced, quiet speech brought up), and
+each is also kept on a track of its own, so the editor can change how loud each one is later.
+Players play the first track, which has both mixed.
 
 It needs **ffmpeg** on the computer:
 

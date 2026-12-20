@@ -118,7 +118,7 @@ pub fn find(name: &str) -> Option<PathBuf> {
 }
 
 /// Child programs run at low priority and, on Windows, without a console window.
-fn quiet(cmd: &mut Command) {
+pub fn quiet(cmd: &mut Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -197,7 +197,13 @@ fn candidates() -> Vec<Encoder> {
                 list.push(Encoder {
                     before: strings(&["-vaapi_device", dev]),
                     filter: "format=nv12,hwupload".into(),
-                    args: strings(&["-c:v", "h264_vaapi", "-qp", "24"]),
+                    args: strings(&["-c:v", "h264_vaapi", "-rc_mode", "CQP", "-qp", "19", "-profile:v", "high"]),
+                });
+                // older drivers without those settings
+                list.push(Encoder {
+                    before: strings(&["-vaapi_device", dev]),
+                    filter: "format=nv12,hwupload".into(),
+                    args: strings(&["-c:v", "h264_vaapi", "-qp", "19"]),
                 });
             }
         }
@@ -206,32 +212,32 @@ fn candidates() -> Vec<Encoder> {
         list.push(Encoder {
             before: vec![],
             filter: "format=nv12".into(),
-            args: strings(&["-c:v", "h264_nvenc", "-preset", "p2", "-rc", "vbr", "-cq", "24", "-b:v", "0"]),
+            args: strings(&["-c:v", "h264_nvenc", "-preset", "p4", "-tune", "hq", "-rc", "vbr", "-cq", "19", "-b:v", "0", "-profile:v", "high"]),
         });
     }
     if cfg!(windows) {
         list.push(Encoder {
             before: vec![],
             filter: "format=nv12".into(),
-            args: strings(&["-c:v", "h264_qsv", "-preset", "veryfast", "-global_quality", "24"]),
+            args: strings(&["-c:v", "h264_qsv", "-preset", "faster", "-global_quality", "20"]),
         });
         list.push(Encoder {
             before: vec![],
             filter: "format=nv12".into(),
-            args: strings(&["-c:v", "h264_amf", "-quality", "speed", "-rc", "cqp", "-qp_i", "24", "-qp_p", "24"]),
+            args: strings(&["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp", "-qp_i", "19", "-qp_p", "21"]),
         });
     }
     if cfg!(target_os = "macos") {
         list.push(Encoder {
             before: vec![],
             filter: "format=nv12".into(),
-            args: strings(&["-c:v", "h264_videotoolbox", "-b:v", "12M", "-realtime", "1"]),
+            args: strings(&["-c:v", "h264_videotoolbox", "-b:v", "20M", "-realtime", "1"]),
         });
     }
     list.push(Encoder {
         before: vec![],
         filter: "format=yuv420p".into(),
-        args: strings(&["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-threads", "2"]),
+        args: strings(&["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-threads", "2"]),
     });
     list
 }
@@ -357,9 +363,67 @@ fn sound_inputs(ffmpeg: &Path, settings: &Settings) -> Vec<(&'static str, Vec<Ve
     inputs
 }
 
+/// A sound input: what it is (computer sound or microphone) and its ffmpeg arguments.
+type Sound = (&'static str, Vec<String>);
+
+/// The sound part of the filter graph, and the output arguments for it.
+///
+/// Every input is made 48 kHz stereo. The microphone is cleaned up: low rumble cut, steady
+/// background hiss reduced, and quiet speech brought up evenly. With both inputs, the video
+/// gets three tracks: everything mixed (the one players play), then the computer's sound and
+/// the microphone on their own, so the editor can change how loud each is afterwards.
+fn sound_graph(kinds: &[&str]) -> (String, Vec<String>) {
+    const LIMIT: &str = "alimiter=limit=0.97:level=0";
+    let chain = |what: &str| {
+        let mut c = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo".to_owned();
+        if what == MIC {
+            c.push_str(",highpass=f=80,afftdn=nf=-30:tn=1,acompressor=threshold=0.1:ratio=3:attack=10:release=150:makeup=2");
+        }
+        c
+    };
+    let title = |what: &str| if what == MIC { "Microphone" } else { "Computer sound" };
+    // MP4 keeps a track's name as its handler name; other players read the title
+    let name = |out: &mut Vec<String>, i: usize, n: &str| {
+        for tag in ["title", "handler_name"] {
+            out.push(format!("-metadata:s:a:{i}"));
+            out.push(format!("{tag}={n}"));
+        }
+    };
+    let mut graph = String::new();
+    let mut out = Vec::new();
+    match kinds {
+        [] => return (graph, out),
+        [one] => {
+            graph = format!(";[1:a]{},{LIMIT}[a]", chain(one));
+            out.extend(strings(&["-map", "[a]"]));
+            name(&mut out, 0, title(one));
+        }
+        many => {
+            let n = many.len();
+            let mut mix = String::new();
+            for (i, what) in many.iter().enumerate() {
+                graph.push_str(&format!(";[{}:a]{},asplit=2[m{i}][t{i}]", i + 1, chain(what)));
+                mix.push_str(&format!("[m{i}]"));
+            }
+            graph.push_str(&format!(";{mix}amix=inputs={n}:duration=longest:normalize=0,{LIMIT}[a]"));
+            out.extend(strings(&["-map", "[a]", "-disposition:a:0", "default"]));
+            name(&mut out, 0, "Everything");
+            for (i, what) in many.iter().enumerate() {
+                out.push("-map".into());
+                out.push(format!("[t{i}]"));
+                name(&mut out, i + 1, title(what));
+                out.push(format!("-disposition:a:{}", i + 1));
+                out.push("0".into());
+            }
+        }
+    }
+    out.extend(strings(&["-c:a", "aac", "-b:a", "192k", "-ar", "48000"]));
+    (graph, out)
+}
+
 /// Keeps the sound inputs that open (a fraction of a second each), so a missing sound server or
 /// microphone still records the picture. The note names what was asked for but left out.
-fn working_sound(ffmpeg: &Path, settings: &Settings, log: &Path) -> (Vec<Vec<String>>, Option<String>) {
+fn working_sound(ffmpeg: &Path, settings: &Settings, log: &Path) -> (Vec<Sound>, Option<String>) {
     let mut ok = Vec::new();
     let mut opened = Vec::new();
     for (what, choices) in sound_inputs(ffmpeg, settings) {
@@ -369,7 +433,7 @@ fn working_sound(ffmpeg: &Path, settings: &Settings, log: &Path) -> (Vec<Vec<Str
             let device = args.last().cloned().unwrap_or_default();
             if succeeds(&mut probe) {
                 step(log, &format!("{what}: {device}"));
-                ok.push(args);
+                ok.push((what, args));
                 opened.push(what);
                 break;
             }
@@ -503,7 +567,7 @@ fn output_since(log: &Path, from: u64) -> Vec<String> {
 }
 
 /// The line that says most about why it failed: the first error, which names the input.
-fn key_line(lines: &[String]) -> String {
+pub fn key_line(lines: &[String]) -> String {
     let generic = |l: &str| l.starts_with("Error opening input file") || l.starts_with("Error opening output file");
     lines
         .iter()
@@ -654,7 +718,7 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
     let queue = input_queues(&ffmpeg);
     let plain = candidates().pop().expect("x264 is always listed");
     // (encoder, sound inputs, input queues)
-    let mut tries: Vec<(Encoder, Vec<Vec<String>>, bool)> = vec![(enc.clone(), sound.clone(), queue)];
+    let mut tries: Vec<(Encoder, Vec<Sound>, bool)> = vec![(enc.clone(), sound.clone(), queue)];
     if !sound.is_empty() {
         tries.push((enc.clone(), Vec::new(), queue));
     }
@@ -709,29 +773,21 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
             cmd.stdin(Stdio::from(frames));
             reader = Some(child);
         }
-        for input in sound {
+        for (_, input) in sound {
             // room for a few seconds of sound, so a busy moment doesn't drop any
             if *queue {
                 cmd.args(["-thread_queue_size", "1024"]);
             }
             cmd.args(input);
         }
-        let mut graph = format!("[0:v]{}[v]", enc.filter);
-        match sound.len() {
-            0 => {}
-            1 => graph.push_str(";[1:a]anull[a]"),
-            n => {
-                for i in 1..=n {
-                    graph.push_str(&format!("{}[{i}:a]", if i == 1 { ";" } else { "" }));
-                }
-                graph.push_str(&format!("amix=inputs={n}:duration=longest:normalize=0[a]"));
-            }
-        }
+        let kinds: Vec<&str> = sound.iter().map(|(what, _)| *what).collect();
+        let (audio_graph, audio_out) = sound_graph(&kinds);
+        let graph = format!("[0:v]{}[v]{audio_graph}", enc.filter);
         cmd.args(["-filter_complex", &graph, "-map", "[v]"]);
-        if !sound.is_empty() {
-            cmd.args(["-map", "[a]", "-c:a", "aac", "-b:a", "160k"]);
-        }
+        cmd.args(&audio_out);
         cmd.args(&enc.args);
+        // a picture to jump to every 2 seconds, so the editor seeks quickly
+        cmd.args(["-g", &(settings.fps * 2).to_string()]);
         if wayland {
             cmd.arg("-shortest");
         }

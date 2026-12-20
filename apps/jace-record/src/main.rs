@@ -12,6 +12,7 @@ mod capture;
 mod control;
 #[cfg(target_os = "linux")]
 mod dbus;
+mod editor;
 mod hotkey;
 #[cfg(target_os = "linux")]
 mod portal;
@@ -55,6 +56,7 @@ struct Items {
     mic: CheckMenuItem,
     sound: CheckMenuItem,
     fps60: CheckMenuItem,
+    edit: MenuItem,
     folder: MenuItem,
     shortcut: MenuItem,
     quit: MenuItem,
@@ -96,6 +98,7 @@ impl App {
             mic: CheckMenuItem::new("Microphone", true, s.mic, None),
             sound: CheckMenuItem::new("Computer sound", true, s.computer_sound, None),
             fps60: CheckMenuItem::new("60 frames a second", true, s.fps == 60, None),
+            edit: MenuItem::new("Edit recordings…", true, None),
             folder: MenuItem::new("Open recordings folder", true, None),
             shortcut: MenuItem::new(format!("Shortcut: {}", hotkey::pretty(&s.hotkey)), false, None),
             quit: MenuItem::new("Quit Jace Record", true, None),
@@ -110,6 +113,7 @@ impl App {
             &items.sound,
             &items.fps60,
             &sep(),
+            &items.edit,
             &items.folder,
             &items.shortcut,
             &sep(),
@@ -165,6 +169,7 @@ impl App {
                 Command::Start => self.start(),
                 Command::Stop => self.stop(),
                 Command::Quit => return self.quit(),
+                Command::Edit => open_editor(None),
             },
             Msg::Menu(id) => {
                 let Some(i) = &self.items else { return true };
@@ -179,6 +184,8 @@ impl App {
                 } else if id == *i.fps60.id() {
                     self.settings.fps = if self.settings.fps == 60 { 30 } else { 60 };
                     self.changed();
+                } else if id == *i.edit.id() {
+                    open_editor(None);
                 } else if id == *i.folder.id() {
                     let dir = capture::folder();
                     let _ = std::fs::create_dir_all(&dir);
@@ -205,7 +212,7 @@ impl App {
                     self.finished();
                     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     self.show(&format!("Saved {name}"));
-                    notify("Recording saved", &format!("{name}, in Videos/Jace Record"));
+                    notify("Recording saved", &format!("{name}, in Videos/Jace Record. To trim it, choose Edit recordings in the tray menu."));
                     if self.quitting {
                         return false;
                     }
@@ -360,6 +367,17 @@ fn notify(title: &str, body: &str) {
 #[cfg(windows)]
 fn notify(_title: &str, _body: &str) {}
 
+/// Opens the editor in the web browser.
+fn open_editor(name: Option<&str>) {
+    match editor::open(name) {
+        Ok(url) => eprintln!("Jace Record: the editor is open in your web browser ({url})"),
+        Err(e) => {
+            eprintln!("Jace Record: {e}");
+            notify("Jace Record", &e);
+        }
+    }
+}
+
 /// Opens a folder in the file manager.
 fn open(dir: &Path) {
     let mut cmd = if cfg!(windows) {
@@ -391,6 +409,7 @@ Usage:
   jace-record start     Start recording
   jace-record stop      Stop recording and save
   jace-record quit      Close Jace Record (a recording is saved first)
+  jace-record edit      Open the editor (trim, cut out parts, change game and mic volume)
   jace-record folder    Show where recordings are saved
 
 Recordings go to Videos/Jace Record. Settings: fps, mic, computer_sound and hotkey, in";
@@ -420,6 +439,22 @@ fn main() {
             };
             if control::send(cmd) {
                 return;
+            }
+            if cmd == Command::Edit {
+                // nobody running: serve the editor from here until Ctrl+C
+                match editor::open(None) {
+                    Ok(url) => {
+                        println!("The editor is open in your web browser: {url}");
+                        println!("Keep this running while you edit. Ctrl+C closes it.");
+                        loop {
+                            std::thread::park();
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("Jace Record: {e}");
+                        std::process::exit(1);
+                    }
+                }
             }
             if matches!(cmd, Command::Stop | Command::Quit) {
                 eprintln!("Jace Record isn't running.");

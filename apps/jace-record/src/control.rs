@@ -14,6 +14,8 @@ pub enum Command {
     Start,
     Stop,
     Quit,
+    /// Open the editor in the web browser.
+    Edit,
 }
 
 impl Command {
@@ -23,6 +25,7 @@ impl Command {
             "start" => Some(Command::Start),
             "stop" => Some(Command::Stop),
             "quit" => Some(Command::Quit),
+            "edit" => Some(Command::Edit),
             _ => None,
         }
     }
@@ -33,6 +36,7 @@ impl Command {
             Command::Start => "start",
             Command::Stop => "stop",
             Command::Quit => "quit",
+            Command::Edit => "edit",
         }
     }
 }

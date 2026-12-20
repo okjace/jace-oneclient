@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Jace Record editor</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --panel2: #1e222b; --line: #2a2f3a;
+    --text: #e8eaf0; --dim: #9aa1b1; --accent: #7c5cff; --accent2: #a48bff; --cut: #ff5c7a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { display: grid; grid-template-columns: 260px 1fr; height: 100vh; }
+  aside { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  aside h1 { font-size: 15px; margin: 0; padding: 16px 16px 8px; letter-spacing: .2px; }
+  aside h1 span { color: var(--accent2); }
+  #list { overflow: auto; flex: 1; padding: 4px 8px 8px; }
+  .rec { padding: 8px 10px; border-radius: 8px; cursor: pointer; margin-bottom: 2px; }
+  .rec:hover { background: var(--panel2); }
+  .rec.on { background: #2b2450; }
+  .rec .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rec .m { color: var(--dim); font-size: 12px; }
+  aside .foot { padding: 10px 12px; border-top: 1px solid var(--line); }
+  main { display: grid; grid-template-rows: 1fr auto auto; min-height: 0; min-width: 0; }
+  #stage { background: #000; display: flex; align-items: center; justify-content: center; min-height: 0; position: relative; }
+  video { max-width: 100%; max-height: 100%; outline: none; }
+  #empty { position: absolute; color: var(--dim); text-align: center; padding: 20px; }
+  .bar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--panel); border-top: 1px solid var(--line); flex-wrap: wrap; }
+  button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+    padding: 7px 12px; font: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: var(--accent2); }
+  button.danger:hover:not(:disabled) { border-color: var(--cut); }
+  kbd { font: 11px ui-monospace, monospace; color: var(--dim); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+  #time { font-variant-numeric: tabular-nums; min-width: 150px; color: var(--dim); }
+  #time b { color: var(--text); font-weight: 600; }
+  .grow { flex: 1; }
+  #timeline { display: block; width: 100%; height: 86px; cursor: pointer; touch-action: none; }
+  .tlwrap { padding: 10px 14px 4px; background: var(--panel); }
+  .panels { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 10px 14px 14px; background: var(--panel); }
+  .card { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card h2 { font-size: 13px; margin: 0 0 8px; color: var(--dim); font-weight: 600; text-transform: uppercase; letter-spacing: .6px; }
+  .row { display: grid; grid-template-columns: 120px 1fr 64px; align-items: center; gap: 10px; margin: 6px 0; }
+  .row output { text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; }
+  .note { color: var(--dim); font-size: 12px; margin-top: 6px; }
+  progress { width: 100%; height: 8px; accent-color: var(--accent); }
+  #result { margin-top: 8px; min-height: 20px; }
+  #result.bad { color: var(--cut); }
+  .keys { color: var(--dim); font-size: 12px; padding: 0 14px 10px; background: var(--panel); }
+  @media (max-width: 900px) { body { grid-template-columns: 1fr; } aside { display: none; } .panels { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Jace Record <span>editor</span></h1>
+  <div id="list"></div>
+  <div class="foot"><button id="folder">Open recordings folder</button></div>
+</aside>
+<main>
+  <div id="stage">
+    <video id="video" preload="auto" playsinline></video>
+    <div id="empty">No recordings yet. Record with Jace Record, then pick one here.</div>
+  </div>
+  <div>
+    <div class="bar">
+      <button id="play" title="Play or pause (Space)">Play</button>
+      <span id="time"><b>0:00.0</b> / 0:00.0</span>
+      <button id="split" title="Split at the playhead (S)">Split<kbd>S</kbd></button>
+      <button id="trimStart" title="Cut out everything before the playhead (I)">Start here<kbd>I</kbd></button>
+      <button id="trimEnd" title="Cut out everything after the playhead (O)">End here<kbd>O</kbd></button>
+      <button id="cut" class="danger" title="Cut out the selected part (Delete)">Cut out part<kbd>Del</kbd></button>
+      <span class="grow"></span>
+      <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+      <button id="reset" title="Keep the whole recording">Reset</button>
+    </div>
+    <div class="tlwrap"><canvas id="timeline"></canvas></div>
+    <div class="keys">Click the timeline to jump. Click a part to select it. Cut-out parts are skipped when you play. ← → move 1 s (Shift: 5 s), , and . move one frame.</div>
+  </div>
+  <div class="panels">
+    <div class="card">
+      <h2>Sound</h2>
+      <div class="row"><label for="gain">Overall</label><input id="gain" type="range" min="-20" max="20" step="1" value="0"><output id="gainv">0 dB</output></div>
+      <div id="mix">
+        <div class="row"><label for="game">Game / computer</label><input id="game" type="range" min="-30" max="15" step="1" value="0"><output id="gamev">0 dB</output></div>
+        <div class="row"><label for="mic">Microphone</label><input id="mic" type="range" min="-30" max="15" step="1" value="0"><output id="micv">0 dB</output></div>
+        <div class="note">Game and microphone levels are applied when you export.</div>
+      </div>
+      <div id="nomix" class="note">This recording has its sound on one track, so only the overall level can change.</div>
+      <label class="note" style="display:block;margin-top:8px"><input id="mute" type="checkbox"> No sound in the export</label>
+    </div>
+    <div class="card">
+      <h2>Export</h2>
+      <div class="row" style="grid-template-columns:120px 1fr"><label for="quality">Quality</label>
+        <select id="quality"><option value="best">Best (bigger file)</option><option value="small">Smaller file (faster)</option></select></div>
+      <div class="row" style="grid-template-columns:120px 1fr"><span>Length</span><span id="length">0:00</span></div>
+      <button id="export" class="primary">Export a copy</button>
+      <div style="margin-top:10px"><progress id="progress" max="1" value="0" hidden></progress></div>
+      <div id="result"></div>
+      <div class="note">Saved next to the recording as “(edited)”. The original isn't changed.</div>
+    </div>
+  </div>
+</main>
+<script>
+"use strict";
+const KEY = "__KEY__";
+const $ = (id) => document.getElementById(id);
+const api = (path, params = {}) => path + "?" + new URLSearchParams({ t: KEY, ...params });
+const video = $("video"), canvas = $("timeline"), ctx2d = canvas.getContext("2d");
+
+let recordings = [], current = null, info = { tracks: 1, separate: false };
+let parts = [], selected = -1, history = [], thumbs = [], thumbToken = 0;
+let audio = null; // WebAudio, for a volume preview above 100%
+
+function fmt(t, tenths = true) {
+  if (!isFinite(t) || t < 0) t = 0;
+  const m = Math.floor(t / 60), s = t - m * 60;
+  return m + ":" + (tenths ? s.toFixed(1).padStart(4, "0") : String(Math.floor(s)).padStart(2, "0"));
+}
+function mb(n) { return n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : (n / 1e6).toFixed(0) + " MB"; }
+function when(secs) {
+  const d = new Date(secs * 1000);
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + ", " +
+    d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+// ---- the list of recordings
+async function loadList(pick) {
+  try { recordings = await (await fetch(api("/api/list"))).json(); } catch { recordings = []; }
+  const list = $("list");
+  list.textContent = "";
+  for (const r of recordings) {
+    const el = document.createElement("div");
+    el.className = "rec" + (r.name === current ? " on" : "");
+    const n = document.createElement("div"); n.className = "n"; n.textContent = r.name.replace(/\.(mp4|mkv|webm|mov)$/i, "");
+    const m = document.createElement("div"); m.className = "m"; m.textContent = when(r.when) + " · " + mb(r.size);
+    el.append(n, m);
+    el.onclick = () => choose(r.name);
+    list.append(el);
+  }
+  $("empty").hidden = recordings.length > 0;
+  if (pick && recordings.some((r) => r.name === pick)) choose(pick);
+  else if (!current && recordings.length) choose(recordings[0].name);
+}
+
+async function choose(name) {
+  current = name;
+  for (const el of document.querySelectorAll(".rec")) el.classList.toggle("on", el.firstChild.textContent === name.replace(/\.(mp4|mkv|webm|mov)$/i, ""));
+  parts = []; selected = -1; history = []; thumbs = [];
+  $("result").textContent = ""; $("result").className = ""; $("progress").hidden = true;
+  video.src = api("/media", { name });
+  try { info = await (await fetch(api("/api/info", { name }))).json(); } catch { info = { tracks: 1, separate: false }; }
+  $("mix").hidden = !info.separate;
+  $("nomix").hidden = info.separate || info.tracks === 0;
+  draw();
+}
+
+video.addEventListener("loadedmetadata", () => {
+  parts = [{ a: 0, b: video.duration, keep: true }];
+  selected = -1; history = [];
+  loadThumbs();
+  update();
+});
+
+// ---- timeline pictures, a few at a time
+async function loadThumbs() {
+  const token = ++thumbToken, d = video.duration, name = current;
+  if (!isFinite(d) || d <= 0) return;
+  const count = Math.max(4, Math.min(16, Math.round(canvas.clientWidth / 110)));
+  thumbs = new Array(count).fill(null);
+  for (let i = 0; i < count; i++) {
+    if (token !== thumbToken) return;
+    const img = new Image();
+    img.src = api("/api/thumb", { name, at: ((i + 0.5) * d / count).toFixed(2) });
+    try { await img.decode(); } catch { continue; }
+    if (token !== thumbToken) return;
+    thumbs[i] = img;
+    draw();
+  }
+}
+
+// ---- parts
+function save() { history.push(JSON.stringify(parts)); if (history.length > 100) history.shift(); }
+function partAt(t) { return parts.findIndex((p) => t >= p.a && t < p.b) >= 0 ? parts.findIndex((p) => t >= p.a && t < p.b) : parts.length - 1; }
+function kept() { return parts.filter((p) => p.keep); }
+function keptLength() { return kept().reduce((s, p) => s + (p.b - p.a), 0); }
+
+function split(t = video.currentTime) {
+  const i = partAt(t), p = parts[i];
+  if (!p || t - p.a < 0.05 || p.b - t < 0.05) return false;
+  save();
+  parts.splice(i, 1, { a: p.a, b: t, keep: p.keep }, { a: t, b: p.b, keep: p.keep });
+  selected = i + 1;
+  update();
+  return true;
+}
+function cutOut(i) {
+  if (i < 0 || !parts[i]) return;
+  const p = parts[i];
+  if (p.keep && kept().length === 1) { flash("Something has to stay: that's the last part."); return; }
+  save();
+  p.keep = !p.keep;
+  merge();
+  update();
+}
+function trim(before) {
+  const t = video.currentTime;
+  split(t) || save();
+  for (const p of parts) if (before ? p.b <= t + 1e-6 : p.a >= t - 1e-6) p.keep = false;
+  if (!kept().length) { parts = JSON.parse(history.pop()); flash("That would cut out everything."); }
+  merge();
+  selected = -1;
+  update();
+}
+// neighbouring parts that are both kept, or both cut, become one
+function merge() {
+  const out = [];
+  for (const p of parts) {
+    const last = out[out.length - 1];
+    if (last && last.keep === p.keep) last.b = p.b; else out.push({ ...p });
+  }
+  parts = out;
+  if (selected >= parts.length) selected = parts.length - 1;
+}
+function flash(text) { const r = $("result"); r.textContent = text; r.className = "bad"; setTimeout(() => { if (r.textContent === text) { r.textContent = ""; r.className = ""; } }, 3000); }
+
+// ---- drawing
+function draw() {
+  const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+  }
+  const c = ctx2d;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, w, h);
+  const top = 18, th = h - top - 4, d = video.duration;
+  c.fillStyle = "#0b0d11"; c.fillRect(0, top, w, th);
+  if (!isFinite(d) || d <= 0) return;
+  const x = (t) => (t / d) * w;
+  // pictures
+  const n = thumbs.length;
+  for (let i = 0; i < n; i++) {
+    const img = thumbs[i];
+    if (!img) continue;
+    const x0 = (i * w) / n, cw = w / n;
+    const ratio = img.naturalWidth / img.naturalHeight, dw = th * ratio;
+    c.save(); c.beginPath(); c.rect(x0, top, cw, th); c.clip();
+    for (let px = x0; px < x0 + cw; px += dw) c.drawImage(img, px, top, dw, th);
+    c.restore();
+  }
+  // cut-out parts
+  for (const p of parts) {
+    if (p.keep) continue;
+    c.fillStyle = "rgba(15,17,21,0.78)"; c.fillRect(x(p.a), top, x(p.b) - x(p.a), th);
+    c.save(); c.beginPath(); c.rect(x(p.a), top, x(p.b) - x(p.a), th); c.clip();
+    c.strokeStyle = "rgba(255,92,122,0.35)"; c.lineWidth = 2;
+    for (let s = x(p.a) - th; s < x(p.b); s += 10) { c.beginPath(); c.moveTo(s, top + th); c.lineTo(s + th, top); c.stroke(); }
+    c.restore();
+  }
+  // borders between parts
+  c.fillStyle = "#fff";
+  for (let i = 1; i < parts.length; i++) c.fillRect(Math.round(x(parts[i].a)) - 1, top, 2, th);
+  // the selected part
+  if (selected >= 0 && parts[selected]) {
+    const p = parts[selected];
+    c.strokeStyle = "#a48bff"; c.lineWidth = 3;
+    c.strokeRect(x(p.a) + 1.5, top + 1.5, x(p.b) - x(p.a) - 3, th - 3);
+  }
+  // time marks
+  c.fillStyle = "#9aa1b1"; c.font = "11px system-ui, sans-serif"; c.textBaseline = "top";
+  const step = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800].find((s) => (s / d) * w > 70) || 3600;
+  for (let t = 0; t < d; t += step) { c.fillRect(x(t), top - 5, 1, 5); c.fillText(fmt(t, false), x(t) + 3, 0); }
+  // playhead
+  const ph = x(video.currentTime);
+  c.fillStyle = "#ffd166"; c.fillRect(ph - 1, 0, 2, h);
+  c.beginPath(); c.moveTo(ph - 6, 0); c.lineTo(ph + 6, 0); c.lineTo(ph, 8); c.fill();
+}
+
+function update() {
+  $("time").innerHTML = "";
+  const b = document.createElement("b"); b.textContent = fmt(video.currentTime);
+  $("time").append(b, " / " + fmt(video.duration || 0));
+  $("length").textContent = fmt(keptLength(), false) + (parts.length > 1 ? "  (of " + fmt(video.duration || 0, false) + ")" : "");
+  $("play").textContent = video.paused ? "Play" : "Pause";
+  const sel = parts[selected];
+  $("cut").innerHTML = (sel && !sel.keep ? "Bring back part" : "Cut out part") + "<kbd>Del</kbd>";
+  $("undo").disabled = history.length === 0;
+  $("export").disabled = !current || !parts.length;
+  draw();
+}
+
+// ---- playing (cut-out parts are skipped)
+function tick() {
+  if (!video.paused && parts.length) {
+    const t = video.currentTime, p = parts[partAt(t)];
+    if (p && !p.keep) {
+      const next = parts.find((q) => q.keep && q.a >= p.b - 1e-6);
+      if (next) video.currentTime = next.a; else { video.pause(); video.currentTime = p.a; }
+    }
+  }
+  update();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+function startAudio() {
+  if (audio) return;
+  try {
+    const ac = new AudioContext(), src = ac.createMediaElementSource(video), gain = ac.createGain();
+    src.connect(gain).connect(ac.destination);
+    audio = { ac, gain };
+    setGain();
+  } catch { audio = { failed: true }; }
+}
+function setGain() {
+  const db = Number($("gain").value);
+  $("gainv").textContent = (db > 0 ? "+" : "") + db + " dB";
+  if (audio && audio.gain) audio.gain.gain.value = Math.pow(10, db / 20);
+  else video.volume = Math.min(1, Math.pow(10, db / 20));
+}
+function togglePlay() {
+  startAudio();
+  if (audio && audio.ac && audio.ac.state === "suspended") audio.ac.resume();
+  if (video.paused) {
+    const p = parts[partAt(video.currentTime)];
+    if (p && !p.keep) { const next = parts.find((q) => q.keep && q.a >= p.a); if (next) video.currentTime = next.a; }
+    video.play();
+  } else video.pause();
+}
+
+// ---- seeking on the timeline
+let dragging = false;
+function seekTo(e) {
+  const r = canvas.getBoundingClientRect(), d = video.duration;
+  if (!isFinite(d)) return;
+  const t = Math.max(0, Math.min(d - 0.001, ((e.clientX - r.left) / r.width) * d));
+  video.currentTime = t;
+  selected = partAt(t);
+  update();
+}
+canvas.addEventListener("pointerdown", (e) => { dragging = true; canvas.setPointerCapture(e.pointerId); seekTo(e); });
+canvas.addEventListener("pointermove", (e) => { if (dragging) seekTo(e); });
+canvas.addEventListener("pointerup", () => { dragging = false; });
+window.addEventListener("resize", () => draw());
+
+// ---- buttons and keys
+$("play").onclick = togglePlay;
+video.onclick = togglePlay;
+$("split").onclick = () => split();
+$("trimStart").onclick = () => trim(true);
+$("trimEnd").onclick = () => trim(false);
+$("cut").onclick = () => cutOut(selected >= 0 ? selected : partAt(video.currentTime));
+$("undo").onclick = () => { if (history.length) { parts = JSON.parse(history.pop()); selected = -1; update(); } };
+$("reset").onclick = () => { if (parts.length > 1 || !parts[0].keep) { save(); parts = [{ a: 0, b: video.duration, keep: true }]; selected = -1; update(); } };
+$("gain").oninput = setGain;
+for (const id of ["game", "mic"]) $(id).oninput = () => { const v = Number($(id).value); $(id + "v").textContent = (v > 0 ? "+" : "") + v + " dB"; };
+$("folder").onclick = () => fetch(api("/api/folder"), { method: "POST" });
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest("input, select, textarea")) return;
+  const frame = 1 / 30;
+  if (e.key === " ") { e.preventDefault(); togglePlay(); }
+  else if (e.key === "s" || e.key === "S") split();
+  else if (e.key === "i" || e.key === "I") trim(true);
+  else if (e.key === "o" || e.key === "O") trim(false);
+  else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); $("cut").click(); }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); $("undo").click(); }
+  else if (e.key === "ArrowLeft") video.currentTime = Math.max(0, video.currentTime - (e.shiftKey ? 5 : 1));
+  else if (e.key === "ArrowRight") video.currentTime = Math.min(video.duration || 0, video.currentTime + (e.shiftKey ? 5 : 1));
+  else if (e.key === ",") { video.pause(); video.currentTime = Math.max(0, video.currentTime - frame); }
+  else if (e.key === ".") { video.pause(); video.currentTime = Math.min(video.duration || 0, video.currentTime + frame); }
+  else return;
+});
+
+// ---- exporting
+$("export").onclick = async () => {
+  const keep = kept().map((p) => p.a.toFixed(3) + "-" + p.b.toFixed(3)).join(",");
+  const params = {
+    name: current, keep, tracks: String(info.tracks), separate: String(!!info.separate),
+    gain: $("gain").value, game: $("game").value, mic: $("mic").value,
+    mute: String($("mute").checked), quality: $("quality").value,
+  };
+  const r = $("result"), bar = $("progress"), btn = $("export");
+  r.textContent = "Exporting…"; r.className = ""; bar.hidden = false; bar.value = 0; btn.disabled = true;
+  let answer;
+  try { answer = await (await fetch(api("/api/export", params), { method: "POST" })).json(); }
+  catch { answer = { error: "Jace Record isn't answering. Is it still running?" }; }
+  if (answer.error) { r.textContent = answer.error; r.className = "bad"; bar.hidden = true; btn.disabled = false; return; }
+  const started = Date.now();
+  const poll = async () => {
+    let j;
+    try { j = await (await fetch(api("/api/job", { id: answer.job }))).json(); } catch { j = { error: "Jace Record stopped answering." , done: true }; }
+    bar.value = j.progress || 0;
+    if (!j.done) {
+      const secs = (Date.now() - started) / 1000;
+      r.textContent = "Exporting… " + Math.round((j.progress || 0) * 100) + "%" +
+        (j.progress > 0.05 ? " (about " + fmt(secs / j.progress - secs, false) + " left)" : "");
+      setTimeout(poll, 500);
+      return;
+    }
+    btn.disabled = false;
+    if (j.error) { r.textContent = j.error; r.className = "bad"; bar.hidden = true; return; }
+    r.textContent = "Saved as “" + j.out + "”.";
+    const open = document.createElement("button");
+    open.textContent = "Show in folder"; open.style.marginLeft = "8px";
+    open.onclick = () => fetch(api("/api/folder"), { method: "POST" });
+    r.append(open);
+    loadList();
+  };
+  poll();
+};
+
+const want = new URLSearchParams(location.search).get("name");
+loadList(want);
+setGain();
+</script>
+</body>
+</html>
