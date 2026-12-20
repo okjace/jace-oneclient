@@ -53,7 +53,14 @@ pub async fn start(restore_token: Option<String>) -> Result<Cast, String> {
         .await
         .map_err(problem)?
         .response()
-        .map_err(|_| "No screen was chosen, so nothing was recorded.".to_owned())?;
+        .map_err(|e| match e {
+            ashpd::Error::Response(ashpd::desktop::ResponseError::Cancelled) => {
+                "No screen was chosen, so nothing was recorded.".to_owned()
+            }
+            _ => "The screen-sharing portal couldn't share the screen, so nothing was recorded. \
+                  Its log may say why: journalctl --user -b -u xdg-desktop-portal-hyprland"
+                .to_owned(),
+        })?;
     let Some(stream) = streams.streams().first() else {
         return Err("No screen was chosen, so nothing was recorded.".to_owned());
     };

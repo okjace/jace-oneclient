@@ -10,6 +10,8 @@
 
 mod capture;
 mod control;
+#[cfg(target_os = "linux")]
+mod dbus;
 mod hotkey;
 #[cfg(target_os = "linux")]
 mod portal;

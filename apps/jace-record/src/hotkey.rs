@@ -107,11 +107,7 @@ pub fn register(text: &str, on_press: OnPress, on_note: OnNote) -> Hotkey {
     let spawned = std::thread::Builder::new().name("jace-record-shortcut".into()).spawn({
         let on_note = on_note.clone();
         move || {
-            let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
-                on_note(fallback.into());
-                return;
-            };
-            rt.block_on(async move {
+            crate::dbus::runtime().block_on(async move {
                 use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut};
                 use futures_util::StreamExt;
                 let setup = async {

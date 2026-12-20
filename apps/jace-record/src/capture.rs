@@ -449,7 +449,7 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
 
     // the portal, kept open while recording
     #[cfg(target_os = "linux")]
-    let mut cast_rt: Option<(tokio::runtime::Runtime, crate::portal::Cast)> = None;
+    let mut cast: Option<crate::portal::Cast> = None;
 
     let mut cmd = Command::new(&ffmpeg);
     cmd.args(["-hide_banner", "-loglevel", "warning", "-y"]);
@@ -463,14 +463,11 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
             let gst = find("gst-launch-1.0").ok_or(
                 "Recording the screen on Wayland needs GStreamer with PipeWire (gst-launch-1.0 and gst-plugin-pipewire).",
             )?;
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .map_err(|e| format!("Can't start ({e})."))?;
+            let rt = crate::dbus::runtime();
             step(&log, "asking the screen-sharing portal for the screen");
             // The portal waits for a choice (or for nothing, if the desktop's portal isn't
             // running), so Stop and a time limit both end the wait.
-            let cast = rt.block_on(async {
+            let screen = rt.block_on(async {
                 let stopped = async {
                     loop {
                         match stop.try_recv() {
@@ -490,20 +487,20 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
                     ),
                 }
             })?;
-            step(&log, &format!("portal gave PipeWire node {} ({:?})", cast.node, cast.size));
-            if let Some(t) = &cast.restore_token {
+            step(&log, &format!("portal gave PipeWire node {} ({:?})", screen.node, screen.size));
+            if let Some(t) = &screen.restore_token {
                 events(Event::Token(t.clone()));
             }
             // even sizes for H.264; 1920×1080 if the portal didn't say
-            let (w, h) = cast.size.map(|(w, h)| (w.max(2) & !1, h.max(2) & !1)).unwrap_or((1920, 1080));
+            let (w, h) = screen.size.map(|(w, h)| (w.max(2) & !1, h.max(2) & !1)).unwrap_or((1920, 1080));
             let caps = format!("video/x-raw,format=NV12,width={w},height={h},framerate={fps}/1");
             let mut g = Command::new(gst);
             g.args(["-q", "pipewiresrc", "fd=3"])
-                .arg(format!("path={}", cast.node))
+                .arg(format!("path={}", screen.node))
                 .args(["do-timestamp=true", "keepalive-time=1000", "!", "videoconvert", "!", "videoscale", "!", "videorate", "!"])
                 .arg(caps)
                 .args(["!", "fdsink", "fd=1", "sync=false"]);
-            let raw = std::os::fd::AsRawFd::as_raw_fd(&cast.fd);
+            let raw = std::os::fd::AsRawFd::as_raw_fd(&screen.fd);
             {
                 use std::os::unix::process::CommandExt;
                 // SAFETY: only async-signal-safe calls between fork and exec.
@@ -527,7 +524,7 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
             reader = Some(child);
             cmd.args(["-thread_queue_size", "512", "-f", "rawvideo", "-pix_fmt", "nv12", "-video_size", &format!("{w}x{h}"), "-framerate", &fps, "-i", "pipe:0"]);
             cmd.stdin(Stdio::from(frames));
-            cast_rt = Some((rt, cast));
+            cast = Some(screen);
         }
     } else if cfg!(target_os = "linux") {
         let display = std::env::var("DISPLAY").map_err(|_| "No screen to record: neither Wayland nor X11 is running.")?;
@@ -627,9 +624,9 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
     finish(&mut run);
 
     #[cfg(target_os = "linux")]
-    if let Some((rt, cast)) = cast_rt.take() {
-        let _ = rt.block_on(cast.session.close());
-        drop(cast.proxy);
+    if let Some(screen) = cast.take() {
+        let _ = crate::dbus::runtime().block_on(screen.session.close());
+        drop(screen.proxy);
     }
 
     let size = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
