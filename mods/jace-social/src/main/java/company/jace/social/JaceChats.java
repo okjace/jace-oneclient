@@ -155,6 +155,23 @@ final class JaceChats {
 		return out;
 	}
 
+	/** A Jace Social friend (whether or not also a Poly+ friend): calls to them ring on Jace Social. */
+	static boolean isJaceFriend(String player) {
+		return player != null && Link.available() && problem.isEmpty()
+			&& roster.friends().stream().anyMatch(f -> samePlayer(f.uuid(), player));
+	}
+
+	/** Jace Social friends' names (uuid -> name). */
+	static java.util.Map<String, String> jaceFriendNames() {
+		java.util.Map<String, String> names = new java.util.HashMap<>();
+		for (Friend friend : roster.friends()) {
+			if (friend.name() != null && !friend.name().isEmpty()) {
+				names.put(norm(friend.uuid()), friend.name());
+			}
+		}
+		return names;
+	}
+
 	static boolean isJaceOnlyFriend(String player) {
 		if (player == null || !Link.available()) {
 			return false;
@@ -544,13 +561,23 @@ final class JaceChats {
 
 	/** A Jace Social call with this friend, through the launcher */
 	static void callPlayer(String player) {
+		callPlayer(player, "");
+	}
+
+	static void callPlayer(String player, String name) {
 		WORK.execute(() -> {
 			JsonObject body = new JsonObject();
 			body.addProperty("uuid", player);
 			if (post("/social/call", body)) {
-				Poly.notice("Calling through Jace OneClient...", null, null, null, null);
+				Poly.notice("Calling " + (name == null || name.isEmpty() ? "your friend" : name) + " on Jace Social...",
+					"Cancel", () -> WORK.execute(() -> post("/call/hangup", null)), null, null);
 			}
 		});
+	}
+
+	/** One of the launcher's call buttons (mute, deafen, answer, hang up): false (and a notice) if it failed. */
+	static boolean callButton(String path) {
+		return post(path, null);
 	}
 
 	static ExecutorService work() {

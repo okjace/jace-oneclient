@@ -93,11 +93,12 @@ public final class JaceSocial implements ClientModInitializer {
 			case "ringing" -> Poly.notice((name.isEmpty() ? "Someone" : name) + " is calling you on Jace Social",
 				"Answer", () -> JaceChats.work().execute(() -> post("/call/answer")),
 				"Decline", () -> JaceChats.work().execute(() -> post("/call/hangup")));
-			case "in-call" -> Poly.notice("In a call with " + (name.isEmpty() ? "your friend" : name)
-				+ " (Jace OneClient). Type /hangup in a chat to end it", "Hang up",
-				() -> JaceChats.work().execute(() -> post("/call/hangup")), null, null);
+			case "in-call" -> Poly.notice("On a call with " + (name.isEmpty() ? "your friend" : name)
+				+ ". /mute, /deafen and /hangup work in chat too", "Mute",
+				() -> JaceChats.work().execute(() -> post("/call/mute")), "Hang up",
+				() -> JaceChats.work().execute(() -> post("/call/hangup")));
 			case "idle" -> {
-				if (was.equals("in-call")) {
+				if (was.equals("in-call") || was.equals("calling")) {
 					Poly.notice("Call ended", null, null, null, null);
 				}
 			}

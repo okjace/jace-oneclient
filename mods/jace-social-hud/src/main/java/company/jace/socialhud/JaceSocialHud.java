@@ -39,6 +39,7 @@ public final class JaceSocialHud implements ClientModInitializer {
 		});
 		ClientLifecycleEvents.CLIENT_STARTED.register(mc -> HudEditor.register());
 		Social.start();
+		Commands.register();
 		OneConfigPage.register();
 	}
 

@@ -67,6 +67,57 @@ final class Poly {
 		Kt.call(parties(), "leave");
 	}
 
+	/**
+	 * A menu entry like Poly+'s own: a label, an icon from Poly+'s assets, and what it does.
+	 * Everything else keeps Poly+'s defaults (MenuAction's Kotlin default constructor).
+	 */
+	static Object menuAction(String label, String icon, Runnable onClick) {
+		try {
+			Class<?> type = Class.forName("org.polyfrost.design.ui.components.MenuAction", true, Poly.class.getClassLoader());
+			for (java.lang.reflect.Constructor<?> constructor : type.getConstructors()) {
+				Class<?>[] params = constructor.getParameterTypes();
+				if (params.length == 19 && params[0] == String.class && params[18].getName().equals("kotlin.jvm.internal.DefaultConstructorMarker")) {
+					Object[] args = new Object[19];
+					args[0] = label;
+					args[1] = Kt.fn0(onClick);
+					args[2] = icon;
+					for (int i = 3; i < 17; i++) {
+						Class<?> p = params[i];
+						args[i] = p == boolean.class ? (Object) Boolean.FALSE : p == long.class ? (Object) 0L : p == int.class ? (Object) 0 : null;
+					}
+					args[17] = (1 << 17) - 8; // only the first three given (Poly+ uses the same for its Message item)
+					args[18] = null;
+					return constructor.newInstance(args);
+				}
+			}
+			throw new IllegalStateException("no MenuAction constructor");
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	/** Poly+'s known player names (uuid -> name). */
+	@SuppressWarnings("unchecked")
+	static java.util.Map<String, String> names() {
+		try {
+			Class<?> repo = Kt.type(PKG + "social.PlayerNamesRepository");
+			Object flow = repo.getMethod("access$get_names$p").invoke(null);
+			return (java.util.Map<String, String>) Kt.value(flow);
+		} catch (ReflectiveOperationException | RuntimeException e) {
+			return java.util.Map.of();
+		}
+	}
+
+	static List<?> polyFriendList() {
+		try {
+			Object repo = Kt.instance(PKG + "social.FriendsRepository");
+			Object friends = Kt.value(Kt.call(repo, "getFriends"));
+			return friends instanceof List<?> list ? list : List.of();
+		} catch (RuntimeException e) {
+			return List.of();
+		}
+	}
+
 	/** A Poly+ notice (top right), with up to two buttons. */
 	static void notice(String text, String action, Runnable onAction, String other, Runnable onOther) {
 		try {

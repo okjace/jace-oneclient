@@ -341,7 +341,7 @@ impl PlusClient {
         }
     }
 
-    async fn is_jace_friend(&self, player: Uuid) -> bool {
+    pub(crate) async fn is_jace_friend(&self, player: Uuid) -> bool {
         or_empty("friends", self.jace_friends().await)
             .iter()
             .any(|f| f.player == player)

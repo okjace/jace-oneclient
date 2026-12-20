@@ -1413,8 +1413,10 @@ impl Component for FriendRow {
         };
 
         let open = dispatch.clone();
+        let call_name = name.clone();
         let context = (*menu.read()).map(|(x, y)| {
             let message = dispatch.clone();
+            let ring = call_name.clone();
             let remove = dispatch.clone();
             let block = dispatch.clone();
             ContextMenu::new(x, y)
@@ -1429,6 +1431,9 @@ impl Component for FriendRow {
                         view.set(PanelView::Chat);
                     },
                 )
+                .action(IconType::Phone01, t("oneclient.chat.friends.call"), move |()| {
+                    oneclient_polyplus::calls::call_friend(player, ring.clone());
+                })
                 .separator()
                 .danger_action(
                     IconType::Trash01,
@@ -1457,6 +1462,18 @@ impl Component for FriendRow {
         };
 
         let row = person_line(avatar, name, Some(activity.to_string()), !online)
+            .maybe_child(hovered().then(|| {
+                let ring = call_name.clone();
+                square_button(
+                    IconType::Phone01,
+                    t("oneclient.chat.friends.call"),
+                    false,
+                    move |e: Event<PressEventData>| {
+                        e.stop_propagation();
+                        oneclient_polyplus::calls::call_friend(player, ring.clone());
+                    },
+                )
+            }))
             .background(if hovered() {
                 colors::ghost_overlay()
             } else {

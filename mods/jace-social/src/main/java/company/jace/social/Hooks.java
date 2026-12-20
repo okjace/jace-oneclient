@@ -49,6 +49,16 @@ public final class Hooks {
 		}
 	}
 
+	/** SocialPartsKt.friendMenuItems: Call first, then Poly+'s own (Remove friend, Block). */
+	public static Object friendItems(Object items, Object person) {
+		try {
+			return PartyCall.withCall((java.util.List<?>) items, person);
+		} catch (Throwable e) {
+			JaceSocial.LOG.debug("[Jace Social] call item: {}", e.toString());
+			return items;
+		}
+	}
+
 	/** GroupsRepository.getGroups: Jace Social's chats, then Poly+'s. */
 	public static Object groups(Object polyGroups) {
 		try {

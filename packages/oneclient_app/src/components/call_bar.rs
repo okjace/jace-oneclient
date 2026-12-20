@@ -104,6 +104,11 @@ impl Component for CallBar {
                         if current.muted { ButtonVariant::Primary } else { ButtonVariant::Secondary },
                         calls::toggle_mute,
                     ),
+                    button(
+                        if current.deafened { "Undeafen" } else { "Deafen" },
+                        if current.deafened { ButtonVariant::Primary } else { ButtonVariant::Secondary },
+                        calls::toggle_deafen,
+                    ),
                     button("Hang up", ButtonVariant::Danger, calls::hang_up),
                 ],
             ),

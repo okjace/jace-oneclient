@@ -318,6 +318,28 @@ async fn reset(inner: &mut Inner) {
 
 // ---- One-to-one calls ----
 
+/// Rings a friend from a friends list, no party or chat needed. Calls run on Jace Social, so
+/// this is for Jace Social friends; anyone else gets told how to reach them instead.
+pub fn call_friend(player: Uuid, name: String) {
+    spawn(call_friend_now(player, name));
+}
+
+async fn call_friend_now(player: Uuid, name: String) -> Result<(), String> {
+    if crate::jace_blocked() {
+        return Err("To call from Jace OneClient, turn on Settings > Launcher > Use Jace Social".to_string());
+    }
+    let Some(client) = crate::client() else {
+        return Err("Jace Social isn't signed in yet".to_string());
+    };
+    if !client.is_jace_friend(player).await {
+        let who = if name.trim().is_empty() { "That player" } else { name.trim() };
+        return Err(format!(
+            "{who} isn't your Jace Social friend yet. Add them on Jace Social to call from here, or call them in game from Poly+'s Social tab"
+        ));
+    }
+    call_now(player.simple().to_string(), name).await
+}
+
 /// Rings a friend (their Jace Social or Minecraft ID).
 pub fn call(player: Uuid, name: String) {
     spawn(call_now(player.simple().to_string(), name));

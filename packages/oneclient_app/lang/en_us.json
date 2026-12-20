@@ -481,6 +481,7 @@
   "oneclient.chat.friends.cancel_request": "Cancel request",
   "oneclient.chat.friends.incoming_request": "Wants to be friends · %s",
   "oneclient.chat.friends.message": "Message",
+  "oneclient.chat.friends.call": "Call",
   "oneclient.chat.friends.offline_heading": "Offline — %s",
   "oneclient.chat.friends.online_heading": "Online — %s",
   "oneclient.chat.friends.outgoing_request": "Pending · sent %s",

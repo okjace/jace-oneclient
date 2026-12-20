@@ -161,7 +161,10 @@ In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, 
   already busy answers with a hang-up. Incoming calls arrive over Jace Social's live events
   (Supabase Realtime, the player's inbox channel, `calls/live.rs`), which sign-in now keeps.
   Video isn't in the app: a friend's camera still works on the website. **Open Jace Social on
-  the web** sits in the chat list.
+  the web** sits in the chat list. **Calling a friend needs no party or chat**: hover a friend
+  in the Friends tab for the call button, or right click and choose **Call**
+  (`calls::call_friend`). Calls run on Jace Social, so that's for Jace Social friends; anyone
+  else is told to call them in game from Poly+'s Social tab.
 - **The link to the game** (`oneclient_polyplus/src/link.rs`): the app listens on 127.0.0.1
   (a random port) and starts games with `-Djacelauncher.link=PORT:TOKEN`, as Jace Launcher
   does; every request needs the `X-Jace-Token` header. The routes are Jace Launcher's call
@@ -179,9 +182,13 @@ In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, 
   - **Jace Social friends and chats** show in Poly+'s in-game friends list and chat, merged
     the same way as in the app (Jace Social chats keep their numbers from 1,900,000,000),
     through the link. Inviting a Jace Social-only friend to a party calls them instead.
+  - **Call on every friend**: each friend's menu in Poly+'s Social screens (the in-game Social
+    tab and the lobby) starts with **Call**. No party needed: a Jace Social friend rings on
+    Jace Social (the launcher runs the call), anyone else gets a Poly+ voice call in a party made
+    just for it, which they join from the invite (and which goes away when the call ends).
   - **Chat commands** in any chat: `/call` (a Jace Social call through the launcher, or a
     Poly+ party call in a Poly+ chat), `/hangup`, `/mute`. A friend calling shows as a Poly+
-    notice with Answer and Decline.
+    notice with Answer and Decline; a call you're on shows one with Mute and Hang up.
   - **Your own cape**: upload a cape picture on Jace Social (website: Settings, My profile,
     **Add a Minecraft cape**; a PNG cape texture, 64x32 up to 2048x1024 HD, or up to 16 frames
     stacked for an animated one). Everyone with Jace Social and Poly+ sees it on you: the mod
@@ -229,14 +236,18 @@ In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, 
   what OneClient doesn't have already: its own mods cover zoom (Zoomify), keystrokes and
   screenshots (ScreenCapper), so ours were removed.
   - **Jace Social on screen** (`jace-social-hud`): three small panels in OneClient's navy look,
-    each showing only when there's something in it: **Friends online** (Jace Social, `GET
-    /social` every 10 seconds), **Party** (your Poly+ party, read from Poly+'s PartyRepository)
+    each showing only when there's something in it: **Jace Social** (always there while Jace
+    Social is on, so you can see it's connected, with your friends online; `GET /social`
+    every 10 seconds), **Party** (your Poly+ party, read from Poly+'s PartyRepository)
     and **Call** (who you're calling or talking to, who's muted, how long; `GET /call` every 2
     seconds). With OneConfig they're in its HUD editor (OneConfig 1.12's `OneConfigHudWrapper`,
     the way it takes in Armor HUD and SkyHanni): moved, resized and switched off there, with a
     sample while the editor is open; the places are kept in `config/jace-social-hud.json`.
     Without OneConfig they sit in fixed places (left side, call at the top). A message makes
-    OneConfig's own notification (else Minecraft's toast) with a soft ping. Jace Social goes
+    OneConfig's own notification (else Minecraft's toast) with a soft ping. Chat-box commands
+    (Fabric client commands, so they work on any server): `/call <friend>` (suggests friends'
+    names), `/answer`, `/decline`, `/mute`, `/deafen`, `/hangup`; the Jace Social mod's `Api`
+    does them. Jace Social goes
     through the same launcher link as the Jace Social mod, and nothing shows unless Jace Social
     answers (signed in and on), so a game started some other way shows no panels. To hide them:
     **Show Jace Social HUD** at the top of its Right Shift page, the "Show or hide Jace Social

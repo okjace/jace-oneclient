@@ -98,6 +98,85 @@ final class PartyCall {
 		return Kt.doneJob();
 	}
 
+	/** A friend's menu with Call first. */
+	static List<?> withCall(List<?> items, Object person) {
+		for (Object item : items) {
+			if ("Call".equals(Kt.call(item, "getLabel"))) {
+				return items;
+			}
+		}
+		String id = (String) Kt.call(person, "getId");
+		String name = (String) Kt.call(person, "getName");
+		java.util.ArrayList<Object> out = new java.util.ArrayList<>(items.size() + 1);
+		out.add(Poly.menuAction("Call", "assets/polyplus/mainmenu/headphones-02.svg", () -> callFriend(id, name)));
+		out.addAll(items);
+		return out;
+	}
+
+	/**
+	 * Calls a friend, no party needed: a Jace Social friend rings on Jace Social (the launcher runs
+	 * the call); anyone else gets a Poly+ voice call, in a party made just for it, which they join
+	 * from the invite. Says what happened in a notice.
+	 */
+	static void callFriend(String player, String name) {
+		String who = name == null || name.isEmpty() ? "your friend" : name;
+		if (JaceChats.isJaceFriend(player)) {
+			JaceChats.callPlayer(player, name);
+			return;
+		}
+		if (!canCallWithoutParty()) {
+			Poly.notice("Party voice is off in Poly+'s settings, so " + who + " can't be called here. "
+				+ "Turn on voice in Poly+ (Right Shift > Poly+ > Voice)", null, null, null, null);
+			return;
+		}
+		Runnable ring = () -> {
+			OWN_INVITE.set(true);
+			try {
+				Poly.invite(player);
+			} finally {
+				OWN_INVITE.set(false);
+			}
+			if (!Poly.inVoice()) {
+				Poly.joinVoice();
+			}
+			Poly.notice("Calling " + who + ": they get an invite and you talk as soon as they join",
+				"Hang up", PartyCall::hangUp, null, null);
+		};
+		if (Poly.party() != null) {
+			ring.run();
+			return;
+		}
+		if (creating()) {
+			return;
+		}
+		creatingSince = System.currentTimeMillis();
+		Poly.createParty(() -> {
+			creatingSince = 0;
+			Object party = Poly.party();
+			if (party != null) {
+				madeForCall = Poly.partyId(party);
+			}
+			ring.run();
+		});
+	}
+
+	/** Ends whichever call is on: Poly+'s voice, or Jace Social's through the launcher. */
+	static void hangUp() {
+		if (Poly.inVoice()) {
+			Kt.call(Poly.voice(), "leave");
+		}
+		if (Link.available()) {
+			JaceChats.work().execute(() -> {
+				try {
+					Link.post("/call/hangup", null);
+					Link.post("/voice/leave", null);
+				} catch (Link.LinkException e) {
+					JaceSocial.LOG.debug("[Jace Social] hang up: {}", e.getMessage());
+				}
+			});
+		}
+	}
+
 	/** "/call" in a Poly+ chat: a party call with everyone in it. */
 	static void callPolyChat(List<String> members) {
 		String self = Poly.selfId();

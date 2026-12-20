@@ -11,7 +11,8 @@
 		"VoicePaneMixin",
 		"FriendsRepositoryMixin",
 		"GroupsRepositoryMixin",
-		"CapeResolverMixin"
+		"CapeResolverMixin",
+		"SocialPartsMixin"
 	],
 	"injectors": {
 		"defaultRequire": 0

@@ -35,6 +35,8 @@ import net.fabricmc.loader.api.FabricLoader;
  * <li><b>Calls without a party</b>: PartyVoice.join and the join/leave voice key make a party
  * first when there is none (Hooks), the voice screen shows its Join voice button without a
  * party, and a party that was only made for a call is left again when the call ends.</li>
+ * <li><b>Call on every friend</b>: the menu Poly+ builds for a friend (right click, and the
+ * row's own buttons) starts with Call, which needs no party (Hooks.friendItems).</li>
  * <li><b>Jace Social</b>: the friends and chat lists Poly+'s screens read also hold Jace
  * Social's (from Jace OneClient, see Link), and anything about a Jace Social chat goes to
  * JaceChats instead of Poly+'s servers. Inviting a Jace Social friend to a party calls them
@@ -52,6 +54,7 @@ public final class JaceSocialMixinPlugin implements IMixinConfigPlugin {
 	private static final String VOICE_PANE = "org/polyfrost/polyplus/client/gui/gamesocial/VoicePaneKt";
 	private static final String FRIENDS = "org/polyfrost/polyplus/client/social/FriendsRepository";
 	private static final String GROUPS = "org/polyfrost/polyplus/client/social/GroupsRepository";
+	private static final String SOCIAL_PARTS = "org/polyfrost/polyplus/client/gui/lobbysocial/SocialPartsKt";
 	private static final String CAPES = "org/polyfrost/polyplus/client/cosmetics/CapeResolver";
 	private static final String VOICE_SETTINGS = "org/polyfrost/polyplus/client/party/PartyVoiceSettings";
 	private static final String STATE_FLOW = "kotlinx/coroutines/flow/StateFlow";
@@ -111,6 +114,9 @@ public final class JaceSocialMixinPlugin implements IMixinConfigPlugin {
 					}
 					report("chats", hooked);
 				}
+				case SOCIAL_PARTS -> report("call on friends", wrapList(target, "friendMenuItems",
+					"(Lorg/polyfrost/polyplus/client/gui/lobbysocial/SocialPageState;Lorg/polyfrost/polyplus/client/gui/lobbysocial/SocialPerson;)Ljava/util/List;",
+					1, "friendItems"));
 				case CAPES -> report("capes", head(target, "decide$org_polyfrost_polyplus",
 					"(Lorg/polyfrost/polyplus/client/cosmetics/capes/CapeTarget;Lorg/polyfrost/polyplus/client/cosmetics/access/VanillaCapeLookup;Lorg/polyfrost/polyplus/client/cosmetics/capes/CapeCache;)V",
 					"Capes.decide"));
@@ -208,6 +214,31 @@ public final class JaceSocialMixinPlugin implements IMixinConfigPlugin {
 				changed++;
 			}
 		}
+		return changed;
+	}
+
+	/**
+	 * A static method returning a List returns Hooks.&lt;hook&gt;(that list, its argument number
+	 * arg) instead.
+	 */
+	private static int wrapList(ClassNode owner, String name, String desc, int arg, String hook) {
+		MethodNode method = method(owner, name, desc);
+		if (method == null || (method.access & Opcodes.ACC_STATIC) == 0) {
+			return 0;
+		}
+		int changed = 0;
+		for (AbstractInsnNode insn : method.instructions.toArray()) {
+			if (insn.getOpcode() == Opcodes.ARETURN) {
+				InsnList wrap = new InsnList();
+				wrap.add(new VarInsnNode(Opcodes.ALOAD, arg));
+				wrap.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HOOKS, hook,
+					"(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", false));
+				wrap.add(new TypeInsnNode(Opcodes.CHECKCAST, "java/util/List"));
+				method.instructions.insertBefore(insn, wrap);
+				changed++;
+			}
+		}
+		method.maxStack += 1;
 		return changed;
 	}
 

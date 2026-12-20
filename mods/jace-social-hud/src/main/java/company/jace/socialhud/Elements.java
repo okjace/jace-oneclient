@@ -9,16 +9,17 @@ import net.minecraft.client.Minecraft;
 final class Elements {
 	private Elements() {}
 
-	static final Element FRIENDS = new Element("jace_social_friends", "Friends online") {
+	/** Always there while Jace Social is on: says it's connected, then who's online. */
+	static final Element FRIENDS = new Element("jace_social_friends", "Jace Social") {
 		@Override
 		String title() {
-			int n = Social.online.size();
-			return n == 1 ? "1 friend online" : n + " friends online";
+			return "Jace Social · " + Social.online.size() + " online";
 		}
 
 		@Override
 		List<Line> lines() {
 			if (!Social.signedIn || Minecraft.getInstance().player == null) return List.of();
+			if (Social.online.isEmpty()) return List.of(new Line("No friends online", Look.MUTED, Look.AWAY));
 			return names(Social.online, Look.ONLINE);
 		}
 
@@ -111,11 +112,12 @@ final class Elements {
 				case "calling" -> lines.add(new Line(peer, Look.TEXT, Look.ACCENT));
 				case "ringing" -> {
 					lines.add(new Line(peer, Look.TEXT, Look.ACCENT));
-					lines.add(new Line("Answer in Jace OneClient", Look.MUTED, 0));
+					lines.add(new Line("/answer or /decline", Look.MUTED, 0));
 				}
 				default -> {
 					lines.add(new Line(peer, Look.TEXT, Look.ONLINE));
-					if (call.muted()) lines.add(new Line("You're muted", Look.MUTED, Look.RED));
+					if (call.muted()) lines.add(new Line("You're muted · /mute", Look.MUTED, Look.RED));
+					lines.add(new Line("/hangup to end", Look.MUTED, 0));
 				}
 			}
 			return lines;
