@@ -31,7 +31,7 @@ jobs:
       - name: Packages for a screen without a monitor
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb imagemagick libgl1-mesa-dri mesa-utils x11-utils >/dev/null
+          sudo apt-get install -y -qq xvfb imagemagick libgl1-mesa-dri libglx-mesa0 mesa-utils mesa-vulkan-drivers libvulkan1 vulkan-tools x11-utils >/dev/null
       - name: Build the mod (26.4) and the plugin
         run: |
           chmod +x ./gradlew
@@ -103,7 +103,7 @@ jobs:
           motd=Jace Test Server
           resource-pack=http\://127.0.0.1\:8000/pack.zip
           resource-pack-sha1=$packsha1
-          resource-pack-prompt=Test pack
+          resource-pack-prompt="Test pack"
           require-resource-pack=false
           EOF
           sed -i 's/^ *//' server.properties
@@ -117,9 +117,12 @@ jobs:
           grep -q 'Done (' /tmp/server.log
       - name: Join with the test client
         run: |
-          Xvfb :99 -screen 0 1280x720x24 >/dev/null 2>&1 &
+          Xvfb :99 -screen 0 1280x720x24 +extension GLX +render -noreset >/tmp/xvfb.log 2>&1 &
           export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1
-          sleep 2
+          sleep 3
+          # what the game can draw with here: Mesa's software OpenGL and Vulkan (lavapipe)
+          glxinfo -B | head -20 || true
+          vulkaninfo --summary 2>&1 | head -30 || true
           mkdir -p e2e/run/mods /tmp/shots
           cp e2e/build/hotwire/*.jar e2e/run/mods/
           ( while true; do import -window root /tmp/shots/$(date +%H%M%S).png 2>/dev/null; sleep 3; done ) &
