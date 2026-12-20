@@ -253,6 +253,15 @@ impl App {
     }
 
     fn quit(&mut self) -> bool {
+        if !self.quitting && self.state != State::Idle {
+            // saving normally takes a second or two; never let a stuck recording keep it open
+            std::thread::spawn(|| {
+                std::thread::sleep(std::time::Duration::from_secs(20));
+                eprintln!("Jace Record: the recording didn't finish in time; closing anyway.");
+                control_cleanup();
+                std::process::exit(1);
+            });
+        }
         self.quitting = true;
         match self.state {
             State::Idle => false,
@@ -461,10 +470,19 @@ fn stop_on_signals(bus: Bus) {
         libc::signal(libc::SIGINT, on_signal as *const () as libc::sighandler_t);
         libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t);
     }
-    std::thread::spawn(move || loop {
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        if ASKED.swap(false, Ordering::SeqCst) {
-            bus(Msg::Control(Command::Quit));
+    std::thread::spawn(move || {
+        let mut asked_before = false;
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            if ASKED.swap(false, Ordering::SeqCst) {
+                if asked_before {
+                    // asked twice: close now
+                    control_cleanup();
+                    std::process::exit(130);
+                }
+                asked_before = true;
+                bus(Msg::Control(Command::Quit));
+            }
         }
     });
 }
@@ -517,8 +535,7 @@ fn run(settings: Settings, first: Option<Command>) {
     });
 }
 
-/// tao's loop never returns, so the command socket is removed here on the way out.
-#[cfg(not(target_os = "linux"))]
+/// Removes the command socket on the way out (tao's loop and process::exit skip destructors).
 fn control_cleanup() {
     drop(control::Guard);
 }

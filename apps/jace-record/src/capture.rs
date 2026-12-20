@@ -152,14 +152,27 @@ fn output_of(cmd: &mut Command) -> String {
     }
 }
 
+/// Runs a short check; one that hangs (a stuck driver or sound server) counts as failed after 10 s.
 fn succeeds(cmd: &mut Command) -> bool {
     quiet(cmd);
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+    let Ok(mut child) = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else {
+        return false;
+    };
+    if !wait(&mut child, Duration::from_secs(10)) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return false;
+    }
+    child.try_wait().ok().flatten().map(|s| s.success()).unwrap_or(false)
+}
+
+/// Each step of starting a recording, in the log and in the terminal, so a stuck one shows.
+fn step(log: &Path, text: &str) {
+    eprintln!("Jace Record: {text}");
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(log) {
+        use std::io::Write as _;
+        let _ = writeln!(f, "[jace-record] {text}");
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -422,8 +435,11 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
     let part = dir.join(format!(".{name}.part"));
     let log = log_path();
     let _ = fs::write(&log, "");
+    step(&log, &format!("ffmpeg: {}", ffmpeg.display()));
     let enc = encoder(&ffmpeg);
+    step(&log, &format!("encoder: {}", enc.args.get(1).map(String::as_str).unwrap_or("?")));
     let (sound, sound_note) = working_sound(&ffmpeg, settings);
+    step(&log, &format!("sound inputs: {}", sound.len()));
     let fps = settings.fps.to_string();
 
     #[cfg(target_os = "linux")]
@@ -451,7 +467,30 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
                 .enable_all()
                 .build()
                 .map_err(|e| format!("Can't start ({e})."))?;
-            let cast = rt.block_on(crate::portal::start(settings.restore_token.clone()))?;
+            step(&log, "asking the screen-sharing portal for the screen");
+            // The portal waits for a choice (or for nothing, if the desktop's portal isn't
+            // running), so Stop and a time limit both end the wait.
+            let cast = rt.block_on(async {
+                let stopped = async {
+                    loop {
+                        match stop.try_recv() {
+                            Ok(()) | Err(TryRecvError::Disconnected) => break,
+                            Err(TryRecvError::Empty) => tokio::time::sleep(Duration::from_millis(100)).await,
+                        }
+                    }
+                };
+                tokio::select! {
+                    cast = crate::portal::start(settings.restore_token.clone()) => cast,
+                    _ = stopped => Err("Stopped before the screen-sharing portal gave the screen.".to_owned()),
+                    _ = tokio::time::sleep(Duration::from_secs(90)) => Err(
+                        "The screen-sharing portal didn't answer. On Hyprland, check that \
+                         xdg-desktop-portal-hyprland is installed and running \
+                         (systemctl --user status xdg-desktop-portal-hyprland)."
+                            .to_owned(),
+                    ),
+                }
+            })?;
+            step(&log, &format!("portal gave PipeWire node {} ({:?})", cast.node, cast.size));
             if let Some(t) = &cast.restore_token {
                 events(Event::Token(t.clone()));
             }
@@ -482,6 +521,7 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
                 }
             }
             g.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::from(log_file(&log)?));
+            step(&log, "starting GStreamer (pipewiresrc)");
             let mut child = g.spawn().map_err(|e| format!("Can't start GStreamer ({e})."))?;
             let frames = child.stdout.take().ok_or("GStreamer gave no picture.")?;
             reader = Some(child);
@@ -545,6 +585,7 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
         cmd.stdin(if cfg!(windows) { Stdio::piped() } else { Stdio::null() });
     }
     cmd.stdout(Stdio::null()).stderr(Stdio::from(log_file(&log)?));
+    step(&log, "starting ffmpeg");
     let ffmpeg_child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {

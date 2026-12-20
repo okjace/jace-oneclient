@@ -15,15 +15,29 @@ pub struct Cast {
     pub restore_token: Option<String>,
 }
 
+const NO_PORTAL: &str = "The screen-sharing portal isn't answering. On Hyprland it's \
+    xdg-desktop-portal-hyprland: install it, then check `systemctl --user status \
+    xdg-desktop-portal-hyprland`";
+
 fn problem(e: ashpd::Error) -> String {
     format!("The screen-sharing portal said no ({e}).")
 }
 
 /// Asks the portal for the screen (once; after that the saved token answers for us).
 pub async fn start(restore_token: Option<String>) -> Result<Cast, String> {
-    let proxy = Screencast::new()
+    // Asks the portal something small first: a desktop without a working screen-sharing portal
+    // fails this within seconds, where the real request would wait forever.
+    let check = async {
+        let proxy = Screencast::new().await.map_err(|e| format!("{NO_PORTAL} ({e})"))?;
+        let kinds = proxy.available_source_types().await.map_err(|e| format!("{NO_PORTAL} ({e})"))?;
+        Ok::<_, String>((proxy, kinds))
+    };
+    let (proxy, kinds) = tokio::time::timeout(std::time::Duration::from_secs(10), check)
         .await
-        .map_err(|e| format!("This desktop has no screen-sharing portal ({e}). Install xdg-desktop-portal and the one for your desktop."))?;
+        .map_err(|_| format!("{NO_PORTAL}."))??;
+    if !kinds.contains(SourceType::MONITOR) {
+        return Err("This desktop's screen-sharing portal can't share a whole screen.".to_owned());
+    }
     let session = proxy.create_session(Default::default()).await.map_err(problem)?;
     let mut options = SelectSourcesOptions::default()
         .set_cursor_mode(CursorMode::EMBEDDED)
