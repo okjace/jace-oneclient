@@ -48,7 +48,7 @@ final class Install {
 	static CompletableFuture<Outcome> install(Path jar, Offer.ModOffer mod) {
 		if (hasHotwire()) {
 			try {
-				return HotwireInstall.install(jar);
+				return HotwireInstall.install(jar, () -> toModsFolder(jar, mod));
 			} catch (LinkageError e) {
 				// a Hotwire without this API: fall back to the mods folder
 				JaceServerMods.LOG.warn("Hotwire's API isn't usable ({}); putting {} in the mods folder", e.toString(), mod.name());

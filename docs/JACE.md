@@ -256,10 +256,79 @@ In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, 
     **Show Jace Social HUD** at the top of its Right Shift page, the "Show or hide Jace Social
     HUD" key (none to start with; set it in Controls; a notification says which), or each
     panel's switch, hide or delete in the HUD editor.
+  - **Mods from servers** (`jace-server-mods`): lets a server with the Jace Server Mods plugin
+    offer mods for the game. When you join, a screen in OneClient's look shows each mod's name,
+    version, size, where it comes from and what the server says it does, under a red warning:
+    "Only install mods from people you know and trust. A mod can do anything on your computer."
+    Each has **Install** and **Don't install**; nothing is downloaded or installed until you
+    press Install. Downloads are checked against the server's SHA-256 (and must be Fabric mods,
+    64 MB at most), then go in through Hotwire's API when Hotwire is installed (its own
+    first-time question is shown first if you haven't answered it), otherwise into the mods
+    folder for the next start. When Hotwire says a restart is needed, it asks "Restart the game
+    to finish installing <name>" with **Restart now** (closes the game and, on Linux and macOS,
+    starts it again with the same command) and **Later**. The server's resource pack is asked
+    about on the same screen instead of Minecraft's question (only when Minecraft would have
+    asked: the server's "Server Resource Packs" is Prompt), with the server owner's words about
+    it. Choices are kept per server in `config/jace-server-mods.json` (a mod by its exact jar,
+    so a changed jar is asked about again); `/servermods` shows the list again and
+    `/servermods forget` clears this server's choices. Downloads are kept in
+    `config/jace-server-mods/downloads`. Server owners: see "Offering mods from your server".
 - **Still off**: parties and world invites, cloud sync and cluster sharing; their screens stay
   hidden.
 - "Custom Poly+ Endpoint" in Settings points Poly+ elsewhere; `JACE_SOCIAL_URL` does the same
   for Jace Social.
+
+## Offering mods from your server
+
+Players who use Jace OneClient (with **Mods from servers** on in the cluster's settings) can be
+offered mods by your server. Nothing is installed without the player choosing it, and they see
+everything you write about each mod, so write plainly what it does and why your server wants it.
+
+1. Get the plugin: the `jace-server-mods-plugin` artifact of the "Jace Menus mod" workflow run
+   (Actions tab), built from `mods/jace-server-mods/server-plugin` (or build it yourself:
+   `cd mods/jace-server-mods && ./gradlew -p server-plugin build`). It works on Paper and
+   Spigot (Bukkit's API only, Java 21 or newer).
+2. Put the jar in your server's `plugins` folder and start the server once. It makes
+   `plugins/JaceServerMods/config.yml` and an empty `plugins/JaceServerMods/mods/` folder.
+3. List your mods in `config.yml`, under the Minecraft version they're for. The version is the
+   player's game version, so with ViaVersion each player gets the list for their own version:
+   `"26.4"` matches 26.4 and 26.4.x, and `"*"` matches every version.
+
+   ```yaml
+   server-name: "Jace's SMP"
+   mods:
+     "26.4":
+       - id: cool-items
+         name: "Cool Items"
+         description: "Shows the server's custom items with their real models. Without it they look like paper."
+         version: "1.2.0"
+         file: cool-items-1.2.0+26.4.jar     # in plugins/JaceServerMods/mods/; the server sends it
+     "26.3":
+       - id: cool-items
+         name: "Cool Items"
+         description: "Shows the server's custom items with their real models."
+         url: https://cdn.modrinth.com/data/XXXX/versions/YYYY/cool-items-1.2.0+26.3.jar
+         sha256: 9f2c...   # the jar's SHA-256; left out, the plugin works it out once and logs it
+   resource-pack:
+     description: "Textures for the custom items and the spawn music."
+   ```
+
+   With `file`, the server sends the jar itself (in 30 KB pieces, `pieces-per-tick` sets the
+   speed) and works out its SHA-256. With `url` (https only), the player's game downloads it.
+   Either way the game refuses a jar whose SHA-256 doesn't match, that isn't a Fabric mod, or
+   that's over 64 MB.
+4. Run `/jaceservermods reload` (permission `jaceservermods.admin`, ops by default), and
+   `/jaceservermods list` to check what each version gets. The console logs each player's
+   answers (installed, declined, failed).
+
+The resource pack is the one you already send (`resource-pack` in `server.properties`, or one
+another plugin sends: set `sent-by-a-plugin: true` and `required`). Players with the mod are
+asked about it on the same screen as the mods, with your `description`; a required pack still
+disconnects a player who says no, as in Minecraft.
+
+How it talks: plugin channel `jace:mods`; the messages are described in
+`mods/jace-server-mods/src/main/java/company/jace/servermods/Net.java`. Players without the mod
+never hear about any of it.
 
 ## Other things a fork must not ship
 

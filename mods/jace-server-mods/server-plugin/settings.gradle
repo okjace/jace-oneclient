@@ -1,0 +1,12 @@
+// The server plugin (Paper and Spigot). Its own build: ../gradlew -p server-plugin build
+pluginManagement {
+	repositories {
+		maven {
+			name = 'MavenCentralMirror'
+			url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+		}
+		gradlePluginPortal()
+	}
+}
+
+rootProject.name = 'jace-server-mods-plugin'

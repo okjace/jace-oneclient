@@ -159,7 +159,7 @@ jobs:
           done
           ls -l packages/oneclient_app/bundled/jace-social
 
-      # Jace Social HUD (the `small` job in mod.yml)
+      # Jace Social HUD and Jace Server Mods (the `small` job in mod.yml)
       - name: Bundle the small Jace mods
         uses: actions/download-artifact@v5
         with:
@@ -169,7 +169,7 @@ jobs:
       - name: Put the small mods where the app includes them
         shell: bash
         run: |
-          for mod in jace-social-hud; do
+          for mod in jace-social-hud jace-server-mods; do
             mkdir -p "packages/oneclient_app/bundled/$mod"
             cp "$RUNNER_TEMP/small-mods/$mod/$mod"-*.jar "packages/oneclient_app/bundled/$mod/"
             ls -l "packages/oneclient_app/bundled/$mod"

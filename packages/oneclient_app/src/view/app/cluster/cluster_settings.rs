@@ -139,7 +139,7 @@ impl Component for ClusterSettings {
                 }
                 .into_element()
             }))
-            // Jace Social HUD: Fabric only
+            // Jace Social HUD and Jace Server Mods: Fabric only
             .chain(
                 crate::jace_extras::JaceMod::ALL
                     .into_iter()
@@ -2429,7 +2429,7 @@ impl Component for MenuEditorRow {
     }
 }
 
-/// One of the small Jace mods: Jace Social HUD (crate::jace_extras)
+/// One of the small Jace mods: Jace Social HUD, Jace Server Mods (crate::jace_extras)
 #[derive(PartialEq)]
 struct JaceModRow {
     kind: crate::jace_extras::JaceMod,
@@ -2448,6 +2448,7 @@ impl Component for JaceModRow {
         let mc_version = self.mc_version.clone();
         let icon = match kind {
             JaceMod::SocialHud => IconType::Users01,
+            JaceMod::ServerMods => IconType::DownloadCloud02,
         };
 
         let mut on = use_state(|| false);
