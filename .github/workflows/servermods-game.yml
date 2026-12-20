@@ -13,7 +13,7 @@ on:
 jobs:
   game:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: mods/jace-server-mods
@@ -126,6 +126,8 @@ jobs:
           glxinfo -B | head -20 || true
           vulkaninfo --summary 2>&1 | head -30 || true
           mkdir -p e2e/run/mods /tmp/shots
+          # a fresh game would stop on Minecraft's first-run accessibility screen
+          printf 'onboardAccessibility:false\nskipMultiplayerWarning:true\njoinedFirstServer:true\ntutorialStep:none\n' > e2e/run/options.txt
           cp e2e/build/hotwire/*.jar e2e/run/mods/
           ( while true; do import -window root /tmp/shots/$(date +%H%M%S).png 2>/dev/null; sleep 3; done ) &
           ./gradlew -p e2e runClient -PserverModsJar=$SERVER_MODS_JAR --no-daemon > /tmp/client.log 2>&1 &
@@ -150,15 +152,11 @@ jobs:
           cp e2e/run/e2e-result.txt e2e/run/logs/latest.log /tmp/out/ 2>/dev/null || true
           cp -r e2e/run/config /tmp/out/client-config 2>/dev/null || true
           ls e2e/run/mods > /tmp/out/client-mods-folder.txt 2>/dev/null || true
-          # The screenshots, in the log (base64 JPEG between markers), without repeats
-          prev=""
-          for f in $(ls /tmp/shots/*.png 2>/dev/null); do
-            h=$(convert "$f" -resize 64x36! -colors 16 txt:- 2>/dev/null | md5sum | cut -c1-12)
-            [ "$h" = "$prev" ] && continue
-            prev=$h
-            convert "$f" -resize 960x -quality 70 /tmp/s.jpg
+          # The game's own screenshots (and the last screen capture), in the log as base64 JPEG
+          for f in $(ls e2e/run/screenshots/*.png 2>/dev/null) $(ls /tmp/shots/*.png 2>/dev/null | tail -1); do
+            convert "$f" -resize 1280x\> -quality 80 /tmp/s.jpg
             echo "SHOT-BEGIN $(basename $f .png)"; base64 -w0 /tmp/s.jpg; echo; echo "SHOT-END"
-          done | head -c 6000000
+          done
           # every third screenshot, to keep the artifact small
           mkdir -p /tmp/out/shots && ls /tmp/shots/*.png 2>/dev/null | awk 'NR % 3 == 1' | xargs -r -I{} cp {} /tmp/out/shots/
       - uses: actions/upload-artifact@v5

@@ -1,6 +1,11 @@
 package company.jace.servermods;
 
+import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.Arrays;
+import java.util.function.Consumer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -33,6 +38,8 @@ public final class E2eDriver implements ClientModInitializer {
 	private final List<String> lines = new ArrayList<>();
 	private int ticks;
 	private int phase;
+	private int packSeenAt = -1;
+	private boolean pressedPackFirst;
 	private int since;
 	private boolean hotwirePromptSeen;
 	private boolean packAsked;
@@ -52,6 +59,50 @@ public final class E2eDriver implements ClientModInitializer {
 				finish(false, "the test driver threw " + t);
 			}
 		});
+	}
+
+	/** Minecraft's own screenshot (like F2), into run/screenshots, found by reflection so it fits 26.4's signature. */
+	private void shot(String label) {
+		try {
+			Minecraft mc = Minecraft.getInstance();
+			Class<?> screenshot = Class.forName("net.minecraft.client.Screenshot");
+			for (Method m : screenshot.getMethods()) {
+				if (!m.getName().equals("grab") || !Modifier.isStatic(m.getModifiers())) continue;
+				Class<?>[] types = m.getParameterTypes();
+				Object[] args = new Object[types.length];
+				boolean fits = true;
+				for (int i = 0; i < types.length; i++) {
+					Class<?> t = types[i];
+					if (t == File.class) args[i] = FabricLoader.getInstance().getGameDir().toFile();
+					else if (t == String.class) args[i] = "e2e-" + label + ".png";
+					else if (t == int.class) args[i] = 1;
+					else if (t == Consumer.class) args[i] = (Consumer<Object>) message -> LOG.info("[e2e] screenshot {}: {}", label, message);
+					else if ((args[i] = fromGame(mc, t)) == null) fits = false;
+				}
+				if (fits) {
+					m.invoke(null, args);
+					note("screenshot " + label);
+					return;
+				}
+			}
+			note("no Screenshot.grab that fits: " + Arrays.toString(screenshot.getMethods()));
+		} catch (Throwable t) {
+			note("screenshot " + label + " failed: " + t);
+		}
+	}
+
+	/** Something of this type the game holds (its main render target, whatever 26.4 calls the getter). */
+	private static Object fromGame(Minecraft mc, Class<?> type) {
+		for (Method g : Minecraft.class.getMethods()) {
+			if (g.getParameterCount() == 0 && !Modifier.isStatic(g.getModifiers()) && type.isAssignableFrom(g.getReturnType())) {
+				try {
+					Object v = g.invoke(mc);
+					if (v != null) return v;
+				} catch (Throwable ignored) {
+				}
+			}
+		}
+		return null;
 	}
 
 	private void note(String line) {
@@ -88,12 +139,25 @@ public final class E2eDriver implements ClientModInitializer {
 	private void tick() {
 		if (done) return;
 		ticks++;
+		if (ticks == LIMIT - 40) shot("9-what-was-on-screen-at-timeout");
 		if (ticks > LIMIT) {
 			finish(false, "timed out in step " + phase + " (screen " + screenName() + ")");
 			return;
 		}
 		switch (phase) {
 			case 0 -> { // joining; waiting for the offer screen
+				// Paper asks about its resource pack while joining, before the mod list can arrive:
+				// that question shows on its own first, so answer it and keep waiting for the mods.
+				if (Mc.screen() instanceof OfferScreen && Session.mods().isEmpty() && !Session.packs().isEmpty() && !pressedPackFirst) {
+					if (packSeenAt < 0) packSeenAt = ticks;
+					if (ticks - packSeenAt == 60) shot("0-pack-question-while-joining");
+					if (ticks - packSeenAt < HOLD) return;
+					note("resource pack asked on its own while joining (required " + Session.packs().get(0).required() + ")");
+					Session.answerPacks(true);
+					note("pressed Use it on the resource pack");
+					pressedPackFirst = true;
+					return;
+				}
 				if (Mc.screen() instanceof OfferScreen && !Session.mods().isEmpty()) {
 					note("offer screen open after " + ticks / 20 + "s from " + Session.serverName());
 					for (Session.ModState m : Session.mods()) {
@@ -111,6 +175,7 @@ public final class E2eDriver implements ClientModInitializer {
 				}
 			}
 			case 1 -> { // held for a screenshot; then answer the pack
+				if (ticks - since == 60) shot("1-offer-screen");
 				if (!held()) return;
 				if (packAsked) {
 					Session.answerPacks(true);
@@ -143,6 +208,7 @@ public final class E2eDriver implements ClientModInitializer {
 				}
 			}
 			case 4 -> { // Hotwire's opening prompt: held for a screenshot, accepted, then Install again
+				if (ticks - since == 60) shot("2-hotwire-asks-first");
 				if (!held()) return;
 				OpeningPrompt prompt = HotwireApi.getInstance().findOpeningPrompt();
 				if (prompt != null) {
@@ -155,6 +221,7 @@ public final class E2eDriver implements ClientModInitializer {
 				to(2);
 			}
 			case 5 -> { // everything answered: what's on screen now (the restart question?)
+				if (ticks - since == 60) shot("3-after-installing");
 				if (!held()) return;
 				note("screen at the end: " + screenName());
 				note("restart asked for: " + Session.restartFor());
