@@ -25,6 +25,7 @@ import net.minecraft.network.chat.Component;
  * delete it (to the Trash).
  */
 final class RecordingsScreen extends Screen {
+	private final Pointer pointer = new Pointer();
 	private static final int EDGE = Ui.EDGE;
 	private static final int CARD = Ui.CARD;
 	private static final int CARD_HOVER = Ui.CARD_HOVER;
@@ -146,12 +147,14 @@ final class RecordingsScreen extends Screen {
 	public void extractRenderState(GuiGraphicsExtractor graphics) {
 		super.extractRenderState(graphics);
 		draw(graphics);
+		if (pointer.poll() == Pointer.MISSED_PRESS) press(Pointer.x(), Pointer.y());
 	}
 	//#else
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
 		super.extractRenderState(graphics, mouseX, mouseY, delta);
 		draw(graphics);
+		if (pointer.poll() == Pointer.MISSED_PRESS) press(Pointer.x(), Pointer.y());
 	}
 	//#endif
 
@@ -283,11 +286,8 @@ final class RecordingsScreen extends Screen {
 		button(g, "Delete", bx, by, 52, mx, my, false, in, () -> confirmDelete(e.file()));
 		bx -= 4 + 56;
 		button(g, "Rename", bx, by, 56, mx, my, false, in, () -> Mc.setScreen(new RenameRecordingScreen(this, e.file())));
-		int dw = this.font.width("Jace Design") + 16;
-		bx -= 4 + dw;
-		button(g, "Jace Design", bx, by, dw, mx, my, false, in, () -> Mc.setScreen(new JaceDesignScreen(this, e.file())));
 		bx -= 4 + 44;
-		button(g, "Edit", bx, by, 44, mx, my, true, in, () -> Mc.setScreen(new VideoScreen(this, e.file(), true)));
+		button(g, "Edit", bx, by, 44, mx, my, true, in, () -> JaceDesignScreen.edit(this, e.file()));
 
 		// the words
 		int wx = tx + THUMB_W + 10;
@@ -320,19 +320,27 @@ final class RecordingsScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (event.button() == 0) {
-			double x = event.x();
-			double y = event.y();
-			boolean inList = y >= shownTop && y < shownBottom;
-			for (Hit h : List.copyOf(hits)) {
-				if (h.contains(x, y) && (!h.list() || inList)) {
-					Mc.click();
-					h.action().run();
-					return true;
-				}
+		if (event.button() == 0) pointer.heardPress();
+		if (event.button() == 0 && press(event.x(), event.y())) return true;
+		return super.mouseClicked(event, doubleClick);
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent event) {
+		if (event.button() == 0) pointer.heardRelease();
+		return super.mouseReleased(event);
+	}
+
+	private boolean press(double x, double y) {
+		boolean inList = y >= shownTop && y < shownBottom;
+		for (Hit h : List.copyOf(hits)) {
+			if (h.contains(x, y) && (!h.list() || inList)) {
+				Mc.click();
+				h.action().run();
+				return true;
 			}
 		}
-		return super.mouseClicked(event, doubleClick);
+		return false;
 	}
 
 	@Override

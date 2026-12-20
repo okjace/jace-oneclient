@@ -5,44 +5,51 @@ import java.nio.file.Path;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 
-/** Opens a recording in Jace Design and says what happens next. */
+/**
+ * Edit sends a recording to Jace Design. With a Jace Design that can take it, the video arrives
+ * there as a new video design by itself and only a notification says so; otherwise this window
+ * explains the one step left.
+ */
 final class JaceDesignScreen extends JaceScreen {
-	private final String name;
-	private volatile String[] lines;
+	private final String[] lines;
 
-	JaceDesignScreen(Screen parent, Path file) {
-		super("Edit in Jace Design", parent);
-		this.name = file.getFileName().toString();
-		this.lines = new String[] {"Opening Jace Design…"};
-		JaceDesign.open(file, this::opened);
+	/** Edit: opens the recording in Jace Design. */
+	static void edit(Screen from, Path file) {
+		String name = file.getFileName().toString();
+		Mc.toast("Opening Jace Design", name);
+		JaceDesign.open(file, result -> {
+			if (result == JaceDesign.Result.IMPORTING) {
+				Mc.toast("Opening in Jace Design", name + " becomes a new video design there.");
+			} else {
+				Mc.setScreen(new JaceDesignScreen(Mc.screen(), name, result));
+			}
+		});
 	}
 
-	private void opened(JaceDesign.Result result) {
+	private JaceDesignScreen(Screen parent, String name, JaceDesign.Result result) {
+		super("Edit in Jace Design", parent);
 		lines = switch (result) {
-			case IMPORTING -> new String[] {
-				"Jace Design is opening with " + name,
-				"as a new video design, ready to edit.",
-				"If you're not signed in, sign in and it carries on.",
-			};
+			case IMPORTING -> new String[] {"Jace Design is opening with " + name + "."};
 			case CREATE_PAGE -> new String[] {
 				"Jace Design is opening on its Create page.",
-				"(Update Jace Design to have the video added for you.)",
-				"1. Pick a video size, such as YouTube video.",
-				"2. Drag " + name + " onto your video",
-				"    from the recordings folder that just opened.",
+				"Update Jace Design to have recordings added for you.",
+				"Until then: pick a video size, such as YouTube video,",
+				"then drag " + name,
+				"onto it from the recordings folder that just opened.",
 			};
 			case BROWSER -> new String[] {
 				"Jace Design is opening in your browser.",
-				"1. Pick a video size, such as YouTube video.",
-				"2. Drag " + name + " onto your video",
-				"    from the recordings folder that just opened.",
+				"Install the Jace Design app to have recordings added for you.",
+				"Until then: pick a video size, such as YouTube video,",
+				"then drag " + name,
+				"onto it from the recordings folder that just opened.",
 			};
 		};
 	}
 
 	@Override
 	protected int panelWidth() {
-		return Math.min(320, this.width - 24);
+		return Math.min(360, this.width - 24);
 	}
 
 	@Override

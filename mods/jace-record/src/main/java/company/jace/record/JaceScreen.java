@@ -16,6 +16,7 @@ abstract class JaceScreen extends Screen {
 	protected final Screen parent;
 	private final List<Hit> hits = new ArrayList<>();
 	private final long opened = System.nanoTime();
+	private final Pointer pointer = new Pointer();
 
 	JaceScreen(String title, Screen parent) {
 		super(Component.literal(title));
@@ -84,6 +85,28 @@ abstract class JaceScreen extends Screen {
 		double my = mc.mouseHandler.getScaledYPos(mc.getWindow());
 		hits.clear();
 		content(g, mx, my, alpha());
+		switch (pointer.poll()) {
+			case Pointer.MISSED_PRESS -> press(mx, my);
+			case Pointer.MISSED_RELEASE -> release(mx, my);
+			default -> {}
+		}
+	}
+
+	/** A left click at x, y: runs the button there. */
+	protected boolean press(double x, double y) {
+		for (Hit h : List.copyOf(hits)) {
+			if (x >= h.x1() && x < h.x2() && y >= h.y1() && y < h.y2()) {
+				Mc.click();
+				h.action().run();
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The left button let go at x, y. */
+	protected boolean release(double x, double y) {
+		return false;
 	}
 
 	protected void button(GuiGraphicsExtractor g, String label, int x, int y, int w, double mx, double my,
@@ -95,15 +118,19 @@ abstract class JaceScreen extends Screen {
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		if (event.button() == 0) {
-			for (Hit h : List.copyOf(hits)) {
-				if (event.x() >= h.x1() && event.x() < h.x2() && event.y() >= h.y1() && event.y() < h.y2()) {
-					Mc.click();
-					h.action().run();
-					return true;
-				}
-			}
+			pointer.heardPress();
+			if (press(event.x(), event.y())) return true;
 		}
 		return super.mouseClicked(event, doubleClick);
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent event) {
+		if (event.button() == 0) {
+			pointer.heardRelease();
+			if (release(event.x(), event.y())) return true;
+		}
+		return super.mouseReleased(event);
 	}
 
 	@Override

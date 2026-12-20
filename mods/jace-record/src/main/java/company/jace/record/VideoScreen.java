@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 
-import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.client.Minecraft;
@@ -14,18 +13,33 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
 
 /**
- * Watch a recording in the game, and edit it: split it at the playhead, cut parts out (and keep
- * them again), undo, then export the parts you kept as a new video beside the original.
- * Space plays and pauses, the arrow keys skip 5 seconds; while editing, S splits, Delete cuts the
- * part under the playhead and Ctrl+Z undoes.
+ * Watches a recording in the game, filling the screen like a video player: move the mouse and a
+ * bar comes up at the bottom (the timeline, play/pause, time, sound, Trim, Edit, Close), and it
+ * fades away again a couple of seconds after the mouse stops. Click the picture to play or pause.
+ * Space plays and pauses, the arrow keys skip 5 seconds, Esc closes.
+ *
+ * Trim is a quick cutter right here: split at the playhead (S), cut parts out and keep them again
+ * (Delete), undo (Ctrl+Z), then export the parts you kept as a new video beside the original.
+ * Edit opens the recording in Jace Design for everything else.
  */
-final class VideoScreen extends JaceScreen {
+final class VideoScreen extends Screen {
 	private static final int CUT = 0xFF4A2433;
 	private static final int CUT_EDGE = 0xFF7A3346;
+	private static final long SHOW_FOR = 2_500_000_000L;
 
+	private record Hit(int x1, int y1, int x2, int y2, Runnable action) {
+		boolean contains(double x, double y) {
+			return x >= x1 && x < x2 && y >= y1 && y < y2;
+		}
+	}
+
+	private final Screen parent;
 	private final Path file;
+	private final Pointer pointer = new Pointer();
+	private final List<Hit> hits = new ArrayList<>();
 	private volatile VideoPlayer.Info info;
 	private volatile String problem;
 	private VideoPlayer player;
@@ -41,6 +55,14 @@ final class VideoScreen extends JaceScreen {
 	private String exported;
 	private Path exportedFile;
 
+	// the bar: shown when the mouse moves, faded out after a while
+	private long movedAt = System.nanoTime();
+	private double lastMx = Double.NaN;
+	private double lastMy = Double.NaN;
+	private float shown = 1;
+	private long lastFrame;
+	private int barTop;
+
 	private boolean scrubbing;
 	private double scrubAt = -1;
 	private long lastScrubSeek;
@@ -50,13 +72,14 @@ final class VideoScreen extends JaceScreen {
 	private int lineW;
 	private int lineH;
 
-	VideoScreen(Screen parent, Path file, boolean edit) {
-		super(file.getFileName().toString().replaceFirst("(?i)\\.mp4$", ""), parent);
+	VideoScreen(Screen parent, Path file, boolean trim) {
+		super(Component.literal(file.getFileName().toString().replaceFirst("(?i)\\.mp4$", "")));
+		this.parent = parent;
 		this.file = file;
-		this.editing = edit;
+		this.editing = trim;
 		String ffmpeg = Ffmpeg.find();
 		if (ffmpeg == null) {
-			problem = "Watching and editing need ffmpeg. Install it, then try again.";
+			problem = "Watching needs ffmpeg. Install it, then try again.";
 			return;
 		}
 		Thread t = new Thread(() -> {
@@ -72,7 +95,7 @@ final class VideoScreen extends JaceScreen {
 				player = new VideoPlayer(ffmpeg, file, i);
 				texture = new VideoTexture(player.width, player.height);
 				player.seek(0);
-				if (!edit) player.play();
+				if (!trim) player.play();
 			});
 		}, "Jace Record: open video");
 		t.setDaemon(true);
@@ -80,13 +103,8 @@ final class VideoScreen extends JaceScreen {
 	}
 
 	@Override
-	protected int panelWidth() {
-		return this.width - 24;
-	}
-
-	@Override
-	protected int panelHeight() {
-		return this.height - 24;
+	public boolean isPauseScreen() {
+		return false;
 	}
 
 	// ---- the edit: parts
@@ -157,7 +175,7 @@ final class VideoScreen extends JaceScreen {
 	private void export() {
 		if (info == null || exporter != null) return;
 		if (!changed()) {
-			exported = "Cut a part out first: the video is all still there.";
+			exported = "Cut a part out first: the whole video is still there.";
 			return;
 		}
 		if (keptParts().isEmpty()) {
@@ -189,20 +207,53 @@ final class VideoScreen extends JaceScreen {
 
 	// ---- drawing
 
+	//#if MC >= 26.4
 	@Override
-	protected void content(GuiGraphicsExtractor g, double mx, double my, float a) {
-		int l = left();
-		int t = top();
-		int w = panelWidth();
-		int h = panelHeight();
-		button(g, "Close", l + w - 12 - 60, t + 5, 60, mx, my, false, a, this::onClose);
-		String mode = editing ? "Editing" : "";
-		if (!mode.isEmpty()) {
-			int tw = this.font.width(this.title.getString());
-			g.text(this.font, mode, l + 12 + tw + 10, t + 12, Indicator.alpha(Ui.ACCENT, a), false);
-		}
+	public void extractBackground(GuiGraphicsExtractor graphics) {
+		graphics.fill(0, 0, this.width, this.height, 0xFF000000);
+	}
 
-		// keep to the kept parts while editing
+	@Override
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
+		super.extractRenderState(graphics);
+		draw(graphics);
+	}
+	//#else
+	@Override
+	public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+		graphics.fill(0, 0, this.width, this.height, 0xFF000000);
+	}
+
+	@Override
+	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+		super.extractRenderState(graphics, mouseX, mouseY, delta);
+		draw(graphics);
+	}
+	//#endif
+
+	/** The bar stays up while paused, trimming, exporting, scrubbing or with the mouse on it. */
+	private boolean barWanted(long now, double my) {
+		if (player == null || !player.playing() || editing || exporter != null || scrubbing) return true;
+		if (my >= barTop - 6) return true;
+		return now - movedAt < SHOW_FOR;
+	}
+
+	private void draw(GuiGraphicsExtractor g) {
+		long now = System.nanoTime();
+		float dt = lastFrame == 0 ? 0 : Math.min(0.1f, (now - lastFrame) / 1e9f);
+		lastFrame = now;
+		double mx = Pointer.x();
+		double my = Pointer.y();
+		if (mx != lastMx || my != lastMy) {
+			if (!Double.isNaN(lastMx)) movedAt = now;
+			lastMx = mx;
+			lastMy = my;
+		}
+		hits.clear();
+		int w = this.width;
+		int h = this.height;
+
+		// keep to the kept parts while trimming
 		if (player != null && editing && player.playing()) {
 			double p = player.position();
 			int i = partAt(p);
@@ -214,84 +265,107 @@ final class VideoScreen extends JaceScreen {
 			}
 		}
 
-		// the picture
-		int controls = 56;
-		int vx = l + 12;
-		int vy = t + 36;
-		int vw = w - 24;
-		int vh = h - 36 - controls - 8;
-		g.fill(vx, vy, vx + vw, vy + vh, Indicator.alpha(0xFF0A0E1F, a));
+		// the picture, as big as fits
 		if (texture != null && player != null) {
 			byte[] f = player.takeFrame();
 			if (f != null) texture.upload(f);
-			float scale = Math.min(vw / (float) player.width, vh / (float) player.height);
+			float scale = Math.min(w / (float) player.width, h / (float) player.height);
 			int dw = Math.round(player.width * scale);
 			int dh = Math.round(player.height * scale);
-			texture.draw(g, vx + (vw - dw) / 2, vy + (vh - dh) / 2, dw, dh);
+			texture.draw(g, (w - dw) / 2, (h - dh) / 2, dw, dh);
 		} else {
 			String text = problem != null ? problem : "Opening…";
-			g.centeredText(this.font, text, vx + vw / 2, vy + vh / 2 - 4, Indicator.alpha(problem != null ? 0xFFFF7070 : Ui.GREY, a));
+			g.centeredText(this.font, text, w / 2, h / 2 - 4, problem != null ? 0xFFFF7070 : Ui.GREY);
 		}
+
+		// fade the bar in and out
+		int rows = editing ? 2 : 1;
+		barTop = h - 22 - rows * 24 - 6;
+		float target = barWanted(now, my) ? 1 : 0;
+		shown += (target - shown) * Math.min(1, dt * (target > shown ? 14 : 5));
+		if (Math.abs(target - shown) < 0.01f) shown = target;
+		if (shown > 0.01f) bar(g, w, h, mx, my, shown);
+
+		if (scrubbing) {
+			scrubAt = timeAt(mx);
+			// a new picture at most a few times a second while dragging
+			if (System.nanoTime() - lastScrubSeek > 120_000_000L) {
+				lastScrubSeek = System.nanoTime();
+				player.seek(scrubAt);
+			}
+		}
+		switch (pointer.poll()) {
+			case Pointer.MISSED_PRESS -> press(mx, my);
+			case Pointer.MISSED_RELEASE -> release();
+			default -> {}
+		}
+	}
+
+	private void bar(GuiGraphicsExtractor g, int w, int h, double mx, double my, float a) {
+		// a shade behind it, and the name at the top
+		g.fillGradient(0, barTop - 30, w, h, Indicator.alpha(0x00000000, a), Indicator.alpha(0xD0000000, a));
+		g.fillGradient(0, 0, w, 34, Indicator.alpha(0xA0000000, a), Indicator.alpha(0x00000000, a));
+		g.text(this.font, this.title.getString(), 12, 10, Indicator.alpha(0xFFFFFFFF, a), true);
+		if (editing) g.text(this.font, "Trimming", 12 + this.font.width(this.title.getString()) + 10, 10, Indicator.alpha(Ui.ACCENT, a), true);
+		button(g, "Close", w - 12 - 56, 6, 56, mx, my, false, a, this::onClose);
 		if (info == null || player == null) return;
 
-		// play, time, timeline, sound
-		int cy = t + h - controls;
-		boolean playing = player.playing();
-		VideoPlayer pl = player;
-		button(g, "", l + 12, cy, 20, mx, my, true, a, pl::toggle);
-		drawPlayIcon(g, l + 22, cy + 10, playing, Indicator.alpha(Ui.ON_ACCENT, a));
+		// the timeline across the bottom
 		double pos = scrubAt >= 0 ? scrubAt : player.position();
-		String time = Indicator.time((long) pos) + " / " + Indicator.time(Math.round(info.seconds()));
-		g.text(this.font, time, l + 40, cy + 6, Indicator.alpha(0xFFFFFFFF, a), false);
-		int soundW = 52;
-		lineX = l + 40 + this.font.width("00:00 / 00:00") + 12;
-		lineW = l + w - 12 - soundW - 8 - lineX;
-		lineH = editing ? 14 : 6;
-		lineY = cy + 10 - lineH / 2;
+		lineX = 12;
+		lineW = w - 24;
+		lineH = editing ? 12 : 4;
+		lineY = barTop + 4;
 		drawTimeline(g, pos, mx, my, a);
+
+		// the trim row
+		int by = lineY + lineH + 8;
+		if (editing) {
+			trimRow(g, w, by, pos, mx, my, a);
+			by += 24;
+		}
+
+		// play, time | sound, Trim, Edit
+		VideoPlayer pl = player;
+		button(g, "", 12, by, 20, mx, my, true, a, pl::toggle);
+		drawPlayIcon(g, 22, by + 10, player.playing(), Indicator.alpha(Ui.ON_ACCENT, a));
+		String time = Indicator.time((long) pos) + " / " + Indicator.time(Math.round(info.seconds()));
+		g.text(this.font, time, 40, by + 6, Indicator.alpha(0xFFFFFFFF, a), true);
+		int x = w - 12;
+		x -= 52;
+		button(g, "Edit", x, by, 52, mx, my, true, a, () -> {
+			pl.pause();
+			JaceDesignScreen.edit(this, file);
+		});
+		if (!editing) {
+			x -= 4 + 52;
+			button(g, "Trim", x, by, 52, mx, my, false, a, () -> {
+				editing = true;
+				pl.pause();
+			});
+		}
 		String sound = !info.sound() ? "No sound" : VideoPlayer.volume > 0 ? "Sound" : "Muted";
-		button(g, sound, l + w - 12 - soundW, cy, soundW, mx, my, false, a, () -> {
+		x -= 4 + 60;
+		button(g, sound, x, by, 60, mx, my, false, a, () -> {
 			if (!info.sound()) return;
 			VideoPlayer.volume = VideoPlayer.volume > 0 ? 0 : 1;
-			if (player.playing()) player.seek(player.position());
+			if (pl.playing()) pl.seek(pl.position());
 		});
+	}
 
-		// the second row
-		int by = cy + 26;
-		if (!editing) {
-			int x = l + 12;
-			button(g, "Edit", x, by, 60, mx, my, true, a, () -> {
-				editing = true;
-				player.pause();
-			});
-			x += 64;
-			int jw = this.font.width("Edit in Jace Design") + 16;
-			button(g, "Edit in Jace Design", x, by, jw, mx, my, false, a, () -> {
-				player.pause();
-				Mc.setScreen(new JaceDesignScreen(this, file));
-			});
-			x += jw + 4;
-			int ow = this.font.width("Open in video player") + 16;
-			button(g, "Open in video player", x, by, ow, mx, my, false, a, () -> {
-				player.pause();
-				Blaze3D.openPath(file);
-			});
-			return;
-		}
+	private void trimRow(GuiGraphicsExtractor g, int w, int by, double pos, double mx, double my, float a) {
 		if (exporter != null) {
 			int pw = Math.min(260, w - 24 - 90);
-			Indicator.roundRect(g, l + 12, by + 7, l + 12 + pw, by + 13, Indicator.alpha(Ui.EDGE, a));
+			Indicator.roundRect(g, 12, by + 7, 12 + pw, by + 13, Indicator.alpha(Ui.EDGE, a));
 			int done = Math.round(pw * exporter.progress());
-			if (done > 3) Indicator.roundRect(g, l + 12, by + 7, l + 12 + done, by + 13, Indicator.alpha(Ui.ACCENT, a));
-			g.text(this.font, "Exporting " + Math.round(exporter.progress() * 100) + "%", l + 12 + pw + 8, by + 6,
-					Indicator.alpha(Ui.GREY, a), false);
+			if (done > 3) Indicator.roundRect(g, 12, by + 7, 12 + done, by + 13, Indicator.alpha(Ui.ACCENT, a));
+			g.text(this.font, "Exporting " + Math.round(exporter.progress() * 100) + "%", 12 + pw + 8, by + 6,
+					Indicator.alpha(0xFFFFFFFF, a), true);
 			Exporter e = exporter;
-			button(g, "Cancel", l + w - 12 - 70, by, 70, mx, my, false, a, () -> {
-				e.cancel();
-			});
+			button(g, "Cancel", w - 12 - 70, by, 70, mx, my, false, a, e::cancel);
 			return;
 		}
-		int x = l + 12;
+		int x = 12;
 		button(g, "Split (S)", x, by, 64, mx, my, false, a, this::split);
 		x += 68;
 		boolean cut = !keep.get(partAt(pos));
@@ -305,17 +379,24 @@ final class VideoScreen extends JaceScreen {
 		}
 		String status = exported != null ? exported
 				: "Keeping " + Indicator.time(Math.round(keptSeconds())) + " of " + Indicator.time(Math.round(info.seconds()));
-		int room = l + w - 12 - 70 - 4 - 60 - 8 - (x + 4);
+		int room = w - 12 - 70 - 4 - 60 - 8 - (x + 4);
 		if (this.font.width(status) > room) status = this.font.plainSubstrByWidth(status, Math.max(0, room - 8)) + "…";
-		g.text(this.font, status, x + 4, by + 6, Indicator.alpha(exported != null && exportedFile == null ? 0xFFFFD27A : Ui.GREY, a), false);
-		button(g, "Done", l + w - 12 - 70 - 4 - 60, by, 60, mx, my, false, a, () -> editing = false);
-		button(g, "Export", l + w - 12 - 70, by, 70, mx, my, true, a, this::export);
+		g.text(this.font, status, x + 4, by + 6, Indicator.alpha(exported != null && exportedFile == null ? 0xFFFFD27A : 0xFFFFFFFF, a), true);
+		button(g, "Done", w - 12 - 70 - 4 - 60, by, 60, mx, my, false, a, () -> editing = false);
+		button(g, "Export", w - 12 - 70, by, 70, mx, my, true, a, this::export);
+	}
+
+	private void button(GuiGraphicsExtractor g, String label, int x, int y, int w, double mx, double my,
+			boolean accent, float a, Runnable action) {
+		Ui.button(g, this.font, label, x, y, w, 20, mx, my, accent, a);
+		// only while the bar can be seen
+		if (a > 0.3f) hits.add(new Hit(x, y, x + w, y + 20, action));
 	}
 
 	private void drawTimeline(GuiGraphicsExtractor g, double pos, double mx, double my, float a) {
 		double total = Math.max(0.001, info.seconds());
 		if (!editing) {
-			Indicator.roundRect(g, lineX, lineY, lineX + lineW, lineY + lineH, Indicator.alpha(Ui.EDGE, a));
+			Indicator.roundRect(g, lineX, lineY, lineX + lineW, lineY + lineH, Indicator.alpha(0x80FFFFFF, a));
 			int played = (int) Math.round(lineW * pos / total);
 			if (played > 3) Indicator.roundRect(g, lineX, lineY, lineX + played, lineY + lineH, Indicator.alpha(Ui.ACCENT, a));
 		} else {
@@ -359,45 +440,55 @@ final class VideoScreen extends JaceScreen {
 	// ---- input
 
 	private boolean onLine(double x, double y) {
-		return info != null && x >= lineX - 2 && x < lineX + lineW + 2 && y >= lineY - 5 && y < lineY + lineH + 5;
+		return info != null && shown > 0.3f && x >= lineX - 2 && x < lineX + lineW + 2 && y >= lineY - 5 && y < lineY + lineH + 5;
 	}
 
 	private double timeAt(double x) {
 		return Math.max(0, Math.min(info.seconds(), (x - lineX) / lineW * info.seconds()));
 	}
 
-	@Override
-	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (event.button() == 0 && onLine(event.x(), event.y()) && exporter == null) {
+	private void press(double x, double y) {
+		movedAt = System.nanoTime();
+		for (Hit h : List.copyOf(hits)) {
+			if (h.contains(x, y)) {
+				Mc.click();
+				h.action().run();
+				return;
+			}
+		}
+		if (onLine(x, y) && exporter == null && player != null) {
 			scrubbing = true;
-			scrubAt = timeAt(event.x());
+			scrubAt = timeAt(x);
 			player.seek(scrubAt);
 			lastScrubSeek = System.nanoTime();
+			return;
+		}
+		// the picture: play or pause
+		if (player != null && exporter == null && y < barTop - 6 && y > 34) player.toggle();
+	}
+
+	private void release() {
+		if (!scrubbing) return;
+		scrubbing = false;
+		if (player != null) player.seek(scrubAt);
+		scrubAt = -1;
+	}
+
+	@Override
+	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		if (event.button() == 0) {
+			pointer.heardPress();
+			press(event.x(), event.y());
 			return true;
 		}
 		return super.mouseClicked(event, doubleClick);
 	}
 
 	@Override
-	public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
-		if (scrubbing) {
-			scrubAt = timeAt(event.x());
-			// a new picture at most a few times a second while dragging
-			if (System.nanoTime() - lastScrubSeek > 120_000_000L) {
-				lastScrubSeek = System.nanoTime();
-				player.seek(scrubAt);
-			}
-			return true;
-		}
-		return super.mouseDragged(event, dx, dy);
-	}
-
-	@Override
 	public boolean mouseReleased(MouseButtonEvent event) {
-		if (scrubbing) {
-			scrubbing = false;
-			player.seek(scrubAt);
-			scrubAt = -1;
+		if (event.button() == 0) {
+			pointer.heardRelease();
+			release();
 			return true;
 		}
 		return super.mouseReleased(event);
@@ -405,6 +496,7 @@ final class VideoScreen extends JaceScreen {
 
 	@Override
 	public boolean keyPressed(KeyEvent key) {
+		movedAt = System.nanoTime();
 		if (player != null && exporter == null) {
 			int k = key.key();
 			boolean ctrl = (key.modifiers() & InputConstants.MOD_CONTROL) != 0;
@@ -444,6 +536,6 @@ final class VideoScreen extends JaceScreen {
 		player = null;
 		texture = null;
 		if (parent instanceof RecordingsScreen r) r.reload();
-		super.onClose();
+		Mc.setScreen(parent);
 	}
 }

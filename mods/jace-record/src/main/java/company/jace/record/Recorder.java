@@ -430,7 +430,7 @@ final class Recorder {
 					name + " (" + Indicator.time(seconds) + ")" + (stopReason != null ? ". " + stopReason : ""), false,
 					new String[] {"Watch", "Edit"},
 					new Runnable[] {() -> Mc.setScreen(new VideoScreen(Mc.screen(), saved, false)),
-							() -> Mc.setScreen(new VideoScreen(Mc.screen(), saved, true))});
+							() -> JaceDesignScreen.edit(Mc.screen(), saved)});
 			if (!shown) {
 				Indicator.notice("Saved  " + Indicator.time(seconds), "Press " + key + " to see it", Indicator.GREEN);
 				if (stopReason != null) Mc.toast("Recording saved", stopReason);

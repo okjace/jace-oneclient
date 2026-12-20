@@ -18,6 +18,7 @@ import net.minecraft.network.chat.Component;
  * using one switches the headset to call mode.
  */
 final class MicrophoneScreen extends Screen {
+	private final Pointer pointer = new Pointer();
 	private static final int ROW = 26;
 
 	private record Hit(int x1, int y1, int x2, int y2, Runnable action) {
@@ -91,12 +92,14 @@ final class MicrophoneScreen extends Screen {
 	public void extractRenderState(GuiGraphicsExtractor graphics) {
 		super.extractRenderState(graphics);
 		draw(graphics);
+		if (pointer.poll() == Pointer.MISSED_PRESS) press(Pointer.x(), Pointer.y());
 	}
 	//#else
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
 		super.extractRenderState(graphics, mouseX, mouseY, delta);
 		draw(graphics);
+		if (pointer.poll() == Pointer.MISSED_PRESS) press(Pointer.x(), Pointer.y());
 	}
 	//#endif
 
@@ -188,16 +191,26 @@ final class MicrophoneScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (event.button() == 0) {
-			for (Hit h : List.copyOf(hits)) {
-				if (h.contains(event.x(), event.y())) {
-					Mc.click();
-					h.action().run();
-					return true;
-				}
+		if (event.button() == 0) pointer.heardPress();
+		if (event.button() == 0 && press(event.x(), event.y())) return true;
+		return super.mouseClicked(event, doubleClick);
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent event) {
+		if (event.button() == 0) pointer.heardRelease();
+		return super.mouseReleased(event);
+	}
+
+	private boolean press(double x, double y) {
+		for (Hit h : List.copyOf(hits)) {
+			if (h.contains(x, y)) {
+				Mc.click();
+				h.action().run();
+				return true;
 			}
 		}
-		return super.mouseClicked(event, doubleClick);
+		return false;
 	}
 
 	@Override

@@ -90,7 +90,7 @@ public final class JaceRecordOneConfig extends Config {
 	}
 
 	@Button(title = "Recordings", text = "Open",
-		description = "Your recordings: play them, or edit one in Jace Design. They're in the game folder's recordings folder.")
+		description = "Your recordings: watch them full screen, trim them, or edit one in Jace Design. They're in the game folder's recordings folder.")
 	public void openRecordings() {
 		Mc.setScreen(new RecordingsScreen(Mc.screen()));
 	}
