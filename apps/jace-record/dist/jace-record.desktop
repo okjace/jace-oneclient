@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Jace Record
+GenericName=Screen Recorder
+Comment=Record your whole screen, lightly
+Exec=jace-record
+Icon=media-record
+Terminal=false
+Categories=AudioVideo;Recorder;Utility;
+Keywords=record;screen;video;capture;
+Actions=Toggle;
+
+[Desktop Action Toggle]
+Name=Start or stop recording
+Exec=jace-record toggle

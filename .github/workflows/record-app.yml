@@ -1,0 +1,108 @@
+# Builds Jace Record, the small whole-screen recorder in apps/jace-record (a separate program
+# from the Jace OneClient app), for Linux, Windows and macOS. Download each from the run's
+# Artifacts. It records with the ffmpeg already on the computer, so nothing else is bundled.
+name: Jace Record app
+
+on:
+  push:
+    paths: ["apps/jace-record/**", ".github/workflows/record-app.yml"]
+  pull_request:
+    paths: ["apps/jace-record/**", ".github/workflows/record-app.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: record-app-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/jace-record
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - name: Windows
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - name: macOS (Apple Silicon)
+            os: macos-latest
+            target: aarch64-apple-darwin
+          - name: macOS (Intel)
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/jace-record
+          key: ${{ matrix.target }}
+
+      - name: Check
+        run: cargo clippy --locked --target ${{ matrix.target }} -- -D warnings
+
+      - name: Test
+        run: cargo test --locked --target ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --locked --release --target ${{ matrix.target }}
+
+      - name: Package
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          bin=target/${{ matrix.target }}/release/jace-record
+          mkdir -p out
+          case "${{ runner.os }}" in
+            Linux)
+              dir=out/jace-record-$version-linux-x86_64
+              mkdir -p "$dir"
+              cp "$bin" dist/jace-record.desktop README.md "$dir/"
+              tar -C out -czf "$dir.tar.gz" "$(basename "$dir")"
+              rm -rf "$dir"
+              ;;
+            Windows)
+              mkdir -p out/win
+              cp "$bin.exe" out/win/JaceRecord.exe
+              cp README.md out/win/
+              (cd out/win && 7z a -tzip "../jace-record-$version-windows-x64.zip" .)
+              rm -rf out/win
+              ;;
+            macOS)
+              arch=$([ "${{ matrix.target }}" = aarch64-apple-darwin ] && echo arm64 || echo x64)
+              app="out/Jace Record.app"
+              mkdir -p "$app/Contents/MacOS"
+              cp "$bin" "$app/Contents/MacOS/jace-record"
+              sed "s/VERSION/$version/g" dist/Info.plist > "$app/Contents/Info.plist"
+              # signed for this computer only (no Apple account): right-click, Open the first time
+              codesign --force --deep --sign - "$app"
+              (cd out && ditto -c -k --keepParent "Jace Record.app" "jace-record-$version-macos-$arch.zip")
+              rm -rf "$app"
+              ;;
+          esac
+          ls -l out
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: jace-record-app-${{ runner.os }}-${{ matrix.target }}
+          path: apps/jace-record/out/*
+          if-no-files-found: error

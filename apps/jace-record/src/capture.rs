@@ -31,9 +31,12 @@ pub enum Event {
     Started,
     /// The portal gave a new token for next time.
     Token(String),
-    /// Saved here.
+    /// Worth knowing, in plain words: some sound is left out, or something ended the recording
+    /// early (what was recorded is still saved).
+    Note(String),
+    /// Saved here. The last event of a recording.
     Saved(PathBuf),
-    /// Didn't record, or stopped early: why, in plain words.
+    /// Nothing was saved: why, in plain words. The last event of a recording.
     Failed(String),
 }
 
@@ -63,12 +66,19 @@ pub fn start(settings: Settings, events: Events) -> Handle {
     Handle { stop: tx }
 }
 
-/// Videos/Jace Record (Movies on a Mac): the Jace Record mod lists these too.
+/// Videos/Jace Record (Movies on a Mac): the Jace Record mod lists these too, so this finds the
+/// folder the same way it does (Recorder.screenFolder).
 pub fn folder() -> PathBuf {
-    dirs::video_dir()
-        .or_else(|| dirs::home_dir().map(|h| h.join(if cfg!(target_os = "macos") { "Movies" } else { "Videos" })))
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("Jace Record")
+    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+    let videos = if cfg!(target_os = "macos") {
+        home.join("Movies")
+    } else if cfg!(windows) {
+        home.join("Videos")
+    } else {
+        // the desktop's own Videos folder (user-dirs.dirs), unless that's just the home folder
+        dirs::video_dir().filter(|v| v != &home).unwrap_or_else(|| home.join("Videos"))
+    };
+    videos.join("Jace Record")
 }
 
 fn log_path() -> PathBuf {
@@ -237,8 +247,11 @@ fn encoder(ffmpeg: &Path) -> Encoder {
 
 // ---- sound
 
-/// The inputs for computer sound and the microphone, as ffmpeg arguments, one list each.
-fn sound_inputs(ffmpeg: &Path, settings: &Settings) -> Vec<Vec<String>> {
+const COMPUTER: &str = "the computer's sound";
+const MIC: &str = "the microphone";
+
+/// The inputs for computer sound and the microphone: what each is, and its ffmpeg arguments.
+fn sound_inputs(ffmpeg: &Path, settings: &Settings) -> Vec<(&'static str, Vec<String>)> {
     let mut inputs = Vec::new();
     #[cfg(target_os = "linux")]
     {
@@ -252,11 +265,11 @@ fn sound_inputs(ffmpeg: &Path, settings: &Settings) -> Vec<Vec<String>> {
         };
         if settings.computer_sound {
             let monitor = get("get-default-sink").map(|s| format!("{s}.monitor")).unwrap_or_else(|| "default.monitor".into());
-            inputs.push(strings(&["-f", "pulse", "-i", &monitor]));
+            inputs.push((COMPUTER, strings(&["-f", "pulse", "-i", &monitor])));
         }
         if settings.mic {
             let mic = get("get-default-source").filter(|s| !s.ends_with(".monitor")).unwrap_or_else(|| "default".into());
-            inputs.push(strings(&["-f", "pulse", "-i", &mic]));
+            inputs.push((MIC, strings(&["-f", "pulse", "-i", &mic])));
         }
     }
     #[cfg(windows)]
@@ -278,12 +291,12 @@ fn sound_inputs(ffmpeg: &Path, settings: &Settings) -> Vec<Vec<String>> {
         };
         if settings.computer_sound {
             if let Some(n) = audio.iter().find(|n| is_loopback(n)) {
-                inputs.push(vec!["-f".into(), "dshow".into(), "-i".into(), format!("audio={n}")]);
+                inputs.push((COMPUTER, vec!["-f".into(), "dshow".into(), "-i".into(), format!("audio={n}")]));
             }
         }
         if settings.mic {
             if let Some(n) = audio.iter().find(|n| !is_loopback(n)) {
-                inputs.push(vec!["-f".into(), "dshow".into(), "-i".into(), format!("audio={n}")]);
+                inputs.push((MIC, vec!["-f".into(), "dshow".into(), "-i".into(), format!("audio={n}")]));
             }
         }
     }
@@ -291,10 +304,45 @@ fn sound_inputs(ffmpeg: &Path, settings: &Settings) -> Vec<Vec<String>> {
     {
         let _ = ffmpeg;
         if settings.mic {
-            inputs.push(strings(&["-f", "avfoundation", "-i", ":0"]));
+            inputs.push((MIC, strings(&["-f", "avfoundation", "-i", ":0"])));
         }
     }
     inputs
+}
+
+/// Keeps the sound inputs that open (a fraction of a second each), so a missing sound server or
+/// microphone still records the picture. The note names what was asked for but left out.
+fn working_sound(ffmpeg: &Path, settings: &Settings) -> (Vec<Vec<String>>, Option<String>) {
+    let mut ok = Vec::new();
+    let mut opened = Vec::new();
+    for (what, args) in sound_inputs(ffmpeg, settings) {
+        let mut probe = Command::new(ffmpeg);
+        probe.args(["-hide_banner", "-loglevel", "error"]).args(&args).args(["-t", "0.1", "-f", "null", "-"]);
+        if succeeds(&mut probe) {
+            ok.push(args);
+            opened.push(what);
+        }
+    }
+    let mut absent = Vec::new();
+    if settings.computer_sound && !opened.contains(&COMPUTER) {
+        absent.push(COMPUTER);
+    }
+    if settings.mic && !opened.contains(&MIC) {
+        absent.push(MIC);
+    }
+    let note = (!absent.is_empty()).then(|| {
+        let hint = if !absent.contains(&COMPUTER) {
+            ""
+        } else if cfg!(target_os = "macos") {
+            " macOS only shares it through an extra sound device such as BlackHole."
+        } else if cfg!(windows) {
+            " To record it on Windows, turn on Stereo Mix in the sound settings."
+        } else {
+            " Is PipeWire or PulseAudio running?"
+        };
+        format!("Recording without {}.{hint}", absent.join(" or "))
+    });
+    (ok, note)
 }
 
 // ---- recording
@@ -375,7 +423,7 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
     let log = log_path();
     let _ = fs::write(&log, "");
     let enc = encoder(&ffmpeg);
-    let sound = sound_inputs(&ffmpeg, settings);
+    let (sound, sound_note) = working_sound(&ffmpeg, settings);
     let fps = settings.fps.to_string();
 
     #[cfg(target_os = "linux")]
@@ -390,6 +438,7 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
     let mut cmd = Command::new(&ffmpeg);
     cmd.args(["-hide_banner", "-loglevel", "warning", "-y"]);
     cmd.args(&enc.before);
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
     let mut reader: Option<Child> = None;
 
     if wayland {
@@ -436,13 +485,13 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
             let mut child = g.spawn().map_err(|e| format!("Can't start GStreamer ({e})."))?;
             let frames = child.stdout.take().ok_or("GStreamer gave no picture.")?;
             reader = Some(child);
-            cmd.args(["-f", "rawvideo", "-pix_fmt", "nv12", "-video_size", &format!("{w}x{h}"), "-framerate", &fps, "-i", "pipe:0"]);
+            cmd.args(["-thread_queue_size", "512", "-f", "rawvideo", "-pix_fmt", "nv12", "-video_size", &format!("{w}x{h}"), "-framerate", &fps, "-i", "pipe:0"]);
             cmd.stdin(Stdio::from(frames));
             cast_rt = Some((rt, cast));
         }
     } else if cfg!(target_os = "linux") {
         let display = std::env::var("DISPLAY").map_err(|_| "No screen to record: neither Wayland nor X11 is running.")?;
-        cmd.args(["-f", "x11grab", "-framerate", &fps, "-draw_mouse", "1", "-i", &display]);
+        cmd.args(["-thread_queue_size", "512", "-f", "x11grab", "-framerate", &fps, "-draw_mouse", "1", "-i", &display]);
     } else if cfg!(windows) {
         // Desktop Duplication when this ffmpeg has it (lighter), else GDI
         let mut probe = Command::new(&ffmpeg);
@@ -450,7 +499,7 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
         if succeeds(&mut probe) {
             cmd.args(["-f", "lavfi", "-i", &format!("ddagrab=framerate={fps},hwdownload,format=bgra")]);
         } else {
-            cmd.args(["-f", "gdigrab", "-framerate", &fps, "-draw_mouse", "1", "-i", "desktop"]);
+            cmd.args(["-thread_queue_size", "512", "-f", "gdigrab", "-framerate", &fps, "-draw_mouse", "1", "-i", "desktop"]);
         }
     } else {
         // macOS: the first screen in avfoundation's list
@@ -464,11 +513,12 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
                 l[a + 1..a + b].parse::<u32>().ok()
             })
             .ok_or("macOS didn't offer the screen. Allow Screen Recording for Jace Record in System Settings, Privacy & Security.")?;
-        cmd.args(["-f", "avfoundation", "-capture_cursor", "1", "-framerate", &fps, "-i", &format!("{screen}:none")]);
+        cmd.args(["-thread_queue_size", "512", "-f", "avfoundation", "-capture_cursor", "1", "-framerate", &fps, "-i", &format!("{screen}:none")]);
     }
 
     for input in &sound {
-        cmd.args(input);
+        // room for a few seconds of sound, so a busy moment doesn't drop any
+        cmd.args(["-thread_queue_size", "1024"]).args(input);
     }
     let mut graph = format!("[0:v]{}[v]", enc.filter);
     match sound.len() {
@@ -507,6 +557,9 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
     };
     let mut run = Running { ffmpeg: ffmpeg_child, reader };
     events(Event::Started);
+    if let Some(n) = sound_note {
+        events(Event::Note(n));
+    }
 
     // until stopped, or until ffmpeg or the screen stream ends
     let mut problem: Option<String> = None;
@@ -549,7 +602,7 @@ fn record(settings: &Settings, stop: &Receiver<()>, events: &Events) -> Result<P
     fs::rename(&part, &out).map_err(|e| format!("Recorded, but couldn't name it ({e}): {}", part.display()))?;
     if let Some(p) = problem {
         // saved what there was, but say why it ended
-        events(Event::Failed(format!("{p} The part before that was saved.")));
+        events(Event::Note(format!("{p} The part before that was saved.")));
     }
     Ok(out)
 }

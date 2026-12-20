@@ -11,17 +11,19 @@ pub struct Settings {
     pub mic: bool,
     /// Record what the computer plays (games, music, calls).
     pub computer_sound: bool,
+    /// The start/stop shortcut, like ctrl+alt+r.
+    pub hotkey: String,
     /// Lets the screen-sharing portal skip asking again (Linux, Wayland).
     pub restore_token: Option<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { fps: 30, mic: false, computer_sound: true, restore_token: None }
+        Settings { fps: 30, mic: false, computer_sound: true, hotkey: "ctrl+alt+r".into(), restore_token: None }
     }
 }
 
-fn path() -> Option<PathBuf> {
+pub fn path() -> Option<PathBuf> {
     dirs::config_dir().map(|d| d.join("jace-record").join("settings.conf"))
 }
 
@@ -36,6 +38,7 @@ impl Settings {
                 "fps" => s.fps = if value == "60" { 60 } else { 30 },
                 "mic" => s.mic = value == "true",
                 "computer_sound" => s.computer_sound = value != "false",
+                "hotkey" if !value.is_empty() => s.hotkey = value.to_owned(),
                 "restore_token" if !value.is_empty() => s.restore_token = Some(value.to_owned()),
                 _ => {}
             }
@@ -49,10 +52,11 @@ impl Settings {
             let _ = fs::create_dir_all(dir);
         }
         let text = format!(
-            "fps={}\nmic={}\ncomputer_sound={}\nrestore_token={}\n",
+            "fps={}\nmic={}\ncomputer_sound={}\nhotkey={}\nrestore_token={}\n",
             self.fps,
             self.mic,
             self.computer_sound,
+            self.hotkey,
             self.restore_token.as_deref().unwrap_or("")
         );
         let tmp = p.with_extension("conf.tmp");
