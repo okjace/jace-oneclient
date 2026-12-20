@@ -18,7 +18,7 @@ final class Elements {
 
 		@Override
 		List<Line> lines() {
-			if (!Link.available() || Minecraft.getInstance().player == null) return List.of();
+			if (!Social.signedIn || Minecraft.getInstance().player == null) return List.of();
 			return names(Social.online, Look.ONLINE);
 		}
 
@@ -46,7 +46,7 @@ final class Elements {
 
 		@Override
 		List<Line> lines() {
-			if (Minecraft.getInstance().player == null) return List.of();
+			if (!Social.signedIn || Minecraft.getInstance().player == null) return List.of();
 			List<Party.Member> members = Party.members;
 			if (members.size() < 2) return List.of(); // only you: nothing to show
 			List<Line> lines = new ArrayList<>();
@@ -91,7 +91,7 @@ final class Elements {
 
 		@Override
 		List<Line> lines() {
-			if (!Link.available()) return List.of();
+			if (!Social.signedIn || Minecraft.getInstance().player == null) return List.of();
 			Social.Call call = Social.call;
 			if (!call.active()) return List.of();
 			List<Line> lines = new ArrayList<>();

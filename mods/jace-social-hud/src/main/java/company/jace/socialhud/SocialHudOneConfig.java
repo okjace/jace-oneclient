@@ -13,6 +13,10 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
  * Places and sizes are in OneConfig's HUD editor.
  */
 public final class SocialHudOneConfig extends Config {
+	@Switch(title = "Show Jace Social HUD",
+		description = "Turn all the panels on or off. In game, the \"Show or hide Jace Social HUD\" key in Controls does the same. Each panel can also be hidden on its own below or in the HUD editor.")
+	public static boolean enabled = true;
+
 	@Switch(title = "Friends online", description = "Your Jace Social friends who are online right now. Move and resize it in the HUD editor.", category = "On screen")
 	public static boolean friendsOn = true;
 

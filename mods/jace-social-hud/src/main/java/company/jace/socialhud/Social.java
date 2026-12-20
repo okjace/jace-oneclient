@@ -33,6 +33,8 @@ final class Social {
 		}
 	}
 
+	/** Jace Social answered last time: signed in and on in Jace OneClient. Nothing shows without it. */
+	static volatile boolean signedIn;
 	/** Online friends' names, sorted. */
 	static volatile List<String> online = List.of();
 	/** Jace Social's names for players (uuid -> name), for the party list. */
@@ -56,10 +58,12 @@ final class Social {
 	}
 
 	private static void tick() {
-		if (Settings.callOn) askCall();
+		boolean panels = Settings.enabled && (Settings.friendsOn || Settings.partyOn || Settings.callOn);
+		if (!panels && !Settings.popups) return;
+		if (Settings.enabled && Settings.callOn && signedIn) askCall();
 		long now = System.currentTimeMillis();
-		if (now >= nextSocial && (Settings.friendsOn || Settings.popups || Settings.partyOn)) {
-			nextSocial = now + 10_000;
+		if (now >= nextSocial) {
+			nextSocial = now + (signedIn ? 10_000 : 4_000);
 			askSocial();
 		}
 	}
@@ -77,9 +81,14 @@ final class Social {
 		try {
 			readSocial(Link.get("/social"));
 			socialFailures = 0;
+			signedIn = true;
 		} catch (Exception e) {
-			// Jace Social off or the launcher gone: after a few misses, nothing is shown
-			if (++socialFailures >= 3) online = List.of();
+			// not signed in, Jace Social off, or the launcher gone: after a few misses, nothing is shown
+			if (++socialFailures >= 3) {
+				signedIn = false;
+				online = List.of();
+				setCall(Call.NONE);
+			}
 		}
 	}
 

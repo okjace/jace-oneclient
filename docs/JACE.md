@@ -237,8 +237,11 @@ In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, 
     sample while the editor is open; the places are kept in `config/jace-social-hud.json`.
     Without OneConfig they sit in fixed places (left side, call at the top). A message makes
     OneConfig's own notification (else Minecraft's toast) with a soft ping. Jace Social goes
-    through the same launcher link as the Jace Social mod, so a game started some other way
-    shows only the party.
+    through the same launcher link as the Jace Social mod, and nothing shows unless Jace Social
+    answers (signed in and on), so a game started some other way shows no panels. To hide them:
+    **Show Jace Social HUD** at the top of its Right Shift page, the "Show or hide Jace Social
+    HUD" key (none to start with; set it in Controls; a notification says which), or each
+    panel's switch, hide or delete in the HUD editor.
 - **Still off**: parties and world invites, cloud sync and cluster sharing; their screens stay
   hidden.
 - "Custom Poly+ Endpoint" in Settings points Poly+ elsewhere; `JACE_SOCIAL_URL` does the same

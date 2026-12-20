@@ -21,6 +21,8 @@ import net.fabricmc.loader.api.FabricLoader;
 public final class Settings {
 	private Settings() {}
 
+	/** All the panels at once (the Show or hide key flips it). */
+	public static boolean enabled = true;
 	/** Friends online: the Jace Social friends who are playing or online now. */
 	public static boolean friendsOn = true;
 	/** Party: the people in your Poly+ party. */

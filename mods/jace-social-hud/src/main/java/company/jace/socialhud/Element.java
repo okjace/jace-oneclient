@@ -75,13 +75,14 @@ abstract class Element {
 		lastFrame = now;
 
 		boolean editing = HudEditor.editing();
-		List<Line> lines = !on() ? List.of() : editing ? sample() : lines();
+		boolean allowed = Settings.enabled && on() && HudEditor.visible(this);
+		List<Line> lines = !allowed ? List.of() : editing ? sample() : lines();
 		boolean want = !lines.isEmpty();
 		if (want) {
 			shown = lines;
 			shownTitle = title();
 		}
-		alpha = editing ? (want ? 1f : 0f) : Math.max(0f, Math.min(1f, alpha + (want ? seconds * 6f : -seconds * 4f)));
+		alpha = editing || !allowed ? (want ? 1f : 0f) : Math.max(0f, Math.min(1f, alpha + (want ? seconds * 6f : -seconds * 4f)));
 		if (alpha <= 0f || shown.isEmpty()) return;
 
 		Font font = Minecraft.getInstance().font;

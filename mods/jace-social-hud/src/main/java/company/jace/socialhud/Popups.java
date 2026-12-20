@@ -35,6 +35,13 @@ final class Popups {
 		}
 	}
 
+	/** A short note (no sound): OneConfig's notification, else Minecraft's toast. */
+	static void notice(String title, String text) {
+		if (!sendOneConfig(title, text)) {
+			SystemToast.addOrUpdate(Minecraft.getInstance().gui.toastManager(), TOAST, Component.literal(title), Component.literal(text));
+		}
+	}
+
 	/** Notifications.info(title, text, milliseconds), found by name. */
 	private static boolean sendOneConfig(String title, String body) {
 		if (!looked) {
