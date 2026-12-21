@@ -15,7 +15,7 @@ import net.minecraft.client.gui.screens.Screen;
  * Server Discovery, as a tab of the lobby's Servers page (beside All and Recent). The lobby stays
  * as it was around it, top bar, Friends and Play included; only the part with the server cards
  * shows Server Discovery instead: sections that fold, like Realms and Servers, with Poly+'s
- * cards. Popular holds the servers Jace picked, From players the servers players added, and for
+ * cards. Featured holds the servers Jace picked, From players the servers players added, and for
  * Jace there is Reports, to keep a reported server or take it out. A card joins its server;
  * its ⋮ menu also adds it to your list or reports it. All, Recent, Esc, or a click anywhere else
  * in the lobby go back to the lobby.
@@ -197,7 +197,7 @@ final class DiscoveryScreen extends Window {
 		List<Api.Entry> popular = new ArrayList<>();
 		List<Api.Entry> players = new ArrayList<>();
 		for (Api.Entry s : l.servers()) (s.popular() ? popular : players).add(s);
-		y = serverSection(g, l, Section.POPULAR, "Popular", popular, y, mx, my, in);
+		y = serverSection(g, l, Section.POPULAR, "Featured", popular, y, mx, my, in);
 		y = serverSection(g, l, Section.PLAYERS, "From players", players, y, mx, my, in);
 		if (players.isEmpty() && !folded.contains(Section.PLAYERS)) {
 			String why = listing == null ? "Loading…"
@@ -220,7 +220,7 @@ final class DiscoveryScreen extends Window {
 	private String status(Api.Listing l) {
 		if (notice != null && System.currentTimeMillis() < noticeUntil) return notice;
 		if (listing == null) return "Loading the servers…";
-		if (l.offline() != null) return "Only the popular servers for now. " + l.offline();
+		if (l.offline() != null) return "Only the featured servers for now. " + l.offline();
 		return null;
 	}
 
@@ -398,10 +398,10 @@ final class DiscoveryScreen extends Window {
 		labels.add(inList ? "In your servers" : "Add to my servers");
 		actions.add(inList ? null : () -> addToList(s));
 		if (moderator()) {
-			// Jace: change it, or move it between Popular and From players
+			// Jace: change it, or move it between Featured and From players
 			labels.add("Edit");
 			actions.add(() -> Mc.setScreen(new AddServerScreen(this, true, s)));
-			labels.add(s.popular() ? "Move to From players" : "Move to Popular");
+			labels.add(s.popular() ? "Move to From players" : "Move to Featured");
 			actions.add(busy.contains(s.id()) ? null : () -> move(s));
 		} else {
 			labels.add(offline() ? "Report (offline)" : reportedIt ? "Reported" : "Report");
@@ -439,14 +439,14 @@ final class DiscoveryScreen extends Window {
 		}
 	}
 
-	/** Jace moves a server between Popular and From players. */
+	/** Jace moves a server between Featured and From players. */
 	private void move(Api.Entry s) {
 		boolean toPopular = !s.popular();
 		busy.add(s.id());
 		Api.later(() -> Api.edit(s.id(), null, null, null, toPopular), moved -> {
 			busy.remove(s.id());
 			folded.remove(toPopular ? Section.POPULAR : Section.PLAYERS);
-			say(s.name() + (toPopular ? " is Popular now." : " is under From players now."), Look.GREEN);
+			say(s.name() + (toPopular ? " is Featured now." : " is under From players now."), Look.GREEN);
 			refresh();
 		}, why -> {
 			busy.remove(s.id());
@@ -474,7 +474,7 @@ final class DiscoveryScreen extends Window {
 			int bw = 74;
 			int tw = cw - bw - 22;
 			Look.text(g, this.font, Look.clip(this.font, s.name(), tw, Look.BOLD), cx + 10, cy + 6, Look.fade(Look.MUTED, in), Look.BOLD);
-			String where = s.address() + (s.popular() ? " · was Popular" : "");
+			String where = s.address() + (s.popular() ? " · was Featured" : "");
 			Look.text(g, this.font, clip(where, tw), cx + 10, cy + 17, Look.fade(Look.DIM, in), Look.BODY);
 			int bx = cx + cw - bw - 8;
 			int byy = cy + (h - BUTTON_H) / 2;
@@ -552,7 +552,7 @@ final class DiscoveryScreen extends Window {
 		int cw = Look.width(this.font, count, Look.BOLD);
 		Look.text(g, this.font, Look.clip(this.font, s.name(), tw - cw - 8, Look.BOLD), tx, y + 8, Look.fade(Look.TEXT, in), Look.BOLD);
 		Look.text(g, this.font, count, x + w - 10 - cw, y + 8, Look.fade(Look.RED, in), Look.BOLD);
-		String where = s.address() + (s.popular() ? " · popular" : s.by() != null ? " · added by " + s.by() : "");
+		String where = s.address() + (s.popular() ? " · featured" : s.by() != null ? " · added by " + s.by() : "");
 		if (!r.listed()) where += " · taken out already";
 		Look.text(g, this.font, clip(where, tw), tx, y + 20, Look.fade(Look.DIM, in), Look.BODY);
 		int ly = y + 31;

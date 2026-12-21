@@ -159,7 +159,7 @@ final class Api {
 
 	/**
 	 * Adds the player's own server; Jace Social pings it first. Answers the server. popular: only
-	 * Jace's choice counts (null: the default, Popular for Jace).
+	 * Jace's choice counts (null: the default, Featured for Jace).
 	 */
 	static Entry add(String name, String address, String description, Boolean popular) throws Problem {
 		JsonObject body = new JsonObject();

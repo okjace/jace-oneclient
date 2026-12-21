@@ -9,14 +9,14 @@ import net.minecraft.client.input.KeyEvent;
 /**
  * Add your own server to Server Discovery: a name, its address and a line about it. Jace Social
  * checks that it answers a server list ping before it goes in. One server per player (Jace can
- * add more, under Popular or From players). Jace also edits servers here (editing: which one).
+ * add more, under Featured or From players). Jace also edits servers here (editing: which one).
  */
 final class AddServerScreen extends Window {
 	private final DiscoveryScreen list;
 	private final boolean moderator;
 	/** The server Jace is changing, or null when adding one. */
 	private final Api.Entry editing;
-	/** Jace's choice: Popular or From players. */
+	/** Jace's choice: Featured or From players. */
 	private boolean popular;
 	private EditBox name;
 	private EditBox address;
@@ -86,7 +86,7 @@ final class AddServerScreen extends Window {
 		if (moderator) {
 			// like the lobby's pills: the chosen one lit
 			int px = left + PAD;
-			button(g, "Popular", px, boxY(3), 80, popular ? Look.CHOSEN_KIND : Look.PLAIN_KIND, mx, my, in, () -> popular = true);
+			button(g, "Featured", px, boxY(3), 80, popular ? Look.CHOSEN_KIND : Look.PLAIN_KIND, mx, my, in, () -> popular = true);
 			button(g, "From players", px + 86, boxY(3), 96, popular ? Look.PLAIN_KIND : Look.CHOSEN_KIND, mx, my, in, () -> popular = false);
 		}
 		if (problem != null) {

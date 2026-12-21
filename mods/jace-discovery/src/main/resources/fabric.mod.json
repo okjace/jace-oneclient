@@ -3,7 +3,7 @@
 	"id": "jace_discovery",
 	"version": "${version}",
 	"name": "Jace Server Discovery",
-	"description": "Server Discovery on Poly+'s server list: popular servers Jace picked and servers players added. Join one, add it to your own server list, or report it so Jace can decide whether it stays.",
+	"description": "Server Discovery on Poly+'s server list: featured servers Jace picked and servers players added. Join one, add it to your own server list, or report it so Jace can decide whether it stays.",
 	"authors": ["Jace"],
 	"contact": {
 		"sources": "https://github.com/okjace/jace-oneclient"
