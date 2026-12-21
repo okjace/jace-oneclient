@@ -67,6 +67,8 @@ jobs:
           simulation-distance=3
           allow-flight=true
           spawn-protection=0
+          white-list=false
+          enforce-whitelist=false
           EOP
       - name: Start the server
         timeout-minutes: 5
