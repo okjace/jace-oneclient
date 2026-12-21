@@ -318,6 +318,8 @@ public final class E2eDriver implements ClientModInitializer {
 					if (t == File.class) args[i] = FabricLoader.getInstance().getGameDir().toFile();
 					else if (t == String.class) args[i] = "e2e-" + label + ".png";
 					else if (t == int.class) args[i] = 1;
+					else if (t == boolean.class) args[i] = true;
+					else if (t == Minecraft.class) args[i] = mc;
 					else if (t == Consumer.class) args[i] = (Consumer<Object>) message -> LOG.info("[e2e] screenshot {}: {}", label, message);
 					else if ((args[i] = fromGame(mc, t)) == null) fits = false;
 				}

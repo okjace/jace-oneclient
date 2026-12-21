@@ -51,7 +51,7 @@ jobs:
           curl -sfL "$url" -o paper.jar
           echo "$sha  paper.jar" | sha256sum -c
           echo "eula=true" > eula.txt
-          printf 'online-mode=false\nserver-port=25565\nlevel-type=minecraft\\:flat\ngenerate-structures=false\nview-distance=4\nsimulation-distance=4\nmotd=Jace Test Server\n' > server.properties
+          printf 'online-mode=false\nserver-port=25565\nlevel-type=minecraft\\:flat\ngenerate-structures=false\nview-distance=4\nsimulation-distance=4\nmotd=Jace Test Server\nwhite-list=false\nenforce-whitelist=false\n' > server.properties
           (java -Xmx2G -jar paper.jar --nogui > /tmp/server.log 2>&1 &)
           for i in $(seq 1 180); do grep -q 'Done (' /tmp/server.log && break; sleep 2; done
           grep -q 'Done (' /tmp/server.log
