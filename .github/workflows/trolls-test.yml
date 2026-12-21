@@ -102,6 +102,11 @@ jobs:
           cp mods/jace-trolls/build/libs/JaceTrolls-*.jar /tmp/out/ 2>/dev/null || true
           # The fixed code has to pass every check; the original code is expected to fail some.
           if [ "${{ matrix.variant }}" = after ]; then grep -q 'TROLLTEST DONE [0-9]* passed, 0 failed' /tmp/server.log; fi
+      - name: The fixed jar, as text (for copying it out of the log)
+        if: matrix.variant == 'after'
+        run: |
+          cd mods/jace-trolls/build/libs && sha256sum JaceTrolls-*.jar
+          echo "JAR-BASE64-START"; base64 -w0 JaceTrolls-*.jar; echo; echo "JAR-BASE64-END"
       - uses: actions/upload-artifact@v5
         if: always()
         with:

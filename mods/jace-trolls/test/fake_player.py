@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """A stand-in player for testing Jace Trolls without running Minecraft.
 
-It joins like a game does, answers keep-alives and teleports the way the real game does
-(accept_teleportation, then a position packet), and walks back and forth every tick, like a
-player holding a movement key. It counts every packet it sends, so the test can show how close a
+It joins like a game does, answers keep-alives, and walks back and forth one step per game tick,
+like a player holding a movement key. Like 26.3's game it sends at most one position per tick,
+ends each tick with client_tick_end, and answers a teleport on the next tick with
+accept_teleportation (which carries the position). It counts every packet it sends, so the test can show how close a
 troll gets to Paper's packet limit (by default 500 packets in 7 seconds).
 
 usage: fake_player.py --packets packets.json --protocol N [--seconds 90] [--log server.log]
