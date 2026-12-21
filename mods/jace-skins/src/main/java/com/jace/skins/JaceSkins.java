@@ -366,9 +366,9 @@ public final class JaceSkins extends JavaPlugin implements Listener {
         }
     }
 
-    private static Snap snap(Player p) {
-        String nick = null;
-        try {
+    private Snap snap(Player p) {
+        String nick = nicks == null ? null : nicks.nickOf(p.getUniqueId());
+        if (nick == null) try {
             PlayerData d = JaceCore.get().data().get(p);
             if (d != null && d.nick != null && !d.nick.isBlank()) nick = d.nick;
         } catch (Exception ignored) {

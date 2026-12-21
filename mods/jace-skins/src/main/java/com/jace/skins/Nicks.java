@@ -9,7 +9,6 @@ import com.jace.core.data.PlayerData;
 import io.papermc.paper.ban.BanListType;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextReplacementConfig;
-import org.bukkit.BanEntry;
 import org.bukkit.Bukkit;
 import org.bukkit.ban.ProfileBanList;
 import org.bukkit.command.Command;
@@ -35,14 +34,15 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /**
- * /nick. MVP-Jace+ and up: a new name everywhere (chat, tab list, the name above your head, join, leave and death
- * messages, /msg, and anything that uses your name). Mod and up: the nickname works like a second account, so a
- * ban or mute given while nicked belongs to the nickname, and /nick off (or /nick off <player> from staff or the
- * console) takes the nickname off and lifts them.
+ * /nick. Every rank but the default one: a new name everywhere (chat, tab list, the name above your head, join,
+ * leave and death messages, commands like /msg and /tpa, tab completion), and nothing shows it's a nickname. Only
+ * /nick itself still uses real names. MVP-Jace+ and up can also show a lower rank than theirs while nicked. Mod and
+ * up: the nickname works like a second account, so a ban or mute given while nicked belongs to the nickname, and
+ * /nick off (or /nick off <player> from staff or the console) takes the nickname off and lifts them.
  */
 final class Nicks implements Listener {
     /** A nickname: the name, the real name, when it started, whether it's a second account, the mute before it. */
-    record Nick(String nick, String real, long since, boolean account, long muteBefore) {}
+    record Nick(String nick, String real, long since, boolean account, long muteBefore, String rank) {}
 
     static final Pattern NICK = Pattern.compile("[A-Za-z0-9_]{3,16}");
 
@@ -58,17 +58,17 @@ final class Nicks implements Listener {
     }
 
     JCmd command() {
-        cmd = JCmd.of("nick", "Change your name (/nick <name>, /nick off)").aliases("nickname").run(this::command).complete((s, a) -> {
+        cmd = JCmd.of("nick", "Change your name (/nick <name> [rank], /nick off)").aliases("nickname").run(this::command).complete((s, a) -> {
+            boolean mayOthers = !(s instanceof Player p) || others(p);
             if (a.length == 1) {
                 List<String> l = new ArrayList<>(List.of("off"));
-                if (s.hasPermission("jaceskins.nick.others") || (s instanceof Player p && others(p))) l.addAll(JCmd.onlineNames(s));
+                if (mayOthers) l.addAll(realNames());
                 return JCmd.filter(l, a[0]);
             }
-            if (a.length == 2 && a[0].equalsIgnoreCase("off") && (!(s instanceof Player p) || others(p))) {
-                List<String> l = new ArrayList<>(JCmd.onlineNames(s));
-                for (Nick n : nicks.values()) l.add(n.real());
-                return JCmd.filter(l, a[1]);
-            }
+            if (a.length == 2 && a[0].equalsIgnoreCase("off")) return mayOthers ? JCmd.filter(realNames(), a[1]) : List.of();
+            Player t = a.length >= 2 && mayOthers ? online(a[0]) : null;
+            if (t != null && !t.equals(s) && a.length == 3) return JCmd.filter(Ranks.lowerThan(JaceCore.get().data().get(t)), a[2]);
+            if (a.length == 2 && s instanceof Player p && fakeRank(p)) return JCmd.filter(Ranks.lowerThan(JaceCore.get().data().get(p)), a[1]);
             return List.of();
         });
         return cmd;
@@ -76,13 +76,41 @@ final class Nicks implements Listener {
 
     int count() { return nicks.size(); }
 
+    /** /nick uses real names: everyone online by real name. */
+    private List<String> realNames() {
+        List<String> l = new ArrayList<>();
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            Nick n = nicks.get(p.getUniqueId());
+            l.add(n != null ? n.real() : p.getName());
+        }
+        return l;
+    }
+
+    String nickOf(UUID id) {
+        Nick n = nicks.get(id);
+        return n == null ? null : n.nick();
+    }
+
+    /** The rank shown for someone nicked as a lower rank, or null. */
+    String shownRank(UUID id) {
+        Nick n = nicks.get(id);
+        return n == null ? null : n.rank();
+    }
+
     long since(UUID id) {
         Nick n = nicks.get(id);
         return n == null ? 0 : n.since();
     }
 
     boolean canNick(Player p) {
-        return p.hasPermission("jaceskins.nick") || Ranks.atLeast(p, plugin.getConfig().getString("ranks.nick"), plugin.getLogger());
+        if (p.hasPermission("jaceskins.nick")) return true;
+        String r = plugin.getConfig().getString("ranks.nick", "above-default");
+        return r.equalsIgnoreCase("above-default") ? Ranks.aboveDefault(p) : Ranks.atLeast(p, r, plugin.getLogger());
+    }
+
+    /** May show a lower rank than theirs while nicked. */
+    boolean fakeRank(Player p) {
+        return p.hasPermission("jaceskins.nick.rank") || Ranks.atLeast(p, plugin.getConfig().getString("ranks.lower-rank"), plugin.getLogger());
     }
 
     boolean secondAccount(Player p) {
@@ -105,8 +133,8 @@ final class Nicks implements Listener {
         boolean mayOthers = staff(s) || s.hasPermission("jaceskins.nick.others") || (self != null && others(self));
         if (a.length == 0) {
             Nick n = self == null ? null : nicks.get(self.getUniqueId());
-            Msg.send(s, "<gray>/nick <name> <dark_gray>|</dark_gray> /nick off" + (mayOthers ? " <dark_gray>|</dark_gray> /nick <player> <name> <dark_gray>|</dark_gray> /nick off <player>" : ""));
-            if (n != null) Msg.raw(s, "<gray>You're nicked as <white>" + n.nick() + "</white>" + (n.account() ? " (like a second account)" : "") + ".");
+            Msg.send(s, "<gray>/nick <name>" + (self != null && fakeRank(self) ? " [lower rank]" : "") + " <dark_gray>|</dark_gray> /nick off" + (mayOthers ? " <dark_gray>|</dark_gray> /nick <player> <name> [rank] <dark_gray>|</dark_gray> /nick off <player>" : ""));
+            if (n != null) Msg.raw(s, "<gray>You're nicked as <white>" + n.nick() + "</white>" + (n.rank() != null ? " with the rank " + n.rank() : "") + (n.account() ? " (like a second account)" : "") + ".");
             return;
         }
         if (a[0].equalsIgnoreCase("off") || a[0].equalsIgnoreCase("reset")) {
@@ -121,29 +149,27 @@ final class Nicks implements Listener {
             remove(s, self.getUniqueId());
             return;
         }
-        if (a.length >= 2) {
-            if (!mayOthers) { Msg.error(s, "You can only change your own nickname: /nick <name>"); return; }
-            Player t = online(a[0]);
-            if (t == null) { Msg.error(s, Msg.MM.escapeTags(a[0]) + " isn't online."); return; }
-            set(s, t, a[1]);
+        // /nick <player> <name> [rank]: someone else (real name), for staff and the console.
+        Player other = a.length >= 2 && mayOthers ? online(a[0]) : null;
+        if (other != null && !other.equals(self)) {
+            set(s, other, a[1], a.length >= 3 ? a[2] : null);
             return;
         }
-        if (self == null) { Msg.error(s, "Say who: /nick <player> <name>"); return; }
-        if (!canNick(self)) { Msg.error(s, "/nick is for MVP-Jace+ and higher."); return; }
-        set(s, self, a[0]);
+        if (self == null) { Msg.error(s, a.length >= 2 ? Msg.MM.escapeTags(a[0]) + " isn't online." : "Say who: /nick <player> <name>"); return; }
+        if (!canNick(self)) { Msg.error(s, "/nick is for ranked players (any rank above the default one)."); return; }
+        if (a.length >= 2 && !fakeRank(self)) { Msg.error(s, "Showing a lower rank is for MVP-Jace+ and higher. /nick <name>"); return; }
+        set(s, self, a[0], a.length >= 2 ? a[1] : null);
     }
 
     /** An online player by name or by nickname. */
     private Player online(String name) {
-        Player t = Bukkit.getPlayerExact(name);
-        if (t != null) return t;
-        for (Player p : Bukkit.getOnlinePlayers()) if (p.getName().equalsIgnoreCase(name)) return p;
         for (Map.Entry<UUID, Nick> en : nicks.entrySet()) {
             if (en.getValue().real().equalsIgnoreCase(name)) {
                 Player p = Bukkit.getPlayer(en.getKey());
                 if (p != null) return p;
             }
         }
+        for (Player p : Bukkit.getOnlinePlayers()) if (!nicks.containsKey(p.getUniqueId()) && p.getName().equalsIgnoreCase(name)) return p;
         return null;
     }
 
@@ -155,7 +181,7 @@ final class Nicks implements Listener {
         Player p = online(name);
         if (p != null) return p.getUniqueId();
         PlayerData d = JaceCore.get().data().findByName(name);
-        return d != null && d.nick != null ? d.id : null;
+        return d != null && d.nick != null ? d.id : null;  // a nickname from another plugin
     }
 
     private boolean taken(String nick, UUID by) {
@@ -167,7 +193,7 @@ final class Nicks implements Listener {
         return d != null && !d.id.equals(by);
     }
 
-    void set(CommandSender by, Player t, String nick) {
+    void set(CommandSender by, Player t, String nick, String rankWanted) {
         if (!NICK.matcher(nick).matches()) {
             Msg.error(by, "A nickname is 3 to 16 letters, numbers or _ (it's shown as your name everywhere).");
             return;
@@ -177,17 +203,29 @@ final class Nicks implements Listener {
         if (nick.equals(real)) { remove(by, t.getUniqueId()); return; }
         if (taken(nick, t.getUniqueId())) { Msg.error(by, "<white>" + nick + "</white> is someone else's name."); return; }
         PlayerData d = JaceCore.get().data().get(t);
+        String rank = null;
+        if (rankWanted != null) {
+            rank = Ranks.find(rankWanted);
+            if (rank == null || !Ranks.lowerThan(d).contains(rank)) {
+                Msg.error(by, "Pick a rank lower than " + (by.equals(t) ? "yours" : t.getName() + "'s") + ": " + String.join(", ", Ranks.lowerThan(d)));
+                return;
+            }
+        }
         boolean account = old != null ? old.account() : secondAccount(t);
-        Nick n = new Nick(nick, real, old != null ? old.since() : System.currentTimeMillis(), account, old != null ? old.muteBefore() : d.muteUntil);
+        Nick n = new Nick(nick, real, old != null ? old.since() : System.currentTimeMillis(), account, old != null ? old.muteBefore() : d.muteUntil, rank);
         nicks.put(t.getUniqueId(), n);
         save();
-        d.nick = nick;
-        d.changed();
+        if (d.nick != null) {  // Jace Core would show "real name" on hover; the name itself carries the nickname now
+            d.nick = null;
+            d.changed();
+        }
         applyName(t, nick);
         String note = account ? " <gray>(It's like a second account: a ban or mute you get while nicked goes away with /nick off.)" : "";
+        String shown = rank != null ? " <gray>Everyone sees the rank <white>" + rank + "</white>.</gray>" : "";
+        note = shown + note;
         if (by.equals(t)) Msg.ok(t, "Your name is <white>" + nick + "</white> now. <gray>(/nick off to go back)</gray>" + note);
         else {
-            Msg.ok(by, "<white>" + real + "</white> is called <white>" + nick + "</white> now.");
+            Msg.ok(by, "<white>" + real + "</white> is called <white>" + nick + "</white> now." + shown);
             Msg.ok(t, "Your name is <white>" + nick + "</white> now. <gray>(/nick off to go back)</gray>" + note);
         }
     }
@@ -208,7 +246,6 @@ final class Nicks implements Listener {
         save();
         List<String> lifted = new ArrayList<>();
         if (d != null) {
-            d.nick = null;
             if (n.account() && d.muteUntil != 0 && d.muteUntil != n.muteBefore()) {
                 d.muteUntil = 0;
                 d.muteReason = null;
@@ -235,7 +272,7 @@ final class Nicks implements Listener {
         try {
             ProfileBanList bans = Bukkit.getBanList(BanListType.PROFILE);
             PlayerProfile prof = Bukkit.createProfile(id, n.real());
-            BanEntry<org.bukkit.profile.PlayerProfile> e = bans.getBanEntry(prof);
+            var e = bans.getBanEntry(prof);
             if (e == null) return false;
             if (e.getCreated() != null && e.getCreated().getTime() < n.since() - 2000) return false;  // from before the nickname
             bans.pardon(prof);
@@ -248,15 +285,50 @@ final class Nicks implements Listener {
 
     /** Shows the name everywhere: the name above their head, the tab list, chat and messages that use their name. */
     private void applyName(Player p, String name) {
-        if (!p.getName().equals(name)) {
+        String was = p.getName();
+        if (!was.equals(name)) {
             PlayerProfile now = p.getPlayerProfile();
             PlayerProfile np = Bukkit.createProfile(p.getUniqueId(), name);
             np.setProperties(now.getProperties());
             p.setPlayerProfile(np);
+            renameInServer(p, was, name);
         }
         p.displayName(Component.text(name));
         p.playerListName(null);
         refresh(p);
+    }
+
+    private boolean renameWarned;
+
+    /**
+     * The server finds players by name (commands like /msg, /tp, @p and plugins asking for a player by name) in its
+     * own list, which still has the name they joined with. Move them to the new name there, so commands use it.
+     */
+    private void renameInServer(Player p, String from, String to) {
+        try {
+            Object server = Bukkit.getServer();
+            Object list = server.getClass().getMethod("getHandle").invoke(server);
+            java.lang.reflect.Field f = null;
+            for (Class<?> c = list.getClass(); c != null && f == null; c = c.getSuperclass()) {
+                try { f = c.getDeclaredField("playersByName"); } catch (NoSuchFieldException ignored) { }
+            }
+            if (f == null) throw new NoSuchFieldException("playersByName");
+            f.setAccessible(true);
+            @SuppressWarnings("unchecked") Map<String, Object> byName = (Map<String, Object>) f.get(list);
+            Object handle = p.getClass().getMethod("getHandle").invoke(p);
+            byName.remove(from.toLowerCase(Locale.ROOT), handle);
+            byName.put(to.toLowerCase(Locale.ROOT), handle);
+        } catch (Exception e) {
+            if (!renameWarned) plugin.getLogger().warning("Couldn't move nicknames into the server's player list (" + e + "); the name still shows everywhere, but a few commands may need the real name.");
+            renameWarned = true;
+        }
+    }
+
+    /** Puts the rank mask on the server's ranks (again, if a ranks plugin replaced it). */
+    void mask() {
+        com.jace.core.Hooks.Ranks r = Hooks.ranks;
+        if (r == null || r == Hooks.NO_RANKS || r instanceof RankMask) return;
+        Hooks.ranks = new RankMask(r, this::shownRank);
     }
 
     private static void refresh(Player p) {
@@ -275,14 +347,12 @@ final class Nicks implements Listener {
         Nick n = nicks.get(p.getUniqueId());
         if (n == null) return;
         if (!n.real().equals(p.getName())) {  // they changed their Minecraft name
-            n = new Nick(n.nick(), p.getName(), n.since(), n.account(), n.muteBefore());
+            n = new Nick(n.nick(), p.getName(), n.since(), n.account(), n.muteBefore(), n.rank());
             nicks.put(p.getUniqueId(), n);
             save();
         }
         Component msg = e.joinMessage();
         if (msg != null) e.joinMessage(msg.replaceText(TextReplacementConfig.builder().matchLiteral(p.getName()).replacement(n.nick()).build()));
-        PlayerData d = JaceCore.get().data().get(p);
-        if (!n.nick().equals(d.nick)) { d.nick = n.nick(); d.changed(); }
         String nick = n.nick();
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (p.isOnline() && nicks.containsKey(p.getUniqueId())) applyName(p, nick);
@@ -292,6 +362,8 @@ final class Nicks implements Listener {
     /** If another plugin (like a chat plugin) also has /nick, this one wins, so nicknames work the same everywhere. */
     @EventHandler
     public void onLoad(ServerLoadEvent e) {
+        mask();
+        Bukkit.getScheduler().runTaskTimer(plugin, this::mask, 400, 400);
         if (cmd == null || !plugin.getConfig().getBoolean("nick.take-over-command", true)) return;
         Map<String, Command> known = Bukkit.getCommandMap().getKnownCommands();
         for (String label : List.of("nick", "nickname")) {
@@ -317,7 +389,7 @@ final class Nicks implements Listener {
             ConfigurationSection s = sec.getConfigurationSection(k);
             if (s == null) continue;
             try {
-                nicks.put(UUID.fromString(k), new Nick(s.getString("nick"), s.getString("real"), s.getLong("since"), s.getBoolean("second-account"), s.getLong("mute-before")));
+                nicks.put(UUID.fromString(k), new Nick(s.getString("nick"), s.getString("real"), s.getLong("since"), s.getBoolean("second-account"), s.getLong("mute-before"), s.getString("rank")));
             } catch (IllegalArgumentException ignored) {
                 // not a player id
             }
@@ -334,6 +406,7 @@ final class Nicks implements Listener {
             y.set(k + ".since", n.since());
             y.set(k + ".second-account", n.account());
             y.set(k + ".mute-before", n.muteBefore());
+            y.set(k + ".rank", n.rank());
         }
         try {
             y.save(file);

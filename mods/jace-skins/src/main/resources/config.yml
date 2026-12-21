@@ -1,16 +1,21 @@
 # Jace Skins: /skin and /nick.
 #   /skin <player>   wear that player's skin       /skin reset   your own skin again
 #   /nick <name>     a new name everywhere          /nick off     your own name again
+#   /nick <name> <rank>   also show a lower rank
 # Skins come from Mojang, so the name has to be a real Java account (or someone online right now,
 # which also works for Bedrock players' skins).
 
 # Who can use what, by rank (that rank and every higher one). The names are your Jace ranks; if one
 # isn't found, the console says so and lists your ranks. The permissions in plugin.yml work too.
 ranks:
+  # /nick: a new name everywhere (chat, tab list, above your head, join/leave/death messages, commands like
+  # /msg and /tpa, tab completion). Nothing shows it's a nickname; only /nick itself uses real names.
+  # above-default = every rank except the default one.
+  nick: "above-default"
   # /skin, and the skin question after /nick
   skin: "MVP-Jace+"
-  # /nick: a new name in chat, the tab list, above your head, join/leave/death messages, /msg and so on
-  nick: "MVP-Jace+"
+  # /nick <name> <rank>: everyone sees a lower rank than your real one while you're nicked
+  lower-rank: "MVP-Jace+"
   # For this rank and up a nickname is like a second account: a ban or mute given while nicked belongs to
   # the nickname, and /nick off takes it away again (yourself in the game, or /nick off <player> from
   # staff of this rank and up, or the console). They can also nick other people (/nick <player> <name>).

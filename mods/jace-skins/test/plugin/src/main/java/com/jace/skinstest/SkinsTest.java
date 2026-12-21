@@ -1,6 +1,7 @@
 package com.jace.skinstest;
 
 import com.destroystokyo.paper.profile.ProfileProperty;
+import com.jace.core.Hooks;
 import com.jace.core.JaceCore;
 import com.jace.core.data.PlayerData;
 import io.papermc.paper.ban.BanListType;
@@ -39,8 +40,21 @@ public final class SkinsTest extends JavaPlugin implements Listener {
     private int passes;
     private int joins;
 
+    /** Stand-in ranks (the real server has Jace Ranks): default < MVP-Jace+ < Mod < Admin. */
+    static final List<String> RANKS = List.of("default", "MVP-Jace+", "Mod", "Admin");
+
     @Override
     public void onEnable() {
+        Hooks.ranks = new Hooks.Ranks() {
+            String r(PlayerData d) { return d == null || d.rank == null || !RANKS.contains(d.rank) ? "default" : d.rank; }
+            @Override public Component prefix(PlayerData d) { return Component.text("[" + r(d) + "] "); }
+            @Override public String nameColor(PlayerData d) { return "<white>"; }
+            @Override public String rankName(PlayerData d) { return r(d); }
+            @Override public int weight(PlayerData d) { return RANKS.indexOf(r(d)) * 10; }
+            @Override public boolean full(PlayerData d) { return false; }
+            @Override public int maxHomes(PlayerData d) { return 1; }
+            @Override public List<String> names() { return RANKS; }
+        };
         getServer().getPluginManager().registerEvents(this, this);
         Bukkit.getPluginManager().getPlugin("JaceSkins").getLogger().addHandler(new Handler() {
             @Override public void publish(LogRecord r) { if (r.getMessage() != null && r.getMessage().startsWith("Asked")) asks.add(r.getMessage()); }
@@ -76,7 +90,8 @@ public final class SkinsTest extends JavaPlugin implements Listener {
     private PlayerData data(Player p) { return JaceCore.get().data().get(p); }
 
     private void first(Player p) {
-        p.setOp(true);
+        // Not an op: everything comes from the rank, like on the real server.
+        data(p).rank = "Admin";
         at(40, () -> say(p, "/skin Notch"));
         at(200, () -> {
             check(wearing(p, "Notch"), "/skin Notch puts Notch's skin on (" + who(p) + ")");
@@ -87,8 +102,9 @@ public final class SkinsTest extends JavaPlugin implements Listener {
         at(260, () -> {
             check(asks.size() == 1 && asks.get(0).contains("JaceTester"), "/nick CoolGuy asks about a new skin (" + asks + ")");
             check(p.getName().equals("CoolGuy"), "/nick CoolGuy changes the name itself (above their head, tab list, messages): " + p.getName());
-            check("CoolGuy".equals(data(p).nick), "Jace Core has the nickname, for chat and Jace plugins (" + data(p).nick + ")");
-            check(plain(p.displayName()).contains("CoolGuy"), "the display name shows the nickname (" + plain(p.displayName()) + ")");
+            check(plain(p.displayName()).equals("CoolGuy"), "the display name is just the nickname (" + plain(p.displayName()) + ")");
+            check(Hooks.name(p).hoverEvent() == null && data(p).nick == null, "nothing shows it's a nickname (no real name on hover)");
+            check(Bukkit.getPlayerExact("CoolGuy") == p && Bukkit.getPlayerExact("JaceTester") == null, "commands find them by the nickname, not the real name");
             check(wearing(p, "Notch"), "the skin stays when the name changes (" + who(p) + ")");
             check(!decoyRan, "Jace Skins' /nick ran, not the other plugin's");
         });
@@ -97,7 +113,7 @@ public final class SkinsTest extends JavaPlugin implements Listener {
         at(340, () -> say(p, "/nick off"));
         at(380, () -> {
             check(asks.size() == 1, "/nick off doesn't ask (" + asks.size() + " asks)");
-            check(p.getName().equals("JaceTester") && data(p).nick == null, "/nick off gives their own name back (" + p.getName() + ", " + data(p).nick + ")");
+            check(p.getName().equals("JaceTester") && Bukkit.getPlayerExact("JaceTester") == p, "/nick off gives their own name back (" + p.getName() + ")");
         });
         at(400, () -> say(p, "/nick jeb_"));
         at(440, () -> check(asks.size() == 2 && asks.get(1).contains("offered jeb_"), "/nick jeb_ asks and offers jeb_'s skin (" + (asks.size() > 1 ? asks.get(1) : "no ask") + ")"));
@@ -138,10 +154,19 @@ public final class SkinsTest extends JavaPlugin implements Listener {
         });
         at(960, () -> say(p, "/skin zzqxnotarealname"));
         at(1100, () -> check(who(p).equals("own skin") && p.isOnline(), "a name nobody has changes nothing (" + who(p) + ")"));
+        // The default rank can't /nick.
+        at(1102, () -> data(p).rank = "default");
+        at(1104, () -> say(p, "/nick Nope"));
+        at(1110, () -> { check(p.getName().equals("JaceTester"), "the default rank can't use /nick (" + p.getName() + ")"); data(p).rank = "Admin"; });
+        // A rank that isn't lower than theirs isn't allowed.
+        at(1112, () -> say(p, "/nick Sneaky Admin"));
+        at(1118, () -> check(p.getName().equals("JaceTester"), "/nick with their own rank (not lower) is refused (" + p.getName() + ")"));
         at(1120, () -> say(p, "/skin Notch"));
-        at(1140, () -> say(p, "/nick Rejoiner"));
+        at(1140, () -> say(p, "/nick Rejoiner mvp-jace+"));
         at(1260, () -> {
             check(wearing(p, "Notch") && p.getName().equals("Rejoiner"), "Notch's skin and the name Rejoiner before leaving (" + who(p) + ", " + p.getName() + ")");
+            check(plain(Hooks.ranks.prefix(data(p))).equals("[MVP-Jace+] "), "nicked as MVP-Jace+, everyone sees that rank (" + plain(Hooks.ranks.prefix(data(p))) + ")");
+            check(Hooks.ranks.weight(data(p)) == 30, "but they keep what their real rank can do (weight " + Hooks.ranks.weight(data(p)) + ")");
             getLogger().info("SKINTEST FIRST JOIN DONE");
         });
     }
@@ -151,6 +176,7 @@ public final class SkinsTest extends JavaPlugin implements Listener {
         at(60, () -> {
             check(wearing(p, "Notch") && p.isOnline(), "joining again: still Notch's skin a few seconds later (" + who(p) + ")");
             check(p.getName().equals("Rejoiner"), "joining again: still called Rejoiner (" + p.getName() + ")");
+            check(plain(Hooks.ranks.prefix(data(p))).equals("[MVP-Jace+] "), "joining again: still shown as MVP-Jace+");
             check("JaceTester".equals(data(p).name), "Jace Core still knows their real name (" + data(p).name + ")");
             getLogger().info("SKINTEST DONE " + passes + " passed, " + fails.size() + " failed" + (fails.isEmpty() ? "" : ": " + fails));
         });
