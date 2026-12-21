@@ -9,10 +9,10 @@
 		"sources": "https://github.com/okjace/jace-oneclient"
 	},
 	"license": "GPL-3.0-or-later",
-	"icon": "assets/jace_real_menus/icon.png",
+	"icon": "assets/jace_real_menus_2/icon.png",
 	"environment": "client",
 	"entrypoints": {
-		"client": ["company.jace.menus.RealMenus"]
+		"client": ["company.jace.servermenus.RealMenus"]
 	},
 	"depends": {
 		"fabricloader": ">=0.20.1",

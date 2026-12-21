@@ -40,11 +40,12 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb imagemagick libgl1-mesa-dri libglx-mesa0 mesa-utils mesa-vulkan-drivers libvulkan1 vulkan-tools x11-utils >/dev/null
-      - name: Build Jace Real Menus (every version), the mod and the plugin
+      - name: Build Jace Real Menus (every version), Jace Menus, the mod and the plugin
         run: |
-          chmod +x ./gradlew ../jace-real-menus/gradlew
+          chmod +x ./gradlew ../jace-real-menus/gradlew ../jace-menus/gradlew
           for attempt in 1 2 3; do
-            (cd ../jace-real-menus && ./gradlew build --no-daemon) && ./gradlew build -Pmc=$MC --no-daemon \
+            (cd ../jace-real-menus && ./gradlew build --no-daemon) && (cd ../jace-menus && ./gradlew build -Pmc=$MC --no-daemon) \
+              && ./gradlew build -Pmc=$MC --no-daemon \
               && ./gradlew -p server-plugin build --no-daemon && exit 0
             sleep $((attempt * 45))
           done
@@ -168,9 +169,9 @@ jobs:
           # a fresh game would stop on Minecraft's first-run accessibility screen
           printf 'onboardAccessibility:false\nskipMultiplayerWarning:true\njoinedFirstServer:true\ntutorialStep:none\n' > e2e/run/options.txt
           cp e2e/build/hotwire/*.jar e2e/run/mods/
-          # Jace Real Menus as if the player installed it when the server offered it before, next to
-          # the 1.0 a player installed earlier (as Jace has), which the new one sets aside
-          cp $(ls ../jace-real-menus/versions/$MC/build/libs/jace-real-menus-*.jar | grep -v sources) e2e/run/mods/
+          # The game as Jace has it: Jace Menus from OneClient, and Jace Real Menus 1.0 from before.
+          # The server offers Jace Real Menus 1.1, which goes in through Hotwire while the game runs.
+          cp $(ls ../jace-menus/versions/$MC/build/libs/jace-menus-*.jar | grep -v sources) e2e/run/mods/
           ( while true; do import -window root /tmp/shots/$(date +%H%M%S).png 2>/dev/null; sleep 3; done ) &
           cp e2e/fixtures/jace-real-menus-1.0.0+$MC.jar e2e/run/mods/
           ./gradlew -p e2e runClient -Pmc=$MC -PserverModsJar=$SERVER_MODS_JAR --no-daemon > /tmp/client.log 2>&1 &

@@ -1,4 +1,4 @@
-package company.jace.menus;
+package company.jace.servermenus;
 
 import java.util.List;
 

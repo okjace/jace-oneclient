@@ -386,7 +386,7 @@ public final class E2eDriver implements ClientModInitializer {
 	}
 
 	private static boolean isMenu(Screen s) {
-		return s != null && s.getClass().getName().endsWith("company.jace.menus.MenuScreen");
+		return s != null && s.getClass().getName().endsWith("company.jace.servermenus.MenuScreen");
 	}
 
 	@SuppressWarnings("unchecked")
@@ -453,8 +453,8 @@ public final class E2eDriver implements ClientModInitializer {
 		if (FabricLoader.getInstance().isModLoaded("jace_real_menus_2")) {
 			Session.ModState real = mod("jace-real-menus");
 			note("Jace Real Menus offered: " + (real != null) + (real != null ? ", state " + real.state : ""));
-			if (real == null || real.state != Session.State.ALREADY) {
-				note("FAIL: Jace Real Menus should be offered, and known as already in the game");
+			if (real == null || real.state != Session.State.ALREADY && real.state != Session.State.INSTALLED) {
+				note("FAIL: Jace Real Menus should be offered, and go in (or be known as already in the game)");
 				ok = false;
 			}
 			if (!menuSeen || !tabsSeen || !gamesSeen || !menuClicked || !mapsSeen || !asChest) {
@@ -462,6 +462,10 @@ public final class E2eDriver implements ClientModInitializer {
 						+ menuClicked + ", maps " + mapsSeen + ", shown as chest " + asChest);
 				ok = false;
 			}
+		}
+		else if (mod("jace-real-menus") != null) {
+			note("FAIL: Jace Real Menus was offered (state " + mod("jace-real-menus").state + ") but isn't in the game");
+			ok = false;
 		}
 		Session.ModState test = mod(TESTMOD);
 		if (test == null) {
