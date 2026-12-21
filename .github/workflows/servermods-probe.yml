@@ -42,6 +42,18 @@ jobs:
             curl -sf "$(curl -sf "$meta" | jq -r .downloads.client.url)" -o client-$v.jar
             echo "== $v version.json"; unzip -p client-$v.jar version.json
           done
+          echo "== textures Jace's pack draws its menus with"
+          for v in 26.3 26.4; do
+            for t in gui/container/generic_54.png gui/sprites/container/slot.png gui/sprites/widget/button.png gui/sprites/widget/button_highlighted.png gui/sprites/widget/button_disabled.png gui/sprites/container/slot_highlight_back.png gui/sprites/container/slot_highlight_front.png; do
+              f=assets/minecraft/textures/$t
+              if unzip -p client-$v.jar $f > /tmp/t.png 2>/dev/null && [ -s /tmp/t.png ]; then
+                echo "$v $t $(python3 -c "import struct;d=open('/tmp/t.png','rb').read();print('%dx%d'%struct.unpack('>II',d[16:24]))") $(md5sum < /tmp/t.png | cut -c1-8) mcmeta:$(unzip -p client-$v.jar $f.mcmeta 2>/dev/null | tr -d '\n ' | head -c 200)"
+              else echo "$v $t MISSING"; fi
+            done
+            echo "$v container textures:"; unzip -l client-$v.jar 'assets/minecraft/textures/gui/container/*' | awk '{print $4}' | grep png | tr '\n' ' '; echo
+            echo "$v container.inventory in en_us: $(unzip -p client-$v.jar assets/minecraft/lang/en_us.json | grep -c '"container.inventory"')"
+          done
+          for v in 26.3 26.4; do echo "IMG-BEGIN $v-generic_54"; unzip -p client-$v.jar assets/minecraft/textures/gui/container/generic_54.png | base64 -w0; echo; echo "IMG-END"; done
           j=client-26.4.jar
           for c in net.minecraft.client.gui.GuiGraphicsExtractor \
                    net.minecraft.client.gui.screens.inventory.AbstractContainerScreen \
