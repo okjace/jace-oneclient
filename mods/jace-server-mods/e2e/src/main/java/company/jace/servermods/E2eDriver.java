@@ -243,7 +243,7 @@ public final class E2eDriver implements ClientModInitializer {
 				if (!held()) return;
 				note("screen at the end: " + screenName());
 				note("restart asked for: " + Session.restartFor());
-				if (!FabricLoader.getInstance().isModLoaded("jace_real_menus_2")) {
+				if (!FabricLoader.getInstance().isModLoaded("jace_real_menus_3")) {
 					note("Jace Real Menus isn't in this game, so no menu test");
 					check();
 					return;
@@ -270,7 +270,8 @@ public final class E2eDriver implements ClientModInitializer {
 					if (!tabsSeen) note("FAIL: the categories (Games, Store open, Maps with its tooltip hidden) aren't tabs");
 					// 1.0 is set aside when the game closes; the test checks the mods folder after that
 					note("Jace Real Menus 1.0 still loaded for this session: "
-							+ FabricLoader.getInstance().isModLoaded("jace_real_menus"));
+							+ FabricLoader.getInstance().isModLoaded("jace_real_menus")
+							+ "; 1.1.0: " + FabricLoader.getInstance().isModLoaded("jace_real_menus_2"));
 					to(7);
 				} else if (s != null && s.getClass().getName().endsWith("ContainerScreen") && ticks - since > 20 * 5) {
 					note("FAIL: the preview menu stayed a chest (" + s.getClass().getName() + ")");
@@ -450,7 +451,7 @@ public final class E2eDriver implements ClientModInitializer {
 
 	private void check() {
 		boolean ok = true;
-		if (FabricLoader.getInstance().isModLoaded("jace_real_menus_2")) {
+		if (FabricLoader.getInstance().isModLoaded("jace_real_menus_3")) {
 			Session.ModState real = mod("jace-real-menus");
 			note("Jace Real Menus offered: " + (real != null) + (real != null ? ", state " + real.state : ""));
 			if (real == null || real.state != Session.State.ALREADY && real.state != Session.State.INSTALLED) {

@@ -74,8 +74,12 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 	static final String CHANNEL = "jace:mods";
 	/** Jace Real Menus' channel: the game says hello, the plugin says which windows are menus. */
 	static final String MENUS = "jace:menus";
-	/** Jace Real Menus 1.1 and later talk here, so a 1.0 left in the same game hears nothing. */
-	static final String REAL_MENUS = "jace:real_menus";
+	/**
+	 * Jace Real Menus 1.1.1 and later talk here, so a 1.0 or 1.1.0 left in the same game hears
+	 * nothing. (1.1.0 talked on jace:real_menus, which nothing answers now: its code had the same
+	 * names as OneClient's Jace Menus, and could crash the game next to it.)
+	 */
+	static final String REAL_MENUS = "jace:real_menus_3";
 	static final String REAL_MENUS_ID = "jace-real-menus";
 	static final int PROTOCOL = 1;
 	static final byte JSON = 1;
@@ -594,7 +598,7 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 				list.add(new ServerMod(REAL_MENUS_ID, "Jace Real Menus",
 						"Shows this server's menus (the store, map picker and the rest) as real menus instead of chest"
 						+ " windows. Clicking works the same, and you can switch any menu back to the chest.",
-						m.group(1), out, null, sha256(out), Files.size(out), "jace_real_menus_2"));
+						m.group(1), out, null, sha256(out), Files.size(out), "jace_real_menus_3"));
 				catalog.put(minecraft, list);
 				added++;
 			}

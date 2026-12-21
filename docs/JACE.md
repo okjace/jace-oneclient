@@ -360,9 +360,13 @@ menu with Games, Store and Maps tabs, to see the difference.
 
 How it talks: plugin channel `jace:mods`; the messages are described in
 `mods/jace-server-mods/src/main/java/company/jace/servermods/Net.java`. Real menus use
-`jace:real_menus` (`mods/jace-real-menus/.../RealMenus.java`); 1.0 used `jace:menus` and the mod
-id `jace_real_menus`, so 1.1 (`jace_real_menus_2`) can be offered over it, and it sets the 1.0 jar
-aside when the game closes. Players without the mods never hear
+`jace:real_menus_3` (`mods/jace-real-menus/.../RealMenus.java`, package `company.jace.servermenus`).
+1.0 used `jace:menus` and the mod id `jace_real_menus`; 1.1.0 used `jace:real_menus` and
+`jace_real_menus_2`, and its package was `company.jace.menus`, the same as Jace Menus', which
+crashed the game next to it. Each version has its own id, channel and package, so 1.1.1
+(`jace_real_menus_3`) can be added through Hotwire next to either, and it sets their jars aside
+when the game closes. Jace Menus' navy inventory leaves a window alone when its title has
+resource-pack characters (U+E000 to U+F8FF), so a server's pack-drawn layout looks as designed. Players without the mods never hear
 about any of it.
 
 ## Other things a fork must not ship

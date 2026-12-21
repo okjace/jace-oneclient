@@ -29,8 +29,9 @@ import net.minecraft.resources.Identifier;
  * menus on the plugin channel jace:menus, so a real chest, barrel or backpack stays a chest. It's
  * offered by the server through Jace Server Mods and only does anything next to it.
  *
- * This version talks on jace:real_menus (1.0 used jace:menus, and can still be in the game this
- * session: on its own channel, it hears nothing from a server that knows this one is here).
+ * This version talks on jace:real_menus_3. 1.0 used jace:menus and 1.1.0 used jace:real_menus,
+ * and either can still be in the game this session: on its own channel, an older one hears
+ * nothing from a server that knows this one is here.
  * Messages are a byte 1 then a JSON object in UTF-8, with a "type":
  *   game to server: "hello" (protocol, mod): this game shows real menus.
  *   server to game: "window" (title): the window the server opens next is a menu.
@@ -41,9 +42,12 @@ import net.minecraft.resources.Identifier;
  * plugins do to change a menu's title or background.
  */
 public final class RealMenus implements ClientModInitializer {
-	public static final String ID = "jace_real_menus_2";
-	/** The first Jace Real Menus (1.0), which this one takes over from. */
-	private static final String FIRST = "jace_real_menus";
+	public static final String ID = "jace_real_menus_3";
+	/**
+	 * The earlier Jace Real Menus this one takes over from: 1.0, and 1.1.0, whose code had the
+	 * same names as OneClient's Jace Menus and could crash the game next to it.
+	 */
+	private static final String[] EARLIER = {"jace_real_menus", "jace_real_menus_2"};
 	public static final Logger LOG = LoggerFactory.getLogger("Jace Real Menus");
 	static final int PROTOCOL = 2;
 	/** How long a "menu" note waits for its window, in milliseconds. */
@@ -61,7 +65,7 @@ public final class RealMenus implements ClientModInitializer {
 	private static Screen asked;
 
 	record Raw(byte[] data) implements CustomPacketPayload {
-		static final Type<Raw> TYPE = new Type<>(Identifier.fromNamespaceAndPath("jace", "real_menus"));
+		static final Type<Raw> TYPE = new Type<>(Identifier.fromNamespaceAndPath("jace", "real_menus_3"));
 		static final StreamCodec<FriendlyByteBuf, Raw> CODEC = StreamCodec.of(
 				(buf, raw) -> buf.writeBytes(raw.data()),
 				buf -> {
@@ -84,17 +88,19 @@ public final class RealMenus implements ClientModInitializer {
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(RealMenus::hello));
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(RealMenus::reset));
 		ClientTickEvents.END_CLIENT_TICK.register(client -> tick());
-		// set 1.0 aside only when the game closes: its jar is still being read while the game starts
-		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> retireFirst());
+		// set the earlier versions aside only when the game closes: their jars are still being read while the game starts
+		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+			for (String id : EARLIER) retire(id);
+		});
 	}
 
 	/**
-	 * Jace Real Menus 1.0 had another mod id, so it can still be in the game next to this one.
-	 * Its jar is set aside (renamed, not deleted) when the game closes, so it doesn't load at the
-	 * next start; until then the server talks to this one only, so the old one does nothing.
+	 * The earlier versions had other mod ids, so they can still be in the game next to this one.
+	 * Their jars are set aside (renamed, not deleted) when the game closes, so they don't load at
+	 * the next start; until then the server talks to this one only, so the old ones do nothing.
 	 */
-	private static void retireFirst() {
-		FabricLoader.getInstance().getModContainer(FIRST).ifPresent(old -> {
+	private static void retire(String id) {
+		FabricLoader.getInstance().getModContainer(id).ifPresent(old -> {
 			java.util.List<java.nio.file.Path> paths;
 			try {
 				paths = old.getOrigin().getPaths();
@@ -106,9 +112,9 @@ public final class RealMenus implements ClientModInitializer {
 				java.nio.file.Path aside = jar.resolveSibling(jar.getFileName() + ".replaced");
 				try {
 					java.nio.file.Files.move(jar, aside, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-					LOG.info("Set Jace Real Menus 1.0 aside ({}): this version replaces it", aside.getFileName());
+					LOG.info("Set {} aside ({}): this version replaces it", old.getMetadata().getName() + " " + old.getMetadata().getVersion(), aside.getFileName());
 				} catch (java.io.IOException | RuntimeException e) {
-					LOG.warn("Couldn't set Jace Real Menus 1.0 aside ({}); remove {} from the mods folder", e.toString(), jar);
+					LOG.warn("Couldn't set {} aside ({}); remove {} from the mods folder", id, e.toString(), jar);
 				}
 			}
 		});

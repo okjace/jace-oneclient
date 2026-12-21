@@ -71,7 +71,28 @@ public abstract class DarkUiMixin {
 	}
 
 	private static boolean dark() {
-		return MenuConfig.get().customLooks && MenuConfig.get().darkInventory;
+		return MenuConfig.get().customLooks && MenuConfig.get().darkInventory && !packLayout();
+	}
+
+	private static net.minecraft.client.gui.screens.Screen lastScreen;
+	private static net.minecraft.network.chat.Component lastTitle;
+	private static boolean lastLayout;
+
+	/**
+	 * A server menu laid out by its resource pack: the pack draws its own panels and buttons from
+	 * the window's title (in the pack's own font characters, U+E000 to U+F8FF), matched to the
+	 * chest picture as Minecraft draws it. Turning that chest navy would leave the pack's pieces
+	 * light on dark, so these windows keep Minecraft's look.
+	 */
+	private static boolean packLayout() {
+		if (!(Mc.screen() instanceof AbstractContainerScreen<?> screen)) return false;
+		net.minecraft.network.chat.Component title = screen.getTitle();
+		if (screen != lastScreen || title != lastTitle) {
+			lastScreen = screen;
+			lastTitle = title;
+			lastLayout = title.getString().chars().anyMatch(c -> c >= 0xE000 && c <= 0xF8FF);
+		}
+		return lastLayout;
 	}
 	//#endif
 }
