@@ -32,6 +32,9 @@ jobs:
           sha1sum pack.zip || true
           unzip -l pack.zip | head -60 || true
           echo "== pack.mcmeta"; unzip -p pack.zip pack.mcmeta || true
+          echo "== the panel's pack page"; curl -s -m 20 https://mcplay.jace.company:25568/pack/ | head -c 2000; echo
+          curl -s -m 20 https://mcplay.jace.company:25568/ | head -c 3000; echo
+          echo "PACK-BEGIN"; base64 -w 76 pack.zip; echo "PACK-END"
       - name: Minecraft 26.3 and 26.4 client classes
         run: |
           for v in 26.3 26.4; do
