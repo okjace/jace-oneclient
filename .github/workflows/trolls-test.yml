@@ -59,12 +59,12 @@ jobs:
           echo "PROTOCOL=$(unzip -p /tmp/gen/vanilla.jar version.json | jq .protocol_version)" >> $GITHUB_ENV
           cd /tmp/gen && java -DbundlerMainClass=net.minecraft.data.Main -jar vanilla.jar --reports --output /tmp/gen/out > /dev/null
           ls -l /tmp/gen/out/reports/packets.json
-      - name: How 26.3 writes the teleport packets
+      - name: How 26.3 writes the teleport and move packets
         continue-on-error: true
         run: |
           j=$(ls /tmp/gen/versions/*/*.jar | head -1); echo "$j"
-          for c in net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket net.minecraft.world.entity.PositionMoveRotation; do
-            javap -p -c -cp "$j" $c | grep -E 'class|STREAM_CODEC|write|read|invoke' | head -40
+          for c in net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket 'net.minecraft.network.protocol.game.ServerboundMovePlayerPacket$PosRot' net.minecraft.network.protocol.game.ServerboundMovePlayerPacket; do
+            echo "=== $c"; javap -p -c -cp "$j" "$c" | sed -n '/^  [a-z].*;$/p;/static {}/,$p' | grep -vE 'invokedynamic|astore|aload|return|^$' | head -60
           done
       - name: Set up the server
         run: |
