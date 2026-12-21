@@ -74,6 +74,16 @@ public final class SkinsTest extends JavaPlugin implements Listener {
         return true;
     }
 
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onTyped(org.bukkit.event.player.PlayerCommandPreprocessEvent e) {
+        getLogger().info("SKINTEST the server got the command " + e.getMessage());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onChat(io.papermc.paper.event.player.AsyncChatEvent e) {
+        getLogger().info("SKINTEST chat event (" + (e.isCancelled() ? "kept out of chat" : "shown in chat") + ")");
+    }
+
     @EventHandler
     public void onNickRemoved(com.jace.skins.NickRemovedEvent e) {
         removed.add(e.getNick() + (e.isSecondAccount() ? " (second account)" : ""));
@@ -185,7 +195,15 @@ public final class SkinsTest extends JavaPlugin implements Listener {
     private void say(Player p, String text) {
         if (!p.isOnline()) { check(false, "still online to say " + text); return; }
         getLogger().info("SKINTEST says: " + text);
-        p.chat(text);
+        if (text.startsWith("/")) {
+            // The stand-in player types it, like the game sends a typed command.
+            try {
+                Files.writeString(new File("say.txt").toPath(), text + "\n", StandardCharsets.UTF_8,
+                        java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+            } catch (Exception e) {
+                check(false, "could write the command for the stand-in player: " + e);
+            }
+        } else p.chat(text);
     }
 
     private static String plain(Component c) { return c == null ? "" : PlainTextComponentSerializer.plainText().serialize(c); }

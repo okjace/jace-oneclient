@@ -81,16 +81,17 @@ jobs:
         timeout-minutes: 5
         run: |
           python3 mods/jace-skins/test/fake_player.py --packets /tmp/gen/out/reports/packets.json \
-            --protocol $PROTOCOL --seconds 80 | tail -8 | tee /tmp/player1.log || true
+            --protocol $PROTOCOL --seconds 80 --say-file /tmp/srv/say.txt | tail -8 | tee /tmp/player1.log || true
           sleep 3
           python3 mods/jace-skins/test/fake_player.py --packets /tmp/gen/out/reports/packets.json \
-            --protocol $PROTOCOL --seconds 12 | tail -8 | tee /tmp/player2.log || true
+            --protocol $PROTOCOL --seconds 12 --say-file /tmp/srv/say.txt | tail -8 | tee /tmp/player2.log || true
           sleep 2
       - name: Results
         if: always()
         run: |
           grep -E 'SKINTEST|JaceSkins\]' /tmp/server.log || echo "no test lines"
           grep -i 'kick\|exception\|error\|lost connection\|floodgate' /tmp/server.log | grep -v SKINTEST | tail -60 || true
+          echo "== last server lines =="; grep -v "SKINTEST" /tmp/server.log | tail -40
           grep -q 'SKINTEST DONE [0-9]* passed, 0 failed' /tmp/server.log
       - name: The jar, as text (for copying it out of the log)
         if: always()

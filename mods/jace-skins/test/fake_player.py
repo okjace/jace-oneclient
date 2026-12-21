@@ -27,6 +27,7 @@ def main():
     ap.add_argument("--log", help="the server log, to line up Freeze with the packet counts")
     ap.add_argument("--out", help="write the per-second counts here as JSON")
     ap.add_argument("--late-compression", action="store_true", help="for 26.4 and newer")
+    ap.add_argument("--say-file", help="commands to type: each new line starting with / is sent like the game sends a typed command")
     a = ap.parse_args()
     ids = json.load(open(a.packets))
 
@@ -114,6 +115,7 @@ def main():
     deadline = time.time() + a.seconds
     tick = 0
     next_tick = time.time()
+    said = os.path.getsize(a.say_file) if a.say_file and os.path.exists(a.say_file) else 0
     # One loop is one game tick (50 ms). Since 26.3 the server allows one position per tick, and
     # the game ends every tick with client_tick_end. A teleport is answered on the next tick with
     # accept_teleportation, which carries the position, so that tick sends no move of its own.
@@ -135,14 +137,23 @@ def main():
                     print("teleport", tid, state["pos"], flush=True)
                 send("minecraft:accept_teleportation", varint(tid) + struct.pack(">dddff", *state["pos"], state["yaw"], state["pitch"]))
                 state.setdefault("load_at", time.time() + 2)
-            elif state["pos"] is not None and state.get("loaded"):
+            if a.say_file and state.get("loaded") and os.path.exists(a.say_file) and os.path.getsize(a.say_file) > said:
+                with open(a.say_file) as fh:
+                    fh.seek(said)
+                    new = fh.read()
+                said += len(new.encode())
+                for line in new.splitlines():
+                    if line.startswith("/"):
+                        print("typed", line, flush=True)
+                        send("minecraft:chat_command", string(line[1:]))
+            if tp is None and state["pos"] is not None and state.get("loaded"):
                 tick += 1
                 # Walk 0.2 blocks a tick (normal walking speed), 20 ticks one way and 20 back.
                 x, y, z = state["pos"]
                 step = 0.2 if (tick // 20) % 2 == 0 else -0.2
                 state["pos"] = (x + step, y, z)
                 send("minecraft:move_player_pos_rot", move_body())
-            elif state["pos"] is not None and time.time() >= state.get("load_at", 1e18):
+            elif tp is None and state["pos"] is not None and time.time() >= state.get("load_at", 1e18):
                 state["loaded"] = True
                 send("minecraft:player_loaded")
             send("minecraft:client_tick_end")
