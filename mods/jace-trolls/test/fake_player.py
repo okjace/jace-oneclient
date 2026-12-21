@@ -25,6 +25,7 @@ def main():
     ap.add_argument("--seconds", type=int, default=90)
     ap.add_argument("--log", help="the server log, to line up Freeze with the packet counts")
     ap.add_argument("--out", help="write the per-second counts here as JSON")
+    ap.add_argument("--late-compression", action="store_true", help="for 26.4 and newer")
     a = ap.parse_args()
     ids = json.load(open(a.packets))
 
@@ -57,7 +58,10 @@ def main():
                 except socket.timeout:
                     continue
                 if name in ("minecraft:login_compression", "minecraft:setup_compression"):
+                    # 26.3 turns compression on at once (newer versions wait for login_acknowledged)
                     pending[0] = b.varint()
+                    if not a.late_compression:
+                        c.threshold = pending[0]
                 elif name == "minecraft:login_finished":
                     send("minecraft:login_acknowledged", b"", False)
                     c.threshold = pending[0]
