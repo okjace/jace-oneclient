@@ -1,0 +1,14 @@
+name: JaceTrolls
+version: '${version}'
+main: com.jace.trolls.JaceTrolls
+api-version: '26.3'
+author: Claude for Jace Server
+description: 60 harmless-in-the-end trolls for Admins and higher (/trolls). Everything can be undone with /trolls stop.
+depend: [JaceCore, JaceWorlds]
+permissions:
+  jacetrolls.use:
+    description: Use /trolls on lower ranks (and on anyone with troll protection off).
+    default: op
+  jacetrolls.full:
+    description: Troll anyone with a lower rank too (staff). Without it, /trolls only works on people with troll protection off.
+    default: op

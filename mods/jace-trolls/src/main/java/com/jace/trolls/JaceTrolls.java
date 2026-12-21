@@ -1,0 +1,588 @@
+package com.jace.trolls;
+
+import com.jace.core.Hooks;
+import com.jace.core.JaceCore;
+import com.jace.core.Msg;
+import com.jace.core.Settings;
+import com.jace.core.commands.JCmd;
+import com.jace.worlds.Menu;
+import io.papermc.paper.event.player.AsyncChatEvent;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import net.kyori.adventure.title.Title;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.block.Block;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.FallingBlock;
+import org.bukkit.entity.Item;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.TNTPrimed;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerItemHeldEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.meta.SkullMeta;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.NamespacedKey;
+import org.bukkit.util.Vector;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.BiConsumer;
+
+/**
+ * Jace Trolls (/trolls): Admins and higher troll lower ranks. Every troll ends by itself and
+ * {@code /trolls stop <player>} undoes everything right away: items come back, sizes reset, and so on.
+ */
+public final class JaceTrolls extends JavaPlugin implements Listener {
+
+    enum Kind {
+        MOVE("Movement", Material.FEATHER, "<aqua>"),
+        SCARE("Scares & world", Material.CREEPER_HEAD, "<green>"),
+        SCREEN("Fake screens & chat", Material.PAPER, "<yellow>"),
+        ITEMS("Inventory & items", Material.CHEST, "<gold>");
+        final String nice, color; final Material icon;
+        Kind(String nice, Material icon, String color) { this.nice = nice; this.icon = icon; this.color = color; }
+    }
+
+    record Troll(String id, String name, Kind kind, Material icon, String about, BiConsumer<Active, Player> run) {}
+
+    /** Everything a troll did to one player, so it can be undone. */
+    final class Active {
+        final UUID target;
+        final List<Runnable> undo = new ArrayList<>();
+        final List<BukkitTask> tasks = new ArrayList<>();
+        final Set<String> flags = new HashSet<>();
+        final List<UUID> spawned = new ArrayList<>();
+        Active(UUID target) { this.target = target; }
+
+        void later(long ticks, Runnable r) { tasks.add(Bukkit.getScheduler().runTaskLater(JaceTrolls.this, r, ticks)); }
+
+        /** Runs every {@code period} ticks, {@code times} times. */
+        void repeat(long period, int times, java.util.function.IntConsumer r) {
+            int[] n = {0};
+            BukkitTask[] t = new BukkitTask[1];
+            t[0] = Bukkit.getScheduler().runTaskTimer(JaceTrolls.this, () -> {
+                Player p = Bukkit.getPlayer(target);
+                if (p == null || n[0] >= times) { t[0].cancel(); return; }
+                r.accept(n[0]++);
+            }, 0L, period);
+            tasks.add(t[0]);
+        }
+
+        /** A flag the listeners look at, on for a while. */
+        void flag(String f, long ticks) {
+            flags.add(f);
+            later(ticks, () -> flags.remove(f));
+        }
+
+        /** Remember how to undo this, and undo it by itself after {@code ticks}. */
+        void undoAfter(long ticks, Runnable r) {
+            boolean[] done = {false};
+            Runnable once = () -> { if (!done[0]) { done[0] = true; r.run(); } };
+            undo.add(once);
+            later(ticks, once);
+        }
+
+        <T extends Entity> T spawn(Location l, Class<T> type, java.util.function.Consumer<T> setup, long ticks) {
+            T e = l.getWorld().spawn(l, type, x -> {
+                x.setPersistent(false);
+                x.getPersistentDataContainer().set(key, PersistentDataType.BYTE, (byte) 1);
+                if (setup != null) setup.accept(x);
+            });
+            spawned.add(e.getUniqueId());
+            later(ticks, () -> { if (e.isValid()) e.remove(); });
+            return e;
+        }
+
+        void stop() {
+            for (BukkitTask t : tasks) t.cancel();
+            tasks.clear();
+            for (Runnable r : new ArrayList<>(undo)) try { r.run(); } catch (Exception e) { getLogger().warning("Undo failed: " + e); }
+            undo.clear();
+            flags.clear();
+            for (UUID id : spawned) { Entity e = Bukkit.getEntity(id); if (e != null) e.remove(); }
+            spawned.clear();
+        }
+    }
+
+    private final Map<String, Troll> trolls = new LinkedHashMap<>();
+    private final Map<UUID, Active> active = new HashMap<>();
+    private final Map<UUID, Long> safeFall = new HashMap<>();
+    private final Set<UUID> keepOnDeath = new HashSet<>();
+    private NamespacedKey key;
+
+    @Override
+    public void onEnable() {
+        key = new NamespacedKey(this, "troll");
+        Settings.add("troll_protection", "Staff", Material.SHIELD, "Troll protection",
+                "Off = anyone with /trolls can troll you, even lower ranks", "on", "off").perm("jacetrolls.use");
+        TrollList.addAll(this);
+        getServer().getPluginManager().registerEvents(this, this);
+        JaceCore.get().registerCommands(this, List.of(JCmd.of("trolls", "Troll a player (/trolls help)").aliases("troll").perm("jacetrolls.use")
+                .run((s, a) -> command(s, a)).complete((s, a) -> {
+                    if (a.length == 1) {
+                        List<String> l = new ArrayList<>(List.of("stop", "protection", "list", "help", "random"));
+                        for (Player p : Bukkit.getOnlinePlayers()) l.add(p.getName());
+                        return l;
+                    }
+                    if (a.length == 2 && a[0].equalsIgnoreCase("protection")) return List.of("on", "off");
+                    if (a.length == 2) return null;
+                    if (a.length == 3) return new ArrayList<>(trolls.keySet());
+                    return List.of();
+                })));
+        getLogger().info("Jace Trolls is ready with " + trolls.size() + " trolls.");
+    }
+
+    @Override
+    public void onDisable() {
+        for (Active a : active.values()) a.stop();
+        active.clear();
+    }
+
+    void add(String id, String name, Kind kind, Material icon, String about, BiConsumer<Active, Player> run) {
+        trolls.put(id, new Troll(id, name, kind, icon, about, run));
+    }
+
+    NamespacedKey key() { return key; }
+
+    Active of(Player p) { return active.computeIfAbsent(p.getUniqueId(), Active::new); }
+
+    boolean flagged(Player p, String f) {
+        Active a = active.get(p.getUniqueId());
+        return a != null && a.flags.contains(f);
+    }
+
+    void safeFall(Player p, long ticks) { safeFall.put(p.getUniqueId(), System.currentTimeMillis() + ticks * 50 + 4000); }
+
+    void keepOnDeath(Player p) { keepOnDeath.add(p.getUniqueId()); }
+
+    // ---------------------------------------------------------------- who may troll whom
+
+    static boolean protectionOff(Player p) { return "off".equals(Settings.get(p, "troll_protection")); }
+
+    boolean mayTroll(org.bukkit.command.CommandSender by, Player target) {
+        if (by instanceof Player p && p.equals(target)) return true;           // trying it on yourself
+        if (protectionOff(target)) return true;
+        // Store ranks (Jace+) only have jacetrolls.use, not jacetrolls.full: they may only troll people with protection off.
+        if (by instanceof Player p && !p.hasPermission("jacetrolls.full")) return false;
+        return Hooks.weight(by) > Hooks.weight(target);
+    }
+
+    // ---------------------------------------------------------------- commands and menus
+
+    private void command(org.bukkit.command.CommandSender s, String[] a) {
+        if (a.length == 0) {
+            if (s instanceof Player p) playersMenu(p); else help(s);
+            return;
+        }
+        switch (a[0].toLowerCase(Locale.ROOT)) {
+            case "help" -> help(s);
+            case "list" -> {
+                if (s instanceof Player pl) { playersMenu(pl); return; }
+                for (Kind k : Kind.values()) {
+                    List<String> ids = trolls.values().stream().filter(t -> t.kind() == k).map(Troll::id).toList();
+                    Msg.raw(s, k.color + "<bold>" + k.nice + "</bold> <gray>(" + ids.size() + "): <white>" + String.join(", ", ids));
+                }
+            }
+            case "protection" -> {
+                if (!(s instanceof Player p)) return;
+                if (a.length < 2) { Msg.send(p, "<gray>Troll protection is <white>" + (protectionOff(p) ? "off" : "on") + "</white>. /trolls protection on|off"); return; }
+                boolean off = a[1].equalsIgnoreCase("off");
+                Settings.set(p, "troll_protection", off ? "off" : "on");
+                Msg.ok(p, off ? "Troll protection is <white>off</white>: anyone with /trolls can troll you now." : "Troll protection is <white>on</white>: only higher ranks can troll you.");
+            }
+            case "stop", "undo" -> {
+                Player t = a.length > 1 ? Bukkit.getPlayerExact(a[1]) : (s instanceof Player p ? p : null);
+                if (t == null) { Msg.error(s, "Who? /trolls stop <player>"); return; }
+                stopAll(t);
+                Msg.ok(s, "Stopped every troll on <white>" + t.getName() + "</white> and put everything back.");
+            }
+            default -> {
+                Player t = Bukkit.getPlayerExact(a[0]);
+                if (t == null) { Msg.error(s, a[0] + " isn't online."); return; }
+                if (a.length < 2) { if (s instanceof Player p) trollMenu(p, t, null); else Msg.error(s, "/trolls <player> <troll>"); return; }
+                String id = a[1].toLowerCase(Locale.ROOT);
+                Troll tr = id.equals("random") ? new ArrayList<>(trolls.values()).get(ThreadLocalRandom.current().nextInt(trolls.size())) : trolls.get(id);
+                if (tr == null) { Msg.error(s, "No troll called " + a[1] + ". /trolls list"); return; }
+                troll(s, t, tr);
+            }
+        }
+    }
+
+    private void help(org.bukkit.command.CommandSender s) {
+        Msg.send(s, "<gold><bold>Jace Trolls</bold> <gray>(" + trolls.size() + " trolls)");
+        for (String l : List.of("/trolls - pick a player and a troll", "/trolls <player> <troll|random> - troll them", "/trolls stop <player> - undo everything",
+                "/trolls list - every troll", "/trolls protection on|off - off lets anyone troll you"))
+            Msg.raw(s, "<dark_gray>- <white>" + l.replace(" - ", "</white> <gray>"));
+    }
+
+    void troll(org.bukkit.command.CommandSender by, Player t, Troll tr) {
+        if (!mayTroll(by, t)) {
+            if (by instanceof Player bp && !bp.hasPermission("jacetrolls.full")) Msg.error(by, t.getName() + " has troll protection on. You can only troll people who turned it off.");
+            else Msg.error(by, t.getName() + " is a higher (or the same) rank. They can turn on trolling with /trolls protection off.");
+            return;
+        }
+        try {
+            tr.run().accept(of(t), t);
+            Msg.ok(by, "Trolled <white>" + t.getName() + "</white> with <white>" + tr.name() + "</white>. <gray>(/trolls stop " + t.getName() + " undoes it)");
+            getLogger().info(by.getName() + " trolled " + t.getName() + " with " + tr.id());
+        } catch (Exception e) {
+            Msg.error(by, "That troll didn't work: " + e.getMessage());
+            getLogger().warning("Troll " + tr.id() + " failed: " + e);
+        }
+    }
+
+    void stopAll(Player t) {
+        Active a = active.remove(t.getUniqueId());
+        if (a != null) a.stop();
+        t.resetTitle();
+        t.resetPlayerTime();
+        t.resetPlayerWeather();
+    }
+
+    /** Custom layout for picking a player: one row each (5 max), protection button at the bottom. */
+    public static com.jace.core.Screen playersScreen(List<String> names, List<Boolean> ok, boolean protectionOff) {
+        com.jace.core.Screen sc = com.jace.core.Screen.of(5).header("Trolls - Pick a player");
+        for (int r = 0; r < names.size(); r++)
+            sc.slots(r, 1, 8, names.get(r) + (ok.get(r) ? "" : " (protected)"), ok.get(r) ? com.jace.core.Screen.Look.NORMAL : com.jace.core.Screen.Look.OFF);
+        sc.lowerBar(5, 0, 8, "Your troll protection: " + (protectionOff ? "Off" : "On"), com.jace.core.Screen.Look.ACTIVE);
+        return sc.footer(5, "Right-click: untroll");
+    }
+
+    /** Custom layout for the trolls: kind tabs, Random and Stop all on the left, the trolls on the right. */
+    public static com.jace.core.Screen trollScreen(String target, int kind, String[] kinds) {
+        var L = com.jace.core.Screen.Look.NORMAL;
+        com.jace.core.Screen sc = com.jace.core.Screen.of(6).header("Troll " + target + " - " + kinds[kind]);
+        for (int i = 0; i < kinds.length; i++) sc.slots(i, 0, 2, kinds[i], i == kind ? com.jace.core.Screen.Look.ACTIVE : L);
+        sc.slots(4, 0, 2, "Random", L);
+        sc.slots(5, 0, 2, "Stop all", L);
+        sc.slots(5, 6, 8, "Back", L);
+        return sc.footer(6, "Hover for details");
+    }
+
+    private static final String[] KIND_TABS = {"Movement", "Scares", "Screens", "Items"};
+
+    private void playersMenu(Player p) {
+        List<Player> online = new ArrayList<>(Bukkit.getOnlinePlayers());
+        if (Menu.fancy(p) && online.size() <= 5) {
+            List<String> names = new ArrayList<>();
+            List<Boolean> oks = new ArrayList<>();
+            for (Player t : online) { names.add(t.getName()); oks.add(mayTroll(p, t)); }
+            Menu m = new Menu(5, playersScreen(names, oks, protectionOff(p)));
+            for (int r = 0; r < online.size(); r++) {
+                Player t = online.get(r);
+                boolean ok = oks.get(r);
+                ItemStack head = Menu.item(Material.PLAYER_HEAD, (ok ? "<green>" : "<red>") + t.getName(),
+                        ok ? "<gray>Click to pick a troll" : "<gray>Higher rank, protected",
+                        active.containsKey(t.getUniqueId()) ? "<yellow>Right-click: stop all trolls" : "");
+                head.editMeta(meta -> { if (meta instanceof SkullMeta sm) sm.setOwningPlayer(t); });
+                m.area(r * 9, Menu.rect(r, 0, r, 8), head, c -> {
+                    if (c.isRightClick()) { stopAll(t); Msg.ok(p, "Stopped trolls on " + t.getName() + "."); playersMenu(p); return; }
+                    if (ok) trollMenu(p, t, null); else Msg.error(p, t.getName() + " is protected.");
+                });
+            }
+            m.lower(0, 8, c -> { Settings.set(p, "troll_protection", protectionOff(p) ? "on" : "off"); playersMenu(p); });
+            m.open(p);
+            return;
+        }
+        Menu m = new Menu(6, "<dark_gray>Trolls · Pick a player");
+        int i = 0;
+        for (Player t : Bukkit.getOnlinePlayers()) {
+            if (i >= 45) break;
+            boolean ok = mayTroll(p, t);
+            ItemStack head = Menu.item(Material.PLAYER_HEAD, (ok ? "<green>" : "<red>") + t.getName(),
+                    ok ? "<gray>Click to pick a troll" : "<gray>Higher rank, protected",
+                    active.containsKey(t.getUniqueId()) ? "<yellow>Right-click: stop all trolls" : "");
+            head.editMeta(meta -> { if (meta instanceof SkullMeta sm) sm.setOwningPlayer(t); });
+            m.button(i++, head, c -> {
+                if (c.isRightClick()) { stopAll(t); Msg.ok(p, "Stopped trolls on " + t.getName() + "."); playersMenu(p); return; }
+                if (ok) trollMenu(p, t, null); else Msg.error(p, t.getName() + " is protected.");
+            });
+        }
+        m.button(49, Menu.item(protectionOff(p) ? Material.RED_DYE : Material.LIME_DYE, "<white>Your troll protection: " + (protectionOff(p) ? "<red>Off" : "<green>On"),
+                "<gray>Click to switch"), c -> { Settings.set(p, "troll_protection", protectionOff(p) ? "on" : "off"); playersMenu(p); });
+        m.open(p);
+    }
+
+    private void trollMenu(Player p, Player t, Kind kind) {
+        if (Menu.fancy(p)) {
+            Kind show = kind == null ? Kind.MOVE : kind;
+            Menu m = new Menu(6, trollScreen(t.getName(), show.ordinal(), KIND_TABS));
+            for (Kind k : Kind.values()) {
+                m.area(-1, Menu.rect(k.ordinal(), 0, k.ordinal(), 2), Menu.item(k.icon, k.color + "<bold>" + k.nice,
+                        "<gray>" + trolls.values().stream().filter(x -> x.kind() == k).count() + " trolls"), c -> trollMenu(p, t, k));
+            }
+            int i = 0;
+            for (Troll tr : trolls.values()) {
+                if (tr.kind() != show || i >= 30) continue;
+                int slot = (i / 6) * 9 + 3 + i % 6;
+                i++;
+                m.button(slot, Menu.item(tr.icon(), show.color + tr.name(), "<gray>" + tr.about(), "", "<yellow>Click to troll " + t.getName()), c -> {
+                    if (!t.isOnline()) { Msg.error(p, t.getName() + " left."); p.closeInventory(); return; }
+                    troll(p, t, tr);
+                });
+            }
+            m.area(-1, Menu.rect(4, 0, 4, 2), Menu.item(Material.ENDER_EYE, "<light_purple><bold>Random troll"), c -> {
+                List<Troll> l = new ArrayList<>(trolls.values());
+                troll(p, t, l.get(ThreadLocalRandom.current().nextInt(l.size())));
+            });
+            m.area(-1, Menu.rect(5, 0, 5, 2), Menu.item(Material.MILK_BUCKET, "<white><bold>Stop all", "<gray>Undo every troll on " + t.getName()), c -> { stopAll(t); Msg.ok(p, "Stopped."); });
+            m.area(-1, Menu.rect(5, 6, 5, 8), Menu.item(Material.ARROW, "<gray>Back"), c -> playersMenu(p));
+            m.open(p);
+            return;
+        }
+        Menu m = new Menu(6, "<dark_gray>Troll " + t.getName() + (kind == null ? "" : " · " + kind.nice));
+        int tab = 0;
+        for (Kind k : Kind.values()) {
+            m.button(tab * 2 + 1, Menu.item(k == kind ? Material.LIME_STAINED_GLASS_PANE : k.icon, k.color + "<bold>" + k.nice,
+                    "<gray>" + trolls.values().stream().filter(x -> x.kind() == k).count() + " trolls"), c -> trollMenu(p, t, k));
+            tab++;
+        }
+        Kind show = kind == null ? Kind.MOVE : kind;
+        int slot = 9;
+        for (Troll tr : trolls.values()) {
+            if (tr.kind() != show || slot >= 45) continue;
+            m.button(slot++, Menu.item(tr.icon(), show.color + tr.name(), "<gray>" + tr.about(), "", "<yellow>Click to troll " + t.getName()), c -> {
+                if (!t.isOnline()) { Msg.error(p, t.getName() + " left."); p.closeInventory(); return; }
+                troll(p, t, tr);
+            });
+        }
+        m.button(45, Menu.item(Material.ARROW, "<gray>Back"), c -> playersMenu(p));
+        m.button(49, Menu.item(Material.ENDER_EYE, "<light_purple><bold>Random troll"), c -> {
+            List<Troll> l = new ArrayList<>(trolls.values());
+            troll(p, t, l.get(ThreadLocalRandom.current().nextInt(l.size())));
+        });
+        m.button(53, Menu.item(Material.MILK_BUCKET, "<white><bold>Stop all", "<gray>Undo every troll on " + t.getName()), c -> { stopAll(t); Msg.ok(p, "Stopped."); });
+        m.open(p);
+    }
+
+    // ---------------------------------------------------------------- listeners the trolls use
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onJoin(PlayerJoinEvent e) {
+        Player p = e.getPlayer();
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (p.isOnline()) Msg.raw(p, "<dark_gray>[<light_purple>Trolls</light_purple>]</dark_gray> <gray>Heads up: staff may troll you for fun! Nothing you own is ever lost.");
+        }, 60L);
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent e) {
+        stopAll(e.getPlayer());   // items come back before they leave
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onFall(EntityDamageEvent e) {
+        if (!(e.getEntity() instanceof Player p)) return;
+        Long until = safeFall.get(p.getUniqueId());
+        if (until != null && until > System.currentTimeMillis() && e.getCause() == EntityDamageEvent.DamageCause.FALL) e.setCancelled(true);
+        if (flagged(p, "nodamage")) e.setCancelled(true);
+    }
+
+    @EventHandler
+    public void onDeath(PlayerDeathEvent e) {
+        if (!keepOnDeath.remove(e.getEntity().getUniqueId())) return;
+        e.setKeepInventory(true);
+        e.getDrops().clear();
+        e.setKeepLevel(true);
+        e.setDroppedExp(0);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onMove(PlayerMoveEvent e) {
+        Player p = e.getPlayer();
+        if (flagged(p, "freeze") && e.hasChangedPosition()) {
+            Location to = e.getFrom().clone();
+            to.setYaw(e.getTo().getYaw());
+            to.setPitch(e.getTo().getPitch());
+            e.setTo(to);
+        } else if (flagged(p, "reverse") && e.hasChangedPosition() && p.isOnGround()) {
+            Vector d = e.getTo().toVector().subtract(e.getFrom().toVector()).setY(0);
+            if (d.lengthSquared() > 0.001) p.setVelocity(d.multiply(-2.5).setY(0.05));
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onHeld(PlayerItemHeldEvent e) {
+        if (flagged(e.getPlayer(), "sticky")) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onDropTroll(PlayerDropItemEvent e) {
+        ItemStack it = e.getItemDrop().getItemStack();
+        if (it.hasItemMeta() && it.getItemMeta().getPersistentDataContainer().has(key)) e.getItemDrop().remove();
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBreak(BlockBreakEvent e) {
+        if (flagged(e.getPlayer(), "weak")) {
+            e.setCancelled(true);
+            e.getPlayer().sendActionBar(Msg.parse("<gray>Your hands feel too weak..."));
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onLand(EntityChangeBlockEvent e) {
+        if (e.getEntity() instanceof FallingBlock && e.getEntity().getPersistentDataContainer().has(key)) {
+            e.setCancelled(true);
+            e.getEntity().remove();
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBoom(EntityExplodeEvent e) {
+        if (e.getEntity().getPersistentDataContainer().has(key)) e.blockList().clear();
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onChat(AsyncChatEvent e) {
+        Player p = e.getPlayer();
+        if (flagged(p, "scramble")) {
+            String s = PlainTextComponentSerializer.plainText().serialize(e.message());
+            List<String> words = new ArrayList<>();
+            for (String w : s.split(" ")) {
+                List<Character> c = new ArrayList<>();
+                for (char ch : w.toCharArray()) c.add(ch);
+                Collections.shuffle(c);
+                StringBuilder b = new StringBuilder();
+                for (char ch : c) b.append(ch);
+                words.add(b.toString());
+            }
+            e.message(Component.text(String.join(" ", words)));
+        } else if (flagged(p, "uwu")) {
+            String s = PlainTextComponentSerializer.plainText().serialize(e.message())
+                    .replace("r", "w").replace("l", "w").replace("R", "W").replace("L", "W").replace("th", "d");
+            e.message(Component.text(s + " uwu"));
+        } else if (flagged(p, "caps")) {
+            e.message(Component.text(PlainTextComponentSerializer.plainText().serialize(e.message()).toUpperCase(Locale.ROOT) + "!!!"));
+        }
+    }
+
+    // ---------------------------------------------------------------- helpers for the trolls
+
+    static void attr(Active a, Player p, Attribute at, double value, long ticks) {
+        AttributeInstance i = p.getAttribute(at);
+        if (i == null) return;
+        double old = i.getBaseValue();
+        i.setBaseValue(value);
+        a.undoAfter(ticks, () -> { AttributeInstance j = p.getAttribute(at); if (j != null) j.setBaseValue(old); });
+    }
+
+    static void effect(Player p, PotionEffectType t, int seconds, int level) {
+        p.addPotionEffect(new PotionEffect(t, seconds * 20, level, false, false, false));
+    }
+
+    /** Takes the whole inventory away for a while; it always comes back. */
+    static void hideInventory(Active a, Player p, long ticks) {
+        ItemStack[] saved = p.getInventory().getContents().clone();
+        for (int i = 0; i < saved.length; i++) if (saved[i] != null) saved[i] = saved[i].clone();
+        p.getInventory().clear();
+        a.undoAfter(ticks, () -> {
+            Player q = Bukkit.getPlayer(a.target);
+            Player to = q != null ? q : p;
+            // Anything they picked up meanwhile is added on top, nothing is overwritten.
+            ItemStack[] now = to.getInventory().getContents();
+            to.getInventory().setContents(saved);
+            for (ItemStack it : now) if (it != null && !it.getType().isAir()) for (ItemStack left : to.getInventory().addItem(it).values()) to.getWorld().dropItem(to.getLocation(), left);
+        });
+    }
+
+    /** Client-side fake blocks around the player; nothing in the world changes. */
+    static void fakeBlocks(Active a, Player p, List<Location> spots, BlockData data, long ticks) {
+        for (Location l : spots) p.sendBlockChange(l, data);
+        a.undoAfter(ticks, () -> { if (p.isOnline()) for (Location l : spots) p.sendBlockChange(l, l.getBlock().getBlockData()); });
+    }
+
+    ItemStack tagged(ItemStack it, String name) {
+        it.editMeta(meta -> {
+            meta.displayName(Msg.parse("<!italic>" + name));
+            meta.getPersistentDataContainer().set(key, PersistentDataType.BYTE, (byte) 1);
+        });
+        return it;
+    }
+
+    /** Removes every troll item (fake diamonds and such) from the player. */
+    void removeTagged(Player p) {
+        PlayerInventory inv = p.getInventory();
+        for (int i = 0; i < inv.getSize(); i++) {
+            ItemStack it = inv.getItem(i);
+            if (it != null && it.hasItemMeta() && it.getItemMeta().getPersistentDataContainer().has(key)) inv.setItem(i, null);
+        }
+    }
+
+    static Location safeSpot(Location around, int range) {
+        ThreadLocalRandom r = ThreadLocalRandom.current();
+        for (int tries = 0; tries < 20; tries++) {
+            Location l = around.clone().add(r.nextInt(-range, range + 1), 0, r.nextInt(-range, range + 1));
+            Block top = l.getWorld().getHighestBlockAt(l);
+            if (top.getType().isSolid() && !top.isLiquid() && top.getY() > l.getWorld().getMinHeight()) return top.getLocation().add(0.5, 1, 0.5);
+        }
+        return around;
+    }
+
+    static Title title(String a, String b) { return Title.title(Msg.parse(a), Msg.parse(b)); }
+
+    static List<Material> junk() { return Arrays.asList(Material.DIRT, Material.DEAD_BUSH, Material.ROTTEN_FLESH, Material.POISONOUS_POTATO, Material.STICK); }
+
+    static void particle(Player p, Particle pt, int n) { p.getWorld().spawnParticle(pt, p.getLocation().add(0, 1, 0), n, 0.5, 0.8, 0.5, 0.05); }
+
+    static void sound(Player p, Sound s, float pitch) { p.playSound(p.getLocation(), s, 1f, pitch); }
+
+    static Location behind(Player p, double d) {
+        Vector dir = p.getLocation().getDirection().setY(0);
+        if (dir.lengthSquared() < 0.01) dir = new Vector(0, 0, 1);
+        return p.getLocation().subtract(dir.normalize().multiply(d));
+    }
+
+    static List<Location> ring(Location c, int r, int height) {
+        List<Location> out = new ArrayList<>();
+        for (int x = -r; x <= r; x++) for (int z = -r; z <= r; z++) for (int y = 0; y < height; y++) {
+            if (Math.abs(x) == r || Math.abs(z) == r || y == height - 1 && height > 1) out.add(c.getBlock().getLocation().add(x, y, z));
+        }
+        return out;
+    }
+
+    static boolean isTroll(Entity e, NamespacedKey key) { return e.getPersistentDataContainer().has(key); }
+
+    void tnt(Active a, Location l) {
+        a.spawn(l, TNTPrimed.class, t -> { t.setFuseTicks(40); t.setYield(0f); t.setIsIncendiary(false); }, 60);
+    }
+
+    void dropTagged(Item i) { i.getPersistentDataContainer().set(key, PersistentDataType.BYTE, (byte) 1); }
+
+    EntityType[] cute() { return new EntityType[]{EntityType.CHICKEN, EntityType.PIG, EntityType.RABBIT, EntityType.SHEEP, EntityType.COW}; }
+}
