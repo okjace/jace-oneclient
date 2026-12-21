@@ -185,10 +185,68 @@ public final class E2eDriver implements ClientModInitializer {
 				JsonObject state = state();
 				check(state != null && state.get("decisions").getAsString().equals("p-test:keep"), "Keep it reached Jace Social: " + state);
 				shot("8-kept");
+				// Jace edits a Popular server
+				press(screen, l -> l.equals("menu:Hypixel"));
+				phase = 20;
+				since = 0;
+			}
+			case 20 -> {
+				if (since < 10) return;
+				shot("9-jace-menu");
+				press(screen, l -> l.equals("Edit"));
+				next();
+			}
+			case 21 -> {
+				if (!(screen instanceof AddServerScreen)) {
+					if (since > 40) finish(false, "Edit didn't open its screen");
+					return;
+				}
+				check(box(screen, "address").getValue().equals("mc.hypixel.net"), "Edit opened with Hypixel's address filled in");
+				box(screen, "name").setValue("Hypixel Network");
+				box(screen, "about").setValue("Minigames, SkyBlock and more (edited in the test)");
+				next();
+			}
+			case 22 -> {
+				if (since < 30) return;
+				shot("10-edit");
+				press(screen, l -> l.equals("Save"));
+				next();
+			}
+			case 23 -> {
+				if (!(screen instanceof DiscoveryScreen)) {
+					if (since > 200) finish(false, "saving the edit never finished (screen " + name(screen) + ")");
+					return;
+				}
+				if (since < 60) return;
+				JsonObject state = state();
+				check(state != null && state.get("edits").getAsString().equals("hypixel:Hypixel Network:popular"), "the edit reached Jace Social: " + state);
+				Api.Listing listing = listing(screen);
+				check(listing != null && listing.servers().stream().anyMatch(e -> e.name().equals("Hypixel Network")), "the list shows the new name");
+				press(screen, l -> l.equals("menu:Wynncraft"));
+				next();
+			}
+			case 24 -> {
+				if (since < 10) return;
+				press(screen, l -> l.equals("Move to From players"));
+				next();
+			}
+			case 25 -> {
+				if (since < 80) return;
+				JsonObject state = state();
+				check(state != null && state.get("edits").getAsString().endsWith("wynncraft:Wynncraft:players"), "Wynncraft moved to From players: " + state);
+				Api.Listing listing = listing(screen);
+				check(listing != null && listing.servers().stream().anyMatch(e -> e.id().equals("wynncraft") && !e.popular()), "the list shows it under From players");
+				press(screen, l -> l.equals("Taken out"));
+				next();
+			}
+			case 26 -> {
+				if (since < 10) return;
+				shot("11-edited");
 				// a player again, to add a server
 				System.setProperty("jace.discovery.token", "test-player");
 				press(screen, l -> l.equals("Refresh"));
-				next();
+				phase = 12;
+				since = 0;
 			}
 			case 12 -> {
 				Api.Listing listing = listing(screen);
@@ -208,7 +266,7 @@ public final class E2eDriver implements ClientModInitializer {
 			}
 			case 14 -> {
 				if (since < 40) return;
-				shot("9-add");
+				shot("12-add");
 				press(screen, l -> l.equals("Add it"));
 				next();
 			}
@@ -223,7 +281,7 @@ public final class E2eDriver implements ClientModInitializer {
 			}
 			case 16 -> {
 				if (since < 100) return;
-				shot("10-added");
+				shot("13-added");
 				press(screen, l -> l.equals("join:Jace Test Server"));
 				next();
 			}
@@ -234,7 +292,7 @@ public final class E2eDriver implements ClientModInitializer {
 				}
 				if (since < 100) return;
 				note("joined the test server");
-				shot("11-joined");
+				shot("14-joined");
 				finish(ok, null);
 			}
 			default -> {}

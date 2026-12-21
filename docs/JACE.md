@@ -292,7 +292,10 @@ In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, 
   server per player. A report (a reason and a few words) goes to Jace: okjacee (and anyone in
   `DISCOVERY_MODERATORS` on Jace Social) gets a **Reports** section at the top with what
   players said and
-  **Keep it** or **Take it out**, can take any server out and adds servers as Popular; the
+  **Keep it** or **Take it out**, can take any server out, adds servers (under Popular or From
+  players), and in each server's ⋮ menu has **Edit** (name, address, what it's like, Popular or
+  not; a new address has to answer) and **Move to Popular** / **Move to From players**; a folded
+  **Taken out** section lets him **Put it back**; the
   Jace bot also messages okjacee's Jace Social account on a server's 1st, 3rd and 10th report.
   The data lives on Jace Social (`/api/v1/discovery`, see jace-social's docs/api.md); signing
   in works like joining a server (Mojang's session server), and the token is kept in

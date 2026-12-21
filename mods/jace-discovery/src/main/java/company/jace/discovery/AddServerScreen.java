@@ -9,11 +9,15 @@ import net.minecraft.client.input.KeyEvent;
 /**
  * Add your own server to Server Discovery: a name, its address and a line about it. Jace Social
  * checks that it answers a server list ping before it goes in. One server per player (Jace can
- * add more, and his show under Popular).
+ * add more, under Popular or From players). Jace also edits servers here (editing: which one).
  */
 final class AddServerScreen extends Window {
 	private final DiscoveryScreen list;
 	private final boolean moderator;
+	/** The server Jace is changing, or null when adding one. */
+	private final Api.Entry editing;
+	/** Jace's choice: Popular or From players. */
+	private boolean popular;
 	private EditBox name;
 	private EditBox address;
 	private EditBox about;
@@ -21,15 +25,21 @@ final class AddServerScreen extends Window {
 	private boolean sending;
 
 	AddServerScreen(DiscoveryScreen list, boolean moderator) {
-		super("Add your server", list);
+		this(list, moderator, null);
+	}
+
+	AddServerScreen(DiscoveryScreen list, boolean moderator, Api.Entry editing) {
+		super(editing != null ? "Edit " + editing.name() : moderator ? "Add a server" : "Add your server", list);
 		this.list = list;
 		this.moderator = moderator;
+		this.editing = editing;
+		this.popular = editing == null || editing.popular();
 	}
 
 	@Override
 	protected void layout() {
 		pw = Math.min(360, vw - 24);
-		ph = 220;
+		ph = moderator ? 254 : 220;
 		left = vw / 2 - pw / 2;
 		top = Math.max(12, vh / 2 - ph / 2);
 	}
@@ -41,7 +51,9 @@ final class AddServerScreen extends Window {
 	@Override
 	protected void init() {
 		super.init();
-		String[] kept = {value(name), value(address), value(about)};
+		String[] kept = name != null ? new String[] {value(name), value(address), value(about)}
+			: editing != null ? new String[] {editing.name(), editing.address(), editing.description()}
+			: new String[] {"", "", ""};
 		int w = pw - PAD * 2;
 		name = field(left + PAD, boxY(0), w, 40, "Like: Steve's Survival", kept[0]);
 		address = field(left + PAD, boxY(1), w, 253, "Like: play.example.com", kept[1]);
@@ -55,7 +67,8 @@ final class AddServerScreen extends Window {
 
 	@Override
 	protected String subtitle() {
-		return moderator ? "Yours show under Popular." : "It has to be online: Server Discovery checks that it answers.";
+		if (editing != null) return "A new address has to answer, like a new server.";
+		return moderator ? "Pick where it shows. It has to be online." : "It has to be online: Server Discovery checks that it answers.";
 	}
 
 	@Override
@@ -64,16 +77,23 @@ final class AddServerScreen extends Window {
 		for (int i = 0; i < labels.length; i++) {
 			Look.text(g, this.font, labels[i], left + PAD, boxY(i) - 12, Look.fade(Look.MUTED, in), Look.BOLD);
 		}
+		if (moderator) Look.text(g, this.font, "Where it shows", left + PAD, boxY(3) - 12, Look.fade(Look.MUTED, in), Look.BOLD);
 	}
 
 	@Override
 	protected void front(GuiGraphicsExtractor g, double mx, double my, float in) {
 		int by = top + ph - 26;
-		if (problem != null) {
-			Look.wrapped(g, this.font, problem, left + PAD, boxY(3) - 10, pw - PAD * 2, Look.fade(Look.RED, in));
+		if (moderator) {
+			// like the lobby's pills: the chosen one lit
+			int px = left + PAD;
+			button(g, "Popular", px, boxY(3), 80, popular ? Look.CHOSEN_KIND : Look.PLAIN_KIND, mx, my, in, () -> popular = true);
+			button(g, "From players", px + 86, boxY(3), 96, popular ? Look.PLAIN_KIND : Look.CHOSEN_KIND, mx, my, in, () -> popular = false);
 		}
-		button(g, sending ? "Checking it…" : "Add it", left + PAD, by, 100, sending ? Look.OFF_KIND : Look.ACCENT_KIND, mx, my, in,
-			this::send);
+		if (problem != null) {
+			Look.wrapped(g, this.font, problem, left + PAD, boxY(moderator ? 4 : 3) - 10, pw - PAD * 2, Look.fade(Look.RED, in));
+		}
+		String go = editing != null ? (sending ? "Saving…" : "Save") : (sending ? "Checking it…" : "Add it");
+		button(g, go, left + PAD, by, 100, sending ? Look.OFF_KIND : Look.ACCENT_KIND, mx, my, in, this::send);
 		button(g, "Cancel", left + PAD + 106, by, 80, Look.PLAIN_KIND, mx, my, in, this::onClose);
 	}
 
@@ -92,7 +112,25 @@ final class AddServerScreen extends Window {
 		sending = true;
 		problem = null;
 		String d = about.getValue().strip();
-		Api.later(() -> Api.add(n, a, d), server -> {
+		Boolean where = moderator ? popular : null;
+		if (editing != null) {
+			// only what changed goes, so an unchanged address isn't pinged again
+			String id = editing.id();
+			String newName = n.equals(editing.name()) ? null : n;
+			String newAddress = a.equalsIgnoreCase(editing.address()) ? null : a;
+			String newAbout = d.equals(editing.description()) ? null : d;
+			Boolean newPopular = popular == editing.popular() ? null : popular;
+			Api.later(() -> Api.edit(id, newName, newAddress, newAbout, newPopular), server -> {
+				sending = false;
+				list.edited(server);
+				Mc.setScreen(list);
+			}, why -> {
+				sending = false;
+				problem = why;
+			});
+			return;
+		}
+		Api.later(() -> Api.add(n, a, d, where), server -> {
 			sending = false;
 			list.added(server);
 			Mc.setScreen(list);

@@ -27,13 +27,13 @@ final class DiscoveryScreen extends Window {
 	private static final int MENU_W = 118;
 	private static final int MENU_ROW = 16;
 
-	private enum Section { REPORTS, POPULAR, PLAYERS }
+	private enum Section { REPORTS, POPULAR, PLAYERS, REMOVED }
 
 	/** The last list, so the screen opens straight away next time (and is then brought up to date). */
 	private static Api.Listing cached;
 	private static List<Api.Reported> cachedReports;
 	/** Folded sections, kept while the game runs. */
-	private static final Set<Section> folded = new HashSet<>();
+	private static final Set<Section> folded = new HashSet<>(Set.of(Section.REMOVED));
 
 	private Api.Listing listing = cached;
 	private boolean loading;
@@ -109,6 +109,13 @@ final class DiscoveryScreen extends Window {
 		refresh();
 	}
 
+	/** From the Edit screen: Jace's change is saved. */
+	void edited(Api.Entry server) {
+		folded.remove(server.popular() ? Section.POPULAR : Section.PLAYERS);
+		say("Saved " + server.name() + ".", Look.GREEN);
+		refresh();
+	}
+
 	/** From the Report screen: the report went to Jace. */
 	void reportedOne(Api.Entry server) {
 		if (listing != null && listing.you() != null) listing.you().reported().add(server.id());
@@ -141,7 +148,7 @@ final class DiscoveryScreen extends Window {
 
 	@Override
 	protected void front(GuiGraphicsExtractor g, double mx, double my, float in) {
-		Api.Listing l = listing != null ? listing : new Api.Listing(Api.POPULAR, Api.REASONS, null, 0, null);
+		Api.Listing l = listing != null ? listing : new Api.Listing(Api.POPULAR, Api.REASONS, null, 0, null, List.of());
 		List<Hit> menuHits = new ArrayList<>();
 
 		// the tabs: All and Recent go back to the lobby's own; Discovery is this
@@ -199,6 +206,7 @@ final class DiscoveryScreen extends Window {
 			Look.text(g, this.font, clip(why, pw - 40), left + 18, y, Look.fade(Look.DIM, in), Look.BODY);
 			y += 16;
 		}
+		if (moderator() && !l.removed().isEmpty()) y = removedSection(g, l.removed(), y, mx, my, in);
 		g.disableScissor();
 		maxScroll = Math.max(0, y - start - (listBottom - listTop));
 		scroll = Math.max(0, Math.min(maxScroll, scroll));
@@ -255,6 +263,7 @@ final class DiscoveryScreen extends Window {
 		switch (which) {
 			case REPORTS -> Look.flag(g, ix, y + 8, Look.fade(Look.RED, in));
 			case POPULAR -> Look.globe(g, ix, y + 8, color);
+			case REMOVED -> Look.cross(g, ix, y + 8, color);
 			default -> Look.people(g, ix, y + 8, color);
 		}
 		Look.text(g, this.font, label, x + 28, y + 4, Look.fade(Look.TEXT, in), Look.BOLD);
@@ -388,8 +397,16 @@ final class DiscoveryScreen extends Window {
 		actions.add(() -> MyServers.join(parent, s.name(), s.address()));
 		labels.add(inList ? "In your servers" : "Add to my servers");
 		actions.add(inList ? null : () -> addToList(s));
-		labels.add(offline() ? "Report (offline)" : reportedIt ? "Reported" : "Report");
-		actions.add(offline() || reportedIt || listing == null ? null : () -> Mc.setScreen(new ReportScreen(this, s, listing.reasons())));
+		if (moderator()) {
+			// Jace: change it, or move it between Popular and From players
+			labels.add("Edit");
+			actions.add(() -> Mc.setScreen(new AddServerScreen(this, true, s)));
+			labels.add(s.popular() ? "Move to From players" : "Move to Popular");
+			actions.add(busy.contains(s.id()) ? null : () -> move(s));
+		} else {
+			labels.add(offline() ? "Report (offline)" : reportedIt ? "Reported" : "Report");
+			actions.add(offline() || reportedIt || listing == null ? null : () -> Mc.setScreen(new ReportScreen(this, s, listing.reasons())));
+		}
 
 		int h = labels.size() * MENU_ROW + 8;
 		int x = Math.min(menuX, vw - MENU_W - 4);
@@ -420,6 +437,52 @@ final class DiscoveryScreen extends Window {
 		} else {
 			say("Couldn't add " + s.name() + " to your servers.", Look.RED);
 		}
+	}
+
+	/** Jace moves a server between Popular and From players. */
+	private void move(Api.Entry s) {
+		boolean toPopular = !s.popular();
+		busy.add(s.id());
+		Api.later(() -> Api.edit(s.id(), null, null, null, toPopular), moved -> {
+			busy.remove(s.id());
+			folded.remove(toPopular ? Section.POPULAR : Section.PLAYERS);
+			say(s.name() + (toPopular ? " is Popular now." : " is under From players now."), Look.GREEN);
+			refresh();
+		}, why -> {
+			busy.remove(s.id());
+			say(why, Look.RED);
+		});
+	}
+
+	// ---- taken out (Jace) ----
+
+	/** The servers taken out, folded at first; each can be put back. */
+	private int removedSection(GuiGraphicsExtractor g, List<Api.Entry> rows, int y, double mx, double my, float in) {
+		y = heading(g, Section.REMOVED, "Taken out", rows.size(), y, mx, my, in);
+		if (folded.contains(Section.REMOVED)) return y + 2;
+		int x = left + 12;
+		int w = pw - 24;
+		int cols = Math.max(1, Math.min(3, (w + GAP) / (170 + GAP)));
+		int cw = (w - GAP * (cols - 1)) / cols;
+		int h = 30;
+		for (int i = 0; i < rows.size(); i++) {
+			Api.Entry s = rows.get(i);
+			int cx = x + (i % cols) * (cw + GAP);
+			int cy = y + (i / cols) * (h + GAP);
+			if (cy + h <= listTop || cy >= listBottom) continue;
+			Look.glass(g, cx, cy, cw, h, 8, Look.fade(0x50303844, in), Look.fade(Look.EDGE, in));
+			int bw = 74;
+			int tw = cw - bw - 22;
+			Look.text(g, this.font, Look.clip(this.font, s.name(), tw, Look.BOLD), cx + 10, cy + 6, Look.fade(Look.MUTED, in), Look.BOLD);
+			String where = s.address() + (s.popular() ? " · was Popular" : "");
+			Look.text(g, this.font, clip(where, tw), cx + 10, cy + 17, Look.fade(Look.DIM, in), Look.BODY);
+			int bx = cx + cw - bw - 8;
+			int byy = cy + (h - BUTTON_H) / 2;
+			if (busy.contains(s.id())) listButton(g, "…", bx, byy, bw, Look.OFF_KIND, mx, my, in, null);
+			else listButton(g, "Put it back", bx, byy, bw, Look.PLAIN_KIND, mx, my, in, () -> decide(s, "keep"));
+		}
+		int lines = (rows.size() + cols - 1) / cols;
+		return y + lines * (h + GAP) + 6;
 	}
 
 	private void takeOut(Api.Entry s) {

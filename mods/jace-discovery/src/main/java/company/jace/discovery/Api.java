@@ -42,8 +42,11 @@ final class Api {
 	/** Who's signed in. reported: the servers they reported already. */
 	record You(String uuid, String name, boolean moderator, String listed, Set<String> reported) {}
 
-	/** Server Discovery as Jace Social sent it (or the built-in popular servers when it couldn't be reached). */
-	record Listing(List<Entry> servers, Map<String, String> reasons, You you, int openReports, String offline) {}
+	/**
+	 * Server Discovery as Jace Social sent it (or the built-in popular servers when it couldn't be
+	 * reached). removed: for Jace, the servers taken out, so he can put them back.
+	 */
+	record Listing(List<Entry> servers, Map<String, String> reasons, You you, int openReports, String offline, List<Entry> removed) {}
 
 	/** A reported server and what players said, for Jace. */
 	record Reported(Entry server, boolean listed, List<Report> reports) {}
@@ -150,17 +153,32 @@ final class Api {
 			}
 			return listing(body);
 		} catch (Problem p) {
-			return new Listing(POPULAR, REASONS, null, 0, p.getMessage());
+			return new Listing(POPULAR, REASONS, null, 0, p.getMessage(), List.of());
 		}
 	}
 
-	/** Adds the player's own server; Jace Social pings it first. Answers the server. */
-	static Entry add(String name, String address, String description) throws Problem {
+	/**
+	 * Adds the player's own server; Jace Social pings it first. Answers the server. popular: only
+	 * Jace's choice counts (null: the default, Popular for Jace).
+	 */
+	static Entry add(String name, String address, String description, Boolean popular) throws Problem {
 		JsonObject body = new JsonObject();
 		body.addProperty("name", name);
 		body.addProperty("address", address);
 		body.addProperty("description", description);
+		if (popular != null) body.addProperty("popular", popular);
 		JsonObject answer = signedIn("POST", "/api/v1/discovery", body);
+		return entry(answer.getAsJsonObject("server"));
+	}
+
+	/** Jace changes a server; any part left null stays as it is. A new address has to answer. */
+	static Entry edit(String id, String name, String address, String description, Boolean popular) throws Problem {
+		JsonObject body = new JsonObject();
+		if (name != null) body.addProperty("name", name);
+		if (address != null) body.addProperty("address", address);
+		if (description != null) body.addProperty("description", description);
+		if (popular != null) body.addProperty("popular", popular);
+		JsonObject answer = signedIn("PATCH", "/api/v1/discovery/" + id, body);
 		return entry(answer.getAsJsonObject("server"));
 	}
 
@@ -351,7 +369,9 @@ final class Api {
 			you = new You(text(o, "uuid"), text(o, "name"), bool(o, "moderator"), listed, reported);
 		}
 		int open = body.has("open_reports") ? body.get("open_reports").getAsInt() : 0;
-		return new Listing(servers, reasons, you, open, null);
+		List<Entry> removed = new ArrayList<>();
+		for (JsonElement element : array(body, "removed")) removed.add(entry(element.getAsJsonObject()));
+		return new Listing(servers, reasons, you, open, null, removed);
 	}
 
 	private static Entry entry(JsonObject o) {
