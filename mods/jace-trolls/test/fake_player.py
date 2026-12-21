@@ -50,6 +50,7 @@ def main():
     send("minecraft:hello", string(a.name) + uuid.uuid3(uuid.NAMESPACE_OID, "OfflinePlayer:" + a.name).bytes, False)
     pending = [-1]
     seen = []
+    queue = []  # teleports to answer on the next game tick, like the game does
 
     def reader():
         try:
@@ -102,43 +103,48 @@ def main():
                     x, y, z, dx, dy, dz = struct.unpack(">dddddd", b.read(48))
                     yaw, pitch = struct.unpack(">ff", b.read(8))
                     flags = struct.unpack(">i", b.read(4))[0]
-                    old = state["pos"] or (0.0, 0.0, 0.0)
-                    state["pos"] = (old[0] + x if flags & 1 else x, old[1] + y if flags & 2 else y, old[2] + z if flags & 4 else z)
-                    state["yaw"] = state["yaw"] + yaw if flags & 8 else yaw
-                    state["pitch"] = state["pitch"] + pitch if flags & 16 else pitch
-                    if len(teleports) < 3:
-                        print("teleport", tid, state["pos"], state["yaw"], state["pitch"], "flags", flags, "left over", len(b.rest()), flush=True)
                     teleports.append(time.time())
-                    # 26.3's accept_teleportation carries where the player is after the teleport
-                    send("minecraft:accept_teleportation", varint(tid) + struct.pack(">dddff", *state["pos"], state["yaw"], state["pitch"]))
-                    # Like the game: answer a teleport with the new position. The very first one
-                    # comes before the server has placed us, so only walk once we've loaded.
-                    if state.get("loaded"):
-                        send("minecraft:move_player_pos_rot", move_body())
-                    elif "load_at" not in state:
-                        state["load_at"] = time.time() + 2
+                    with lock:
+                        queue.append((tid, x, y, z, yaw, pitch, flags))
         except Exception as e:  # noqa: BLE001
             state["closed"] = "connection ended: %s" % e
 
     threading.Thread(target=reader, daemon=True).start()
     deadline = time.time() + a.seconds
     tick = 0
+    next_tick = time.time()
+    # One loop is one game tick (50 ms). Since 26.3 the server allows one position per tick, and
+    # the game ends every tick with client_tick_end. A teleport is answered on the next tick with
+    # accept_teleportation, which carries the position, so that tick sends no move of its own.
     while time.time() < deadline and not state["closed"]:
-        time.sleep(0.05)
-        if not state["play"] or state["pos"] is None:
+        next_tick += 0.05
+        time.sleep(max(0, next_tick - time.time()))
+        if not state["play"]:
             continue
-        if not state.get("loaded"):
-            if time.time() < state.get("load_at", 1e18):
-                continue
-            state["loaded"] = True
-            send("minecraft:player_loaded")
-        tick += 1
-        # Walk 0.2 blocks a tick (normal walking speed), 20 ticks one way and 20 back.
-        x, y, z = state["pos"]
-        step = 0.2 if (tick // 20) % 2 == 0 else -0.2
-        state["pos"] = (x + step, y, z)
         try:
-            send("minecraft:move_player_pos_rot", move_body())
+            with lock:
+                tp = queue.pop(0) if queue else None
+            if tp:
+                tid, x, y, z, yaw, pitch, flags = tp
+                old = state["pos"] or (0.0, 0.0, 0.0)
+                state["pos"] = (old[0] + x if flags & 1 else x, old[1] + y if flags & 2 else y, old[2] + z if flags & 4 else z)
+                state["yaw"] = state["yaw"] + yaw if flags & 8 else yaw
+                state["pitch"] = state["pitch"] + pitch if flags & 16 else pitch
+                if len(teleports) <= 3:
+                    print("teleport", tid, state["pos"], flush=True)
+                send("minecraft:accept_teleportation", varint(tid) + struct.pack(">dddff", *state["pos"], state["yaw"], state["pitch"]))
+                state.setdefault("load_at", time.time() + 2)
+            elif state["pos"] is not None and state.get("loaded"):
+                tick += 1
+                # Walk 0.2 blocks a tick (normal walking speed), 20 ticks one way and 20 back.
+                x, y, z = state["pos"]
+                step = 0.2 if (tick // 20) % 2 == 0 else -0.2
+                state["pos"] = (x + step, y, z)
+                send("minecraft:move_player_pos_rot", move_body())
+            elif state["pos"] is not None and time.time() >= state.get("load_at", 1e18):
+                state["loaded"] = True
+                send("minecraft:player_loaded")
+            send("minecraft:client_tick_end")
         except OSError as e:
             state["closed"] = "send failed: %s" % e
     print(state["closed"] or "stayed connected for %d seconds" % a.seconds, flush=True)

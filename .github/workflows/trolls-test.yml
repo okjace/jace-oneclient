@@ -102,14 +102,6 @@ jobs:
           cp mods/jace-trolls/build/libs/JaceTrolls-*.jar /tmp/out/ 2>/dev/null || true
           # The fixed code has to pass every check; the original code is expected to fail some.
           if [ "${{ matrix.variant }}" = after ]; then grep -q 'TROLLTEST DONE [0-9]* passed, 0 failed' /tmp/server.log; fi
-      - name: When the server calls a move invalid
-        if: always()
-        continue-on-error: true
-        run: |
-          j=$(ls /tmp/srv/versions/*/*.jar | head -1); echo "$j"
-          javap -p -c -cp "$j" net.minecraft.server.network.ServerGamePacketListenerImpl > /tmp/sgpl.txt
-          grep -n 'INVALID_PLAYER_MOVEMENT\|public void handleMovePlayer\|public void handleAcceptTeleportPacket\|public void handleAcceptPlayerLoad' /tmp/sgpl.txt
-          for n in $(grep -n 'INVALID_PLAYER_MOVEMENT' /tmp/sgpl.txt | cut -d: -f1); do echo "--- $n"; sed -n "$((n-45)),$((n+1))p" /tmp/sgpl.txt | grep -E 'invoke|getfield|getstatic|if|ldc|dcmp|fcmp' ; done | head -150
       - uses: actions/upload-artifact@v5
         if: always()
         with:
