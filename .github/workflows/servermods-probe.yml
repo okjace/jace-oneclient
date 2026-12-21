@@ -54,6 +54,14 @@ jobs:
             echo "$v container.inventory in en_us: $(unzip -p client-$v.jar assets/minecraft/lang/en_us.json | grep -c '"container.inventory"')"
           done
           for v in 26.3 26.4; do echo "IMG-BEGIN $v-generic_54"; unzip -p client-$v.jar assets/minecraft/textures/gui/container/generic_54.png | base64 -w0; echo; echo "IMG-END"; done
+          echo "== how each version draws a container's title"
+          for v in 26.3 26.4; do
+            for c in net.minecraft.client.gui.screens.inventory.AbstractContainerScreen net.minecraft.client.gui.screens.inventory.ContainerScreen; do
+              echo "---- $v $c"
+              javap -cp client-$v.jar -p -c $c > /tmp/acs.txt || true
+              grep -nE "^  [a-z].*\(|title|Title|scissor|Scissor|ellips|Ellips|plainSubstr|substrByWidth|width|Width|StringWidget|Scrolling|scrolling|text:|drawString|Font\.|font" /tmp/acs.txt | grep -vE "^\s*$" | head -150
+            done
+          done
           j=client-26.4.jar
           for c in net.minecraft.client.gui.GuiGraphicsExtractor \
                    net.minecraft.client.gui.screens.inventory.AbstractContainerScreen \
