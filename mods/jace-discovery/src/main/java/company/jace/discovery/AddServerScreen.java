@@ -5,7 +5,6 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.input.KeyEvent;
-import net.minecraft.network.chat.Component;
 
 /**
  * Add your own server to Server Discovery: a name, its address and a line about it. Jace Social
@@ -29,14 +28,14 @@ final class AddServerScreen extends Window {
 
 	@Override
 	protected void layout() {
-		pw = Math.min(360, this.width - 24);
-		ph = 210;
-		left = this.width / 2 - pw / 2;
-		top = Math.max(12, this.height / 2 - ph / 2);
+		pw = Math.min(360, vw - 24);
+		ph = 220;
+		left = vw / 2 - pw / 2;
+		top = Math.max(12, vh / 2 - ph / 2);
 	}
 
 	private int boxY(int i) {
-		return top + 58 + i * 36;
+		return top + 60 + i * 38;
 	}
 
 	@Override
@@ -44,23 +43,14 @@ final class AddServerScreen extends Window {
 		super.init();
 		String[] kept = {value(name), value(address), value(about)};
 		int w = pw - PAD * 2;
-		name = box(0, w, 40, "Like: Steve's Survival", kept[0]);
-		address = box(1, w, 253, "Like: play.example.com", kept[1]);
-		about = box(2, w, 200, "What players find there (you can leave this out)", kept[2]);
+		name = field(left + PAD, boxY(0), w, 40, "Like: Steve's Survival", kept[0]);
+		address = field(left + PAD, boxY(1), w, 253, "Like: play.example.com", kept[1]);
+		about = field(left + PAD, boxY(2), w, 200, "What players find there (you can leave this out)", kept[2]);
 		setInitialFocus(name);
 	}
 
 	private static String value(EditBox box) {
 		return box == null ? "" : box.getValue();
-	}
-
-	private EditBox box(int i, int w, int max, String hint, String value) {
-		EditBox box = new EditBox(this.font, left + PAD, boxY(i), w, 18, Component.literal(hint));
-		box.setMaxLength(max);
-		box.setHint(Component.literal(hint));
-		box.setValue(value);
-		addRenderableWidget(box);
-		return box;
 	}
 
 	@Override
@@ -72,7 +62,7 @@ final class AddServerScreen extends Window {
 	protected void back(GuiGraphicsExtractor g, float in) {
 		String[] labels = {"Name", "Address", "What's it like?"};
 		for (int i = 0; i < labels.length; i++) {
-			g.text(this.font, labels[i], left + PAD, boxY(i) - 11, Look.fade(Look.MUTED, in), false);
+			Look.text(g, this.font, labels[i], left + PAD, boxY(i) - 12, Look.fade(Look.MUTED, in), Look.BOLD);
 		}
 	}
 

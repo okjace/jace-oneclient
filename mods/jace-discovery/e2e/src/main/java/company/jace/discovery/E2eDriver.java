@@ -88,23 +88,24 @@ public final class E2eDriver implements ClientModInitializer {
 			case 1 -> {
 				if (since < 80) return;
 				boolean showing = Spy.serversShowing(screen);
-				check(showing, "the Server Discovery button shows on Poly+'s server list");
-				shot("1-lobby-button");
+				check(showing, "the Discovery tab shows on Poly+'s Servers page");
+				shot("1-lobby-tab");
 				// press it the way the game does: through Fabric's click event for the screen
-				int w = mc.font.width("Server Discovery") + 30;
-				double x = screen.width - w - 8 + w / 2.0;
-				double y = screen.height - 18 - 8 + 9;
+				float z = Lobby.zoom();
+				int[] b = DiscoveryButton.box(mc, Math.round(screen.width / z), Math.round(screen.height / z));
+				double x = (b[0] + b[2] / 2.0) * z;
+				double y = (b[1] + b[3] / 2.0) * z;
 				MouseButtonEvent click = new MouseButtonEvent(x, y, new MouseButtonInfo(0, 0));
 				boolean passedOn = ScreenMouseEvents.allowMouseClick(screen).invoker().allowMouseClick(screen, click);
-				check(!passedOn, "the button took the click");
+				check(!passedOn, "the tab took the click");
 				next();
 			}
 			case 2 -> {
 				if (screen instanceof DiscoveryScreen) {
-					note("the button opened Server Discovery");
+					note("the tab opened Server Discovery in the lobby");
 					next();
 				} else if (since > 40) {
-					check(false, "the button opened Server Discovery (screen is " + name(screen) + ")");
+					check(false, "the tab opened Server Discovery (screen is " + name(screen) + ")");
 					Mc.setScreen(new DiscoveryScreen(lobby));
 					next();
 				}
@@ -115,22 +116,29 @@ public final class E2eDriver implements ClientModInitializer {
 				if (since < 220) return; // the pings
 				check(listing.offline() == null, "the list came from Jace Social (" + listing.offline() + ")");
 				check(listing.servers().size() == 4, "4 servers listed, got " + listing.servers().size());
-				shot("2-popular");
-				press(screen, l -> l.equals("From players (1)"));
+				shot("2-discovery");
+				press(screen, l -> l.equals("menu:Jace Test Server"));
 				next();
 			}
 			case 4 -> {
-				if (since < 100) return;
-				shot("3-players");
-				press(screen, l -> l.equals("Add to list"));
+				if (since < 20) return;
+				shot("3-menu");
+				press(screen, l -> l.equals("Add to my servers"));
 				next();
 			}
 			case 5 -> {
 				if (since < 20) return;
-				check(MyServers.addresses().contains(TEST_SERVER), "Add to list put the server in servers.dat");
-				shot("4-in-your-list");
+				check(MyServers.addresses().contains(TEST_SERVER), "Add to my servers put the server in servers.dat");
+				press(screen, l -> l.equals("menu:Jace Test Server"));
+				phase = 51;
+				since = 0;
+			}
+			case 51 -> {
+				if (since < 20) return;
+				shot("4-in-your-servers");
 				press(screen, l -> l.equals("Report"));
-				next();
+				phase = 6;
+				since = 0;
 			}
 			case 6 -> {
 				if (!(screen instanceof ReportScreen)) {
@@ -164,7 +172,6 @@ public final class E2eDriver implements ClientModInitializer {
 					return;
 				}
 				if (since < 60) return;
-				press(screen, l -> l.startsWith("Reports"));
 				next();
 			}
 			case 10 -> {
@@ -217,7 +224,7 @@ public final class E2eDriver implements ClientModInitializer {
 			case 16 -> {
 				if (since < 100) return;
 				shot("10-added");
-				press(screen, l -> l.equals("Join"));
+				press(screen, l -> l.equals("join:Jace Test Server"));
 				next();
 			}
 			case 17 -> {

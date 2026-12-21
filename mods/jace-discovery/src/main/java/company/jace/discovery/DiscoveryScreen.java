@@ -12,31 +12,36 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 
 /**
- * Server Discovery: Popular (the servers Jace picked) and From players (servers players added),
- * each with how it's doing right now, Join, Add to list and Report. Jace also gets Reports: each
- * reported server with what players said, to keep it or take it out.
+ * Server Discovery, as a tab of the lobby's Servers page (beside All and Recent). The lobby stays
+ * as it was around it, top bar, Friends and Play included; only the part with the server cards
+ * shows Server Discovery instead: sections that fold, like Realms and Servers, with Poly+'s
+ * cards. Popular holds the servers Jace picked, From players the servers players added, and for
+ * Jace there is Reports, to keep a reported server or take it out. A card joins its server;
+ * its ⋮ menu also adds it to your list or reports it. All, Recent, Esc, or a click anywhere else
+ * in the lobby go back to the lobby.
  */
 final class DiscoveryScreen extends Window {
-	private static final int ROW = 48;
-	private static final int GAP = 5;
-	private static final int POPULAR = 0;
-	private static final int PLAYERS = 1;
-	private static final int REPORTS = 2;
+	private static final int SECTION_H = 18;
+	private static final int CARD_H = 42;
+	private static final int GAP = 7;
+	private static final int MENU_W = 118;
+	private static final int MENU_ROW = 16;
+
+	private enum Section { REPORTS, POPULAR, PLAYERS }
 
 	/** The last list, so the screen opens straight away next time (and is then brought up to date). */
 	private static Api.Listing cached;
 	private static List<Api.Reported> cachedReports;
+	/** Folded sections, kept while the game runs. */
+	private static final Set<Section> folded = new HashSet<>();
 
 	private Api.Listing listing = cached;
 	private boolean loading;
 	private List<Api.Reported> reported = cachedReports;
 	private boolean loadingReports;
 	private String reportsProblem;
-	private int tab = POPULAR;
-	private final double[] scroll = new double[3];
+	private double scroll;
 	private int maxScroll;
-	private int listTop;
-	private int listBottom;
 	private final Set<String> mine = MyServers.addresses();
 	private String notice;
 	private int noticeColor;
@@ -44,9 +49,15 @@ final class DiscoveryScreen extends Window {
 	/** "Take out" pressed once: the second press within a few seconds does it. */
 	private final Map<String, Long> sure = new HashMap<>();
 	private final Set<String> busy = new HashSet<>();
+	/** The server whose ⋮ menu is open, and where. */
+	private Api.Entry menuFor;
+	private int menuX, menuY;
 
-	DiscoveryScreen(Screen parent) {
-		super("Server Discovery", parent);
+	// where things go, worked out from the screen's size (see Lobby)
+	private int listTop, listBottom;
+
+	DiscoveryScreen(Screen lobby) {
+		super("Server Discovery", lobby);
 		refresh();
 	}
 
@@ -60,7 +71,6 @@ final class DiscoveryScreen extends Window {
 			listing = l;
 			cached = l;
 			if (moderator()) loadReports();
-			else if (tab == REPORTS) tab = POPULAR;
 		}, why -> loading = false);
 	}
 
@@ -94,7 +104,7 @@ final class DiscoveryScreen extends Window {
 
 	/** From the Add screen: the player's server is in now. */
 	void added(Api.Entry server) {
-		tab = server.popular() ? POPULAR : PLAYERS;
+		folded.remove(server.popular() ? Section.POPULAR : Section.PLAYERS);
 		say(server.name() + " is in Server Discovery now.", Look.GREEN);
 		refresh();
 	}
@@ -105,209 +115,303 @@ final class DiscoveryScreen extends Window {
 		say("Thanks. Your report about " + server.name() + " went to Jace, who decides if it stays.", Look.GREEN);
 	}
 
-	// ---- layout and drawing ----
+	// ---- the page ----
 
 	@Override
 	protected void layout() {
-		pw = Math.min(480, this.width - 24);
-		ph = this.height - 24;
-		left = this.width / 2 - pw / 2;
-		top = 12;
-		listTop = top + 64;
-		listBottom = top + ph - 34;
+		Lobby.Area a = Lobby.area(vw, vh);
+		left = a.x();
+		top = a.y();
+		pw = a.w();
+		ph = a.h();
+		listTop = top + 34;
+		listBottom = top + ph - 6;
 	}
 
 	@Override
-	protected String subtitle() {
-		if (notice != null && System.currentTimeMillis() < noticeUntil) return notice;
-		if (listing == null) return "Loading the servers…";
-		if (listing.offline() != null) return "Only the popular servers for now. " + listing.offline();
-		return "Popular servers and servers players added. Join one, or add it to your own list.";
+	protected float zoom() {
+		return Lobby.zoom();
 	}
 
+	/** No dimming: the lobby stays as it is, and Server Discovery takes the server cards' place. */
 	@Override
-	protected int subtitleColor() {
-		if (notice != null && System.currentTimeMillis() < noticeUntil) return noticeColor;
-		if (listing != null && listing.offline() != null) return 0xFFFFD27A;
-		return Look.DIM;
+	protected void drawPanel(GuiGraphicsExtractor g, float in) {
+		Look.glass(g, left, top, pw, ph, 12, Look.fade(Look.PANEL, in), Look.fade(Look.EDGE, in));
 	}
 
 	@Override
 	protected void front(GuiGraphicsExtractor g, double mx, double my, float in) {
 		Api.Listing l = listing != null ? listing : new Api.Listing(Api.POPULAR, Api.REASONS, null, 0, null);
+		List<Hit> menuHits = new ArrayList<>();
 
-		// the tabs, and adding your own server on the right
-		int tx = left + PAD;
-		int ty = top + 40;
-		int players = (int) l.servers().stream().filter(s -> !s.popular()).count();
-		tx += tab(g, "Popular", POPULAR, tx, ty, mx, my, in);
-		tx += tab(g, players > 0 ? "From players (" + players + ")" : "From players", PLAYERS, tx, ty, mx, my, in);
-		if (moderator()) {
-			int open = reported != null ? reported.size() : l.openReports();
-			tab(g, open > 0 ? "Reports (" + open + ")" : "Reports", REPORTS, tx, ty, mx, my, in);
-		}
+		// the tabs: All and Recent go back to the lobby's own; Discovery is this
+		int ty = top + Lobby.TAB_DOWN;
+		int tx = left + 12;
+		tx = tab(g, "All", tx, ty, false, mx, my, in, this::onClose);
+		tx = tab(g, "Recent", tx, ty, false, mx, my, in, this::onClose);
+		tab(g, "Discovery", tx, ty, true, mx, my, in, null);
+
+		// Add your server and Refresh, on the right like Poly+'s Add server and Direct connect
 		boolean listed = l.you() != null && l.you().listed() != null && !moderator();
 		String addLabel = listed ? "You added a server" : "Add your server";
-		int aw = this.font.width(addLabel) + 18;
-		button(g, addLabel, left + pw - PAD - aw, ty, aw, offline() || listed ? Look.OFF_KIND : Look.ACCENT_KIND, mx, my, in,
+		int aw = Look.width(this.font, addLabel, Look.BOLD) + 28;
+		int rw = Look.width(this.font, "Refresh", Look.BOLD) + 22;
+		int bx = left + pw - 12 - aw;
+		button(g, addLabel, bx, ty - 2, aw, offline() || listed ? Look.OFF_KIND : Look.ACCENT_KIND, mx, my, in,
 			() -> Mc.setScreen(new AddServerScreen(this, moderator())));
-
-		// the list
-		g.fill(left + PAD, listTop - 6, left + pw - PAD, listTop - 5, Look.fade(0x40FFFFFF, in));
-		if (tab == REPORTS) drawReports(g, mx, my, in);
-		else drawServers(g, l, mx, my, in);
-
-		// the bottom row
-		int bw = 70;
-		int by = top + ph - 26;
-		button(g, "Done", left + pw - PAD - bw, by, bw, Look.PLAIN_KIND, mx, my, in, this::onClose);
-		button(g, loading ? "Loading…" : "Refresh", left + pw - PAD - bw * 2 - 6, by, bw, loading ? Look.OFF_KIND : Look.PLAIN_KIND,
-			mx, my, in, () -> {
+		if (!offline() && !listed) Look.plus(g, bx + 10, ty - 2 + BUTTON_H / 2, Look.TEXT);
+		button(g, loading ? "Loading…" : "Refresh", bx - 6 - rw, ty - 2, rw, loading ? Look.OFF_KIND : Look.PLAIN_KIND, mx, my, in,
+			() -> {
 				refresh();
 				if (moderator()) loadReports();
 			});
-		String foot = tab == REPORTS
-			? "Keep a server, or take it out of Server Discovery."
-			: "See a server that shouldn't be here? Report it and Jace will look at it.";
-		g.text(this.font, clip(foot, pw - PAD * 3 - bw * 2 - 6), left + PAD, by + 5, Look.fade(Look.DIM, in), false);
+
+		// what's new, or why only some servers show
+		String line = status(l);
+		if (line != null) {
+			int lw = bx - 6 - rw - 10 - (tx + 80);
+			if (lw > 40) {
+				Look.text(g, this.font, Look.clip(this.font, line, lw, Look.BODY), tx + 84, ty + 3, Look.fade(lineColor(l), in), Look.BODY);
+			}
+		}
+
+		// the sections
+		g.enableScissor(left + 1, listTop, left + pw - 1, listBottom);
+		int y = listTop - (int) Math.round(scroll);
+		int start = y;
+		if (moderator()) y = reportsSection(g, y, mx, my, in);
+		List<Api.Entry> popular = new ArrayList<>();
+		List<Api.Entry> players = new ArrayList<>();
+		for (Api.Entry s : l.servers()) (s.popular() ? popular : players).add(s);
+		y = serverSection(g, l, Section.POPULAR, "Popular", popular, y, mx, my, in);
+		y = serverSection(g, l, Section.PLAYERS, "From players", players, y, mx, my, in);
+		if (players.isEmpty() && !folded.contains(Section.PLAYERS)) {
+			String why = listing == null ? "Loading…"
+				: offline() ? "Servers players added show here once Jace Social can be reached."
+				: "No one has added a server yet. Add yours with Add your server.";
+			Look.text(g, this.font, clip(why, pw - 40), left + 18, y, Look.fade(Look.DIM, in), Look.BODY);
+			y += 16;
+		}
+		g.disableScissor();
+		maxScroll = Math.max(0, y - start - (listBottom - listTop));
+		scroll = Math.max(0, Math.min(maxScroll, scroll));
+		scrollBar(g, in);
+
+		// the ⋮ menu, over everything, and pressed first
+		if (menuFor != null) drawMenu(g, l, mx, my, in, menuHits);
+		hits.addAll(0, menuHits);
 	}
 
-	private int tab(GuiGraphicsExtractor g, String label, int which, int x, int y, double mx, double my, float in) {
-		int w = this.font.width(label) + 18;
-		button(g, label, x, y, w, tab == which ? Look.CHOSEN_KIND : Look.PLAIN_KIND, mx, my, in, () -> tab = which);
-		return w + 4;
+	private String status(Api.Listing l) {
+		if (notice != null && System.currentTimeMillis() < noticeUntil) return notice;
+		if (listing == null) return "Loading the servers…";
+		if (l.offline() != null) return "Only the popular servers for now. " + l.offline();
+		return null;
 	}
 
-	private void scrollTo(int contentH) {
-		maxScroll = Math.max(0, contentH - (listBottom - listTop));
-		scroll[tab] = Math.max(0, Math.min(maxScroll, scroll[tab]));
+	private int lineColor(Api.Listing l) {
+		if (notice != null && System.currentTimeMillis() < noticeUntil) return noticeColor;
+		if (l.offline() != null) return Look.YELLOW;
+		return Look.DIM;
+	}
+
+	/** A tab like the lobby's All and Recent: bold words, a blue line under the chosen one. */
+	private int tab(GuiGraphicsExtractor g, String label, int x, int y, boolean chosen, double mx, double my, float in,
+			Runnable action) {
+		int icon = chosen ? 12 : 0;
+		int w = icon + Look.width(this.font, label, Look.BOLD);
+		boolean hover = Look.over(mx, my, x - 3, y - 3, w + 6, 16);
+		if (chosen) Look.compass(g, x + 4, y + 4, Look.fade(Look.BLUE_EDGE, in));
+		Look.text(g, this.font, label, x + icon, y, Look.fade(chosen || hover ? Look.TEXT : Look.MUTED, in), Look.BOLD);
+		if (chosen) Look.round(g, x, y + 12, w, 2, 1, Look.fade(Look.BLUE_EDGE, in));
+		if (action != null && !asBackdrop) hits.add(new Hit(label, x - 3, y - 3, w + 6, 16, action));
+		return x + w + 16;
 	}
 
 	private void scrollBar(GuiGraphicsExtractor g, float in) {
 		if (maxScroll <= 0) return;
 		int trackH = listBottom - listTop;
 		int barH = Math.max(16, trackH * trackH / (trackH + maxScroll));
-		int barY = listTop + (int) ((trackH - barH) * (scroll[tab] / maxScroll));
-		Look.round(g, left + pw - 7, barY, 3, barH, 1, Look.fade(Look.HOVERED, in));
+		int barY = listTop + (int) ((trackH - barH) * (scroll / maxScroll));
+		Look.round(g, left + pw - 6, barY, 3, barH, 1, Look.fade(0x60FFFFFF, in));
 	}
 
-	private void empty(GuiGraphicsExtractor g, String text, float in) {
-		int w = pw - PAD * 4;
-		int h = Look.wrappedHeight(this.font, text, w);
-		Look.wrapped(g, this.font, text, left + PAD * 2, listTop + (listBottom - listTop) / 2 - h / 2, w, Look.fade(Look.MUTED, in));
+	/** A section heading that folds, like the lobby's "Realms 1" and "Servers 3". */
+	private int heading(GuiGraphicsExtractor g, Section which, String label, int count, int y, double mx, double my, float in) {
+		boolean open = !folded.contains(which);
+		int x = left + 12;
+		int w = pw - 24;
+		boolean hover = Look.over(mx, my, x, y, w, SECTION_H) && my >= listTop && my < listBottom;
+		int color = Look.fade(hover ? Look.TEXT : Look.MUTED, in);
+		Look.chevron(g, x + 4, y + 8, open, color);
+		int ix = x + 17;
+		switch (which) {
+			case REPORTS -> Look.flag(g, ix, y + 8, Look.fade(Look.RED, in));
+			case POPULAR -> Look.globe(g, ix, y + 8, color);
+			default -> Look.people(g, ix, y + 8, color);
+		}
+		Look.text(g, this.font, label, x + 28, y + 4, Look.fade(Look.TEXT, in), Look.BOLD);
+		Look.text(g, this.font, String.valueOf(count), x + 34 + Look.width(this.font, label, Look.BOLD), y + 4,
+			Look.fade(Look.DIM, in), Look.BOLD);
+		listHit(label, x, y, Math.min(w, 60 + Look.width(this.font, label, Look.BOLD)), SECTION_H, () -> {
+			if (!folded.remove(which)) folded.add(which);
+		});
+		return y + SECTION_H + 4;
+	}
+
+	/** Only the part inside the list can be pressed. */
+	private void listHit(String label, int x, int y, int w, int h, Runnable action) {
+		if (asBackdrop || action == null) return;
+		int t = Math.max(y, listTop);
+		int b = Math.min(y + h, listBottom);
+		if (b > t) hits.add(new Hit(label, x, t, w, b - t, action));
 	}
 
 	// ---- servers ----
 
-	private void drawServers(GuiGraphicsExtractor g, Api.Listing l, double mx, double my, float in) {
-		List<Api.Entry> rows = new ArrayList<>();
-		for (Api.Entry s : l.servers()) {
-			if (s.popular() == (tab == POPULAR)) rows.add(s);
+	private int serverSection(GuiGraphicsExtractor g, Api.Listing l, Section which, String label, List<Api.Entry> rows, int y,
+			double mx, double my, float in) {
+		y = heading(g, which, label, rows.size(), y, mx, my, in);
+		if (folded.contains(which) || rows.isEmpty()) return y + 2;
+		int x = left + 12;
+		int w = pw - 24;
+		int cols = Math.max(1, Math.min(3, (w + GAP) / (170 + GAP)));
+		int cw = (w - GAP * (cols - 1)) / cols;
+		for (int i = 0; i < rows.size(); i++) {
+			int cx = x + (i % cols) * (cw + GAP);
+			int cy = y + (i / cols) * (CARD_H + GAP);
+			if (cy + CARD_H > listTop && cy < listBottom) card(g, l, rows.get(i), cx, cy, cw, mx, my, in);
 		}
-		if (rows.isEmpty()) {
-			if (listing == null) empty(g, "Loading the servers…", in);
-			else if (tab == PLAYERS && offline()) empty(g, "Servers players added show here once Jace Social can be reached.", in);
-			else if (tab == PLAYERS) empty(g, "No one has added a server yet. Add yours with Add your server.", in);
-			else empty(g, "Nothing here right now.", in);
-			return;
-		}
-		scrollTo(rows.size() * (ROW + GAP) - GAP);
-		g.enableScissor(left + 1, listTop, left + pw - 1, listBottom);
-		int y = listTop - (int) Math.round(scroll[tab]);
-		for (Api.Entry s : rows) {
-			if (y + ROW > listTop && y < listBottom) drawServer(g, l, s, left + PAD, y, pw - PAD * 2, mx, my, in);
-			y += ROW + GAP;
-		}
-		g.disableScissor();
-		scrollBar(g, in);
+		int lines = (rows.size() + cols - 1) / cols;
+		return y + lines * (CARD_H + GAP) + 6;
 	}
 
-	private void drawServer(GuiGraphicsExtractor g, Api.Listing l, Api.Entry s, int x, int y, int w,
-			double mx, double my, float in) {
-		Look.round(g, x, y, w, ROW, 5, Look.fade(Look.CARD, in));
-		int joinW = 40;
-		int listW = 72;
-		int thirdW = 58;
-		int buttonsW = joinW + listW + thirdW + 8;
-		int tx = x + 10;
-		int textW = w - 20 - buttonsW - 10;
+	/** A server card: its picture, name, players and ping, its message; ⋮ for more, ✕ to take it out. */
+	private void card(GuiGraphicsExtractor g, Api.Listing l, Api.Entry s, int x, int y, int w, double mx, double my, float in) {
+		boolean inList = my >= listTop && my < listBottom;
+		boolean hover = inList && Look.over(mx, my, x, y, w, CARD_H) && (menuFor == null);
+		boolean open = menuFor != null && menuFor.id().equals(s.id());
+		Look.glass(g, x, y, w, CARD_H, 8, Look.fade(hover ? Look.GLASS_HOVER : Look.GLASS, in),
+			Look.fade(hover || open ? Look.BLUE_EDGE : Look.EDGE, in));
 
-		// name, and for Jace how many reports it has
-		String name = clip(s.name(), textW);
-		g.text(this.font, name, tx, y + 7, Look.fade(Look.TEXT, in), false);
-		if (moderator() && s.reports() > 0) {
-			String r = s.reports() == 1 ? "1 report" : s.reports() + " reports";
-			int rx = tx + this.font.width(name) + 6;
-			if (rx + this.font.width(r) <= tx + textW) g.text(this.font, r, rx, y + 7, Look.fade(Look.RED, in), false);
-		}
-
-		// how it's doing right now, and its address
 		Ping.Status st = Ping.get(s.address());
-		String state;
-		int stateColor;
-		if (st == null) {
-			state = "Checking…";
-			stateColor = Look.DIM;
-		} else if (st.ok()) {
-			state = String.format(Locale.ROOT, "%,d playing", st.online());
-			stateColor = Look.GREEN;
-		} else {
-			state = "Can't reach it";
-			stateColor = Look.RED;
-		}
-		g.fill(tx, y + 21, tx + 4, y + 25, Look.fade(stateColor, in));
-		String line2 = state + "  ·  " + s.address();
-		if (!s.popular() && s.by() != null && !s.by().isBlank()) line2 += "  ·  added by " + s.by();
-		g.text(this.font, clip(line2, textW - 7), tx + 7, y + 19, Look.fade(Look.MUTED, in), false);
-
-		// what it's like: its description, or the message it shows in the server list
-		String about = s.description();
-		if (about == null || about.isBlank()) about = st != null && st.ok() ? st.motd() : "";
-		if (!about.isBlank()) g.text(this.font, clip(about, textW), tx, y + 32, Look.fade(Look.DIM, in), false);
-
-		// Join, Add to list, Report (or Take out)
-		int by = y + (ROW - 18) / 2;
-		int bx = x + w - 10 - buttonsW;
-		listButton(g, "Join", bx, by, joinW, Look.ACCENT_KIND, mx, my, in, () -> MyServers.join(this, s.name(), s.address()));
-		bx += joinW + 4;
-		boolean inList = mine.contains(s.address().toLowerCase(Locale.ROOT));
-		listButton(g, inList ? "In your list" : "Add to list", bx, by, listW, inList ? Look.OFF_KIND : Look.PLAIN_KIND, mx, my, in,
-			() -> addToList(s));
-		bx += listW + 4;
+		int icon = CARD_H - 12;
+		Favicons.draw(g, this.font, s, st, x + 6, y + 6, icon, in);
 
 		Api.You you = l.you();
 		boolean canTakeOut = !offline() && you != null && (you.moderator() || s.id().equals(you.listed()));
-		if (busy.contains(s.id())) {
-			listButton(g, "…", bx, by, thirdW, Look.OFF_KIND, mx, my, in, null);
-		} else if (canTakeOut) {
-			boolean asking = sure.containsKey(s.id()) && System.currentTimeMillis() - sure.get(s.id()) < 4000;
-			listButton(g, asking ? "Sure?" : "Take out", bx, by, thirdW, asking ? Look.ACCENT_KIND : Look.PLAIN_KIND, mx, my, in,
-				() -> takeOut(s));
-		} else if (offline()) {
-			listButton(g, "Report", bx, by, thirdW, Look.OFF_KIND, mx, my, in, null);
-		} else if (you != null && you.reported().contains(s.id())) {
-			listButton(g, "Reported", bx, by, thirdW, Look.OFF_KIND, mx, my, in, null);
-		} else {
-			listButton(g, "Report", bx, by, thirdW, Look.PLAIN_KIND, mx, my, in,
-				() -> Mc.setScreen(new ReportScreen(this, s, listing.reasons())));
+		int right = x + w - 8;
+		int dotsX = right - 6;
+		int crossX = canTakeOut ? dotsX - 14 : dotsX;
+		int tx = x + 12 + icon;
+		int textW = crossX - 6 - tx;
+
+		// name, and for Jace how many reports it has
+		String name = Look.clip(this.font, s.name(), textW, Look.BOLD);
+		Look.text(g, this.font, name, tx, y + 6, Look.fade(Look.TEXT, in), Look.BOLD);
+		if (moderator() && s.reports() > 0) {
+			String r = s.reports() == 1 ? "1 report" : s.reports() + " reports";
+			int rx = tx + Look.width(this.font, name, Look.BOLD) + 6;
+			if (rx + Look.width(this.font, r, Look.BODY) <= tx + textW) Look.text(g, this.font, r, rx, y + 6, Look.fade(Look.RED, in), Look.BODY);
 		}
+
+		// players and ping, like "1,436 online · 35 ms"
+		String state;
+		int dot;
+		if (st == null) {
+			state = "Checking…";
+			dot = Look.DIM;
+		} else if (st.ok()) {
+			state = String.format(Locale.ROOT, "%,d online · %d ms", st.online(), st.ms());
+			dot = Look.GREEN;
+		} else {
+			state = "Can't reach it";
+			dot = Look.RED;
+		}
+		Look.round(g, tx, y + 18, 4, 4, 2, Look.fade(dot, in));
+		Look.text(g, this.font, Look.clip(this.font, state, textW - 7, Look.BODY), tx + 7, y + 16, Look.fade(Look.MUTED, in), Look.BODY);
+
+		// its message: the server's own (in its colours), or what the player wrote about it
+		if (st != null && st.ok() && !st.motd().isBlank()) {
+			g.text(this.font, Ping.clipLegacy(this.font, st.motd(), textW), tx, y + 28, Look.fade(Look.TEXT, in), false);
+		} else if (s.description() != null && !s.description().isBlank()) {
+			Look.text(g, this.font, Look.clip(this.font, s.description(), textW, Look.BODY), tx, y + 28, Look.fade(Look.DIM, in), Look.BODY);
+		}
+
+		// ⋮ and ✕
+		boolean dotsHover = inList && Look.over(mx, my, dotsX - 5, y + 4, 11, CARD_H - 8);
+		if (dotsHover || open) Look.round(g, dotsX - 4, y + CARD_H / 2 - 8, 9, 16, 4, Look.fade(0x30FFFFFF, in));
+		Look.dots(g, dotsX, y + CARD_H / 2, Look.fade(Look.TEXT, in));
+		if (canTakeOut) {
+			boolean asking = sure.containsKey(s.id()) && System.currentTimeMillis() - sure.get(s.id()) < 4000;
+			boolean crossHover = inList && Look.over(mx, my, crossX - 5, y + CARD_H / 2 - 6, 11, 12);
+			if (busy.contains(s.id())) {
+				Look.text(g, this.font, "…", crossX - 3, y + CARD_H / 2 - 5, Look.fade(Look.DIM, in), Look.BODY);
+			} else {
+				Look.cross(g, crossX, y + CARD_H / 2, Look.fade(asking ? Look.RED : crossHover ? Look.TEXT : Look.MUTED, in));
+				if (asking) {
+					String sureText = "Sure? Click again";
+					Look.text(g, this.font, sureText, crossX - 8 - Look.width(this.font, sureText, Look.BODY), y + CARD_H - 13,
+						Look.fade(Look.RED, in), Look.BODY);
+				}
+				listHit("take out:" + s.name(), crossX - 5, y + CARD_H / 2 - 6, 11, 12, () -> takeOut(s));
+			}
+		}
+		listHit("menu:" + s.name(), dotsX - 5, y + 4, 11, CARD_H - 8, () -> {
+			if (open) {
+				menuFor = null;
+			} else {
+				menuFor = s;
+				menuX = dotsX + 6;
+				menuY = y + CARD_H / 2 - 4;
+			}
+		});
+		// the card itself joins
+		listHit("join:" + s.name(), x, y, w, CARD_H, () -> MyServers.join(parent, s.name(), s.address()));
 	}
 
-	/** A button in the list: only the part inside the list can be pressed. */
-	private void listButton(GuiGraphicsExtractor g, String label, int x, int y, int w, int kind, double mx, double my,
-			float in, Runnable action) {
-		Look.button(g, this.font, label, x, y, w, 18, mx, my, kind, in);
-		int t = Math.max(y, listTop);
-		int b = Math.min(y + 18, listBottom);
-		if (action != null && kind != Look.OFF_KIND && b > t) hits.add(new Hit(label, x, t, w, b - t, action));
+	private void drawMenu(GuiGraphicsExtractor g, Api.Listing l, double mx, double my, float in, List<Hit> menuHits) {
+		Api.Entry s = menuFor;
+		Api.You you = l.you();
+		boolean inList = mine.contains(s.address().toLowerCase(Locale.ROOT));
+		boolean reportedIt = you != null && you.reported().contains(s.id());
+		List<String> labels = new ArrayList<>();
+		List<Runnable> actions = new ArrayList<>();
+		labels.add("Join");
+		actions.add(() -> MyServers.join(parent, s.name(), s.address()));
+		labels.add(inList ? "In your servers" : "Add to my servers");
+		actions.add(inList ? null : () -> addToList(s));
+		labels.add(offline() ? "Report (offline)" : reportedIt ? "Reported" : "Report");
+		actions.add(offline() || reportedIt || listing == null ? null : () -> Mc.setScreen(new ReportScreen(this, s, listing.reasons())));
+
+		int h = labels.size() * MENU_ROW + 8;
+		int x = Math.min(menuX, vw - MENU_W - 4);
+		int y = Math.min(menuY, vh - h - 4);
+		Look.glass(g, x, y, MENU_W, h, 8, Look.fade(Look.MENU, in), Look.fade(Look.EDGE_LIT, in));
+		for (int i = 0; i < labels.size(); i++) {
+			int ry = y + 4 + i * MENU_ROW;
+			Runnable action = actions.get(i);
+			boolean hover = action != null && Look.over(mx, my, x + 3, ry, MENU_W - 6, MENU_ROW);
+			if (hover) Look.round(g, x + 3, ry, MENU_W - 6, MENU_ROW, 5, Look.fade(0x2EFFFFFF, in));
+			Look.text(g, this.font, labels.get(i), x + 10, ry + 4, Look.fade(action == null ? Look.DIM : Look.TEXT, in), Look.BODY);
+			if (action != null && !asBackdrop) {
+				String label = labels.get(i);
+				menuHits.add(new Hit(label, x + 3, ry, MENU_W - 6, MENU_ROW, () -> {
+					menuFor = null;
+					action.run();
+				}));
+			}
+		}
+		// a click anywhere else just closes the menu
+		if (!asBackdrop) menuHits.add(new Hit("close menu", 0, 0, vw, vh, () -> menuFor = null));
 	}
 
 	private void addToList(Api.Entry s) {
 		if (MyServers.add(s.name(), s.address())) {
 			mine.add(s.address().toLowerCase(Locale.ROOT));
-			say("Added " + s.name() + " to your server list.", Look.GREEN);
+			say("Added " + s.name() + " to your servers.", Look.GREEN);
 		} else {
-			say("Couldn't add " + s.name() + " to your server list.", Look.RED);
+			say("Couldn't add " + s.name() + " to your servers.", Look.RED);
 		}
 	}
 
@@ -336,66 +440,72 @@ final class DiscoveryScreen extends Window {
 	// ---- reports (Jace) ----
 
 	private int reportHeight(Api.Reported r) {
-		int lines = Math.min(4, r.reports().size()) + (r.reports().size() > 4 ? 1 : 0);
-		return 8 + 10 + 2 + 10 + 4 + lines * 10 + 6 + 18 + 8;
+		int lines = Math.min(3, r.reports().size()) + (r.reports().size() > 3 ? 1 : 0);
+		return 8 + 12 + 11 + lines * 10 + 6 + BUTTON_H + 8;
 	}
 
-	private void drawReports(GuiGraphicsExtractor g, double mx, double my, float in) {
-		if (reported == null) {
-			empty(g, reportsProblem != null ? reportsProblem : "Loading the reports…", in);
-			return;
+	private int reportsSection(GuiGraphicsExtractor g, int y, double mx, double my, float in) {
+		int count = reported != null ? reported.size() : listing != null ? listing.openReports() : 0;
+		y = heading(g, Section.REPORTS, "Reports", count, y, mx, my, in);
+		if (folded.contains(Section.REPORTS)) return y + 2;
+		if (reported == null || reported.isEmpty()) {
+			String why = reported == null ? (reportsProblem != null ? reportsProblem : "Loading the reports…") : "No reports right now.";
+			Look.text(g, this.font, clip(why, pw - 40), left + 18, y, Look.fade(Look.DIM, in), Look.BODY);
+			return y + 18;
 		}
-		if (reported.isEmpty()) {
-			empty(g, "No reports right now.", in);
-			return;
-		}
-		int contentH = 0;
-		for (Api.Reported r : reported) contentH += reportHeight(r) + GAP;
-		scrollTo(contentH - GAP);
-		g.enableScissor(left + 1, listTop, left + pw - 1, listBottom);
-		int y = listTop - (int) Math.round(scroll[tab]);
-		for (Api.Reported r : reported) {
+		int x = left + 12;
+		int w = pw - 24;
+		int cols = Math.max(1, Math.min(2, (w + GAP) / (240 + GAP)));
+		int cw = (w - GAP * (cols - 1)) / cols;
+		int rowTop = y;
+		int rowH = 0;
+		for (int i = 0; i < reported.size(); i++) {
+			Api.Reported r = reported.get(i);
+			if (i % cols == 0 && i > 0) {
+				rowTop += rowH + GAP;
+				rowH = 0;
+			}
 			int h = reportHeight(r);
-			if (y + h > listTop && y < listBottom) drawReport(g, r, left + PAD, y, pw - PAD * 2, h, mx, my, in);
-			y += h + GAP;
+			int cx = x + (i % cols) * (cw + GAP);
+			if (rowTop + h > listTop && rowTop < listBottom) reportCard(g, r, cx, rowTop, cw, h, mx, my, in);
+			rowH = Math.max(rowH, h);
 		}
-		g.disableScissor();
-		scrollBar(g, in);
+		return rowTop + rowH + GAP + 6;
 	}
 
-	private void drawReport(GuiGraphicsExtractor g, Api.Reported r, int x, int y, int w, int h,
-			double mx, double my, float in) {
+	private void reportCard(GuiGraphicsExtractor g, Api.Reported r, int x, int y, int w, int h, double mx, double my, float in) {
 		Api.Entry s = r.server();
-		Look.round(g, x, y, w, h, 5, Look.fade(Look.CARD, in));
+		Look.glass(g, x, y, w, h, 8, Look.fade(Look.GLASS, in), Look.fade(0x66F87171, in));
 		int tx = x + 10;
 		int tw = w - 20;
 		String count = r.reports().size() == 1 ? "1 report" : r.reports().size() + " reports";
-		g.text(this.font, clip(s.name(), tw - this.font.width(count) - 8), tx, y + 8, Look.fade(Look.TEXT, in), false);
-		g.text(this.font, count, x + w - 10 - this.font.width(count), y + 8, Look.fade(Look.RED, in), false);
-		String where = s.address() + (s.popular() ? "  ·  popular" : s.by() != null ? "  ·  added by " + s.by() : "");
-		if (!r.listed()) where += "  ·  taken out already";
-		g.text(this.font, clip(where, tw), tx, y + 20, Look.fade(Look.DIM, in), false);
-		int ly = y + 34;
+		int cw = Look.width(this.font, count, Look.BOLD);
+		Look.text(g, this.font, Look.clip(this.font, s.name(), tw - cw - 8, Look.BOLD), tx, y + 8, Look.fade(Look.TEXT, in), Look.BOLD);
+		Look.text(g, this.font, count, x + w - 10 - cw, y + 8, Look.fade(Look.RED, in), Look.BOLD);
+		String where = s.address() + (s.popular() ? " · popular" : s.by() != null ? " · added by " + s.by() : "");
+		if (!r.listed()) where += " · taken out already";
+		Look.text(g, this.font, clip(where, tw), tx, y + 20, Look.fade(Look.DIM, in), Look.BODY);
+		int ly = y + 31;
 		int shown = 0;
 		for (Api.Report said : r.reports()) {
-			if (shown++ == 4) break;
+			if (shown++ == 3) break;
 			String line = said.name() + ": " + said.reason() + (said.details().isBlank() ? "" : ". \"" + said.details() + "\"");
-			g.text(this.font, clip(line, tw), tx, ly, Look.fade(Look.MUTED, in), false);
+			Look.text(g, this.font, clip(line, tw), tx, ly, Look.fade(Look.MUTED, in), Look.BODY);
 			ly += 10;
 		}
-		if (r.reports().size() > 4) {
-			g.text(this.font, "and " + (r.reports().size() - 4) + " more", tx, ly, Look.fade(Look.DIM, in), false);
+		if (r.reports().size() > 3) {
+			Look.text(g, this.font, "and " + (r.reports().size() - 3) + " more", tx, ly, Look.fade(Look.DIM, in), Look.BODY);
 		}
-		int by = y + h - 26;
+		int by = y + h - 8 - BUTTON_H;
 		if (busy.contains(s.id())) {
 			listButton(g, "…", tx, by, 80, Look.OFF_KIND, mx, my, in, null);
 			return;
 		}
-		listButton(g, r.listed() ? "Keep it" : "Put it back", tx, by, 80, Look.PLAIN_KIND, mx, my, in, () -> decide(s, "keep"));
+		listButton(g, r.listed() ? "Keep it" : "Put it back", tx, by, 80, Look.ACCENT_KIND, mx, my, in, () -> decide(s, "keep"));
 		if (r.listed()) {
 			String key = "decide:" + s.id();
 			boolean asking = sure.containsKey(key) && System.currentTimeMillis() - sure.get(key) < 4000;
-			listButton(g, asking ? "Sure?" : "Take it out", tx + 86, by, 80, asking ? Look.ACCENT_KIND : Look.PLAIN_KIND, mx, my, in,
+			listButton(g, asking ? "Sure?" : "Take it out", tx + 86, by, 86, asking ? Look.DANGER_KIND : Look.PLAIN_KIND, mx, my, in,
 				() -> {
 					Long first = sure.get(key);
 					if (first == null || System.currentTimeMillis() - first >= 4000) {
@@ -406,8 +516,15 @@ final class DiscoveryScreen extends Window {
 					}
 				});
 		} else {
-			listButton(g, "Clear reports", tx + 86, by, 90, Look.PLAIN_KIND, mx, my, in, () -> decide(s, "remove"));
+			listButton(g, "Clear reports", tx + 86, by, 96, Look.PLAIN_KIND, mx, my, in, () -> decide(s, "remove"));
 		}
+	}
+
+	/** A pill in the list: only the part inside the list can be pressed. */
+	private void listButton(GuiGraphicsExtractor g, String label, int x, int y, int w, int kind, double mx, double my,
+			float in, Runnable action) {
+		Look.button(g, this.font, label, x, y, w, BUTTON_H, mx, my, kind, in);
+		if (kind != Look.OFF_KIND) listHit(label, x, y, w, BUTTON_H, action);
 	}
 
 	private void decide(Api.Entry s, String choice) {
@@ -428,9 +545,20 @@ final class DiscoveryScreen extends Window {
 
 	// ---- input ----
 
+	/** A click outside Server Discovery (on the lobby around it) goes back to the lobby. */
+	@Override
+	protected boolean pressedNothing(double x, double y) {
+		if (!Look.over(x, y, left, top, pw, ph)) {
+			onClose();
+			return true;
+		}
+		return false;
+	}
+
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
-		scroll[tab] = Math.max(0, Math.min(maxScroll, scroll[tab] - vertical * 24));
+		menuFor = null;
+		scroll = Math.max(0, Math.min(maxScroll, scroll - vertical * 24));
 		return true;
 	}
 }

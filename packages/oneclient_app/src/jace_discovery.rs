@@ -1,7 +1,7 @@
 //! The Jace Server Discovery mod (mods/jace-discovery): a Server Discovery button on Poly+'s
 //! server list, with popular servers and servers players added (from Jace Social). It belongs
 //! to Poly+'s server list, so like the Jace Social mod it's copied into any cluster whose mods
-//! folder has Poly+, before launch, and taken away where Poly+ went. Fabric 26.4 only.
+//! folder has Poly+, before launch, and taken away where Poly+ went. Fabric 26.3 and 26.4.
 
 use std::io;
 use std::path::Path;

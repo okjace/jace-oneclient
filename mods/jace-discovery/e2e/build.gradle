@@ -23,6 +23,8 @@ loom {
 		client {
 			// the test's own Jace Social (e2e/fake_social.py) and a made-up sign-in
 			vmArgs '-Xmx3G', '-Djace.discovery.token=test-player'
+			// a 1080p window, like most players' (Server Discovery lines up with the lobby by the window's size)
+			programArgs '--width', '1920', '--height', '1080'
 			environmentVariable 'JACE_SOCIAL_URL', 'http://127.0.0.1:8100'
 		}
 	}

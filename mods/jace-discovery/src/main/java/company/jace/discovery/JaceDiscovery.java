@@ -14,6 +14,7 @@ import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
  * sees the reports in the same screen and keeps the server or takes it out.
  */
 public final class JaceDiscovery implements ClientModInitializer {
+	public static final String ID = "jace_discovery";
 	public static final Logger LOG = LoggerFactory.getLogger("Jace Server Discovery");
 
 	@Override

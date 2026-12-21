@@ -62,7 +62,7 @@ jobs:
           curl -sf http://127.0.0.1:8100/api/v1/discovery | head -c 300; echo
       - name: Play
         run: |
-          Xvfb :99 -screen 0 1280x720x24 +extension GLX +extension COMPOSITE +render -noreset >/tmp/xvfb.log 2>&1 &
+          Xvfb :99 -screen 0 1920x1080x24 +extension GLX +extension COMPOSITE +render -noreset >/tmp/xvfb.log 2>&1 &
           export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1
           sleep 3
           mkdir -p e2e/run /tmp/shots
@@ -89,7 +89,7 @@ jobs:
           mkdir -p /tmp/out && cp /tmp/server.log /tmp/client.log /tmp/social.log /tmp/out/ 2>/dev/null || true
           cp e2e/run/e2e-result.txt e2e/run/logs/latest.log /tmp/out/ 2>/dev/null || true
           for f in $(ls e2e/run/screenshots/*.png 2>/dev/null); do
-            convert "$f" -resize 1280x\> -quality 82 /tmp/s.jpg
+            convert "$f" -resize 1600x\> -quality 85 /tmp/s.jpg
             echo "SHOT-BEGIN $(basename $f .png)"; base64 -w0 /tmp/s.jpg; echo; echo "SHOT-END"
           done
           mkdir -p /tmp/out/shots && cp e2e/run/screenshots/*.png /tmp/out/shots/ 2>/dev/null || true

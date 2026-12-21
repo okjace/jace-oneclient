@@ -9,7 +9,6 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.input.KeyEvent;
-import net.minecraft.network.chat.Component;
 
 /** Report a server: why, and a few words if the player wants. The report goes to Jace. */
 final class ReportScreen extends Window {
@@ -30,11 +29,11 @@ final class ReportScreen extends Window {
 
 	@Override
 	protected void layout() {
-		pw = Math.min(360, this.width - 24);
+		pw = Math.min(360, vw - 24);
 		int rows = (reasons.size() + 1) / 2;
-		ph = 50 + 12 + rows * 22 + 16 + 18 + 30 + 34;
-		left = this.width / 2 - pw / 2;
-		top = Math.max(12, this.height / 2 - ph / 2);
+		ph = 50 + 12 + rows * 22 + 16 + 20 + 30 + 36;
+		left = vw / 2 - pw / 2;
+		top = Math.max(12, vh / 2 - ph / 2);
 	}
 
 	private int reasonsY() {
@@ -49,11 +48,7 @@ final class ReportScreen extends Window {
 	protected void init() {
 		super.init();
 		String kept = details == null ? "" : details.getValue();
-		details = new EditBox(this.font, left + PAD, detailsY(), pw - PAD * 2, 18, Component.literal("More about it"));
-		details.setMaxLength(300);
-		details.setHint(Component.literal("Say more if you want (you can leave this out)"));
-		details.setValue(kept);
-		addRenderableWidget(details);
+		details = field(left + PAD, detailsY(), pw - PAD * 2, 300, "Say more if you want (you can leave this out)", kept);
 	}
 
 	@Override
@@ -63,8 +58,8 @@ final class ReportScreen extends Window {
 
 	@Override
 	protected void back(GuiGraphicsExtractor g, float in) {
-		g.text(this.font, "Why are you reporting it?", left + PAD, reasonsY() - 12, Look.fade(Look.MUTED, in), false);
-		g.text(this.font, "More about it", left + PAD, detailsY() - 11, Look.fade(Look.MUTED, in), false);
+		Look.text(g, this.font, "Why are you reporting it?", left + PAD, reasonsY() - 12, Look.fade(Look.MUTED, in), Look.BOLD);
+		Look.text(g, this.font, "More about it", left + PAD, detailsY() - 12, Look.fade(Look.MUTED, in), Look.BOLD);
 	}
 
 	@Override
@@ -78,7 +73,7 @@ final class ReportScreen extends Window {
 			button(g, clip(r.getValue(), half - 8), x, y, half, chosen ? Look.CHOSEN_KIND : Look.PLAIN_KIND, mx, my, in,
 				() -> reason = r.getKey());
 		}
-		int ny = detailsY() + 24;
+		int ny = detailsY() + 27;
 		String note = problem != null ? problem : "Jace looks at every report and decides if the server stays.";
 		Look.wrapped(g, this.font, note, left + PAD, ny, pw - PAD * 2, Look.fade(problem != null ? Look.RED : Look.DIM, in));
 		int by = top + ph - 26;

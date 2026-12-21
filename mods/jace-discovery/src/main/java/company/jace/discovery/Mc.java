@@ -18,7 +18,11 @@ final class Mc {
 	/** The menu click sound. */
 	static void click() {
 		Minecraft.getInstance().getSoundManager().play(
+				//#if MC >= 26.4
 				net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK));
+				//#else
+				net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0f));
+				//#endif
 	}
 
 	/** Runs on the game's own thread (for answers that come back from the internet). */
