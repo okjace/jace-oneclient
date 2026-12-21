@@ -1,0 +1,30 @@
+name: JaceJustice
+version: '${version}'
+main: com.jace.justice.JaceJustice
+api-version: '26.3'
+author: Claude for Jace Server
+description: Jail (mine coal to get out), warns, appeals, /restart and /stop for games, and the danger commands.
+depend: [JaceCore, JaceWorlds]
+permissions:
+  jacejustice.staff:
+    description: Mods and higher. Warn, jail and review appeals.
+    default: op
+    children:
+      jacejustice.warn: true
+      jacejustice.jail: true
+      jacejustice.appeals: true
+  jacejustice.warn:
+    description: /warn, /unwarn and /warns for other players.
+    default: op
+  jacejustice.jail:
+    description: /jail and /unjail.
+    default: op
+  jacejustice.appeals:
+    description: See, accept and deny appeals (/appeals).
+    default: op
+  jacejustice.danger:
+    description: /dangerrestart and /dangerstop restart or stop the whole server.
+    default: op
+  jacejustice.admin:
+    description: Build in the jail in creative and rebuild it (/jail rebuild).
+    default: op

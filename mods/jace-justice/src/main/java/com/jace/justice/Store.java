@@ -1,0 +1,159 @@
+package com.jace.justice;
+
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.logging.Logger;
+
+/** Everything Jace Justice remembers, in plugins/JaceJustice/data.yml. Main thread only. */
+final class Store {
+
+    static final class Jail {
+        UUID id; String name; int needed; int mined; String reason; String by; long since;
+    }
+
+    static final class Warn {
+        int number; UUID id; String name; String reason; String by; long at;
+    }
+
+    static final class Appeal {
+        int number; UUID id; String name; String type; int ref; String message; long at;
+        String status = "open"; String reviewer; String note; long decided; boolean told;
+        String what() {
+            return switch (type) {
+                case "warn" -> "warn #" + ref;
+                default -> type;
+            };
+        }
+    }
+
+    /** A banned player's appeal code, shown on their kick screen. */
+    static final class BanCode {
+        String code; UUID id; String name; String reason;
+    }
+
+    final Map<UUID, Jail> jails = new LinkedHashMap<>();
+    final List<Warn> warns = new ArrayList<>();
+    final List<Appeal> appeals = new ArrayList<>();
+    final Map<String, BanCode> codes = new LinkedHashMap<>();
+    int nextWarn = 1, nextAppeal = 1;
+
+    private final File file;
+    private final Logger log;
+
+    Store(File folder, Logger log) {
+        this.file = new File(folder, "data.yml");
+        this.log = log;
+    }
+
+    void load() {
+        if (!file.exists()) return;
+        YamlConfiguration y = YamlConfiguration.loadConfiguration(file);
+        nextWarn = y.getInt("next-warn", 1);
+        nextAppeal = y.getInt("next-appeal", 1);
+        ConfigurationSection s = y.getConfigurationSection("jails");
+        if (s != null) for (String k : s.getKeys(false)) {
+            ConfigurationSection j = s.getConfigurationSection(k);
+            Jail r = new Jail();
+            r.id = UUID.fromString(k); r.name = j.getString("name"); r.needed = j.getInt("needed"); r.mined = j.getInt("mined");
+            r.reason = j.getString("reason", ""); r.by = j.getString("by", ""); r.since = j.getLong("since");
+            jails.put(r.id, r);
+        }
+        s = y.getConfigurationSection("warns");
+        if (s != null) for (String k : s.getKeys(false)) {
+            ConfigurationSection j = s.getConfigurationSection(k);
+            Warn w = new Warn();
+            w.number = Integer.parseInt(k); w.id = UUID.fromString(j.getString("id")); w.name = j.getString("name");
+            w.reason = j.getString("reason", ""); w.by = j.getString("by", ""); w.at = j.getLong("at");
+            warns.add(w);
+        }
+        s = y.getConfigurationSection("appeals");
+        if (s != null) for (String k : s.getKeys(false)) {
+            ConfigurationSection j = s.getConfigurationSection(k);
+            Appeal a = new Appeal();
+            a.number = Integer.parseInt(k); a.id = UUID.fromString(j.getString("id")); a.name = j.getString("name");
+            a.type = j.getString("type"); a.ref = j.getInt("ref"); a.message = j.getString("message", ""); a.at = j.getLong("at");
+            a.status = j.getString("status", "open"); a.reviewer = j.getString("reviewer"); a.note = j.getString("note");
+            a.decided = j.getLong("decided"); a.told = j.getBoolean("told");
+            appeals.add(a);
+        }
+        s = y.getConfigurationSection("ban-codes");
+        if (s != null) for (String k : s.getKeys(false)) {
+            ConfigurationSection j = s.getConfigurationSection(k);
+            BanCode c = new BanCode();
+            c.code = k; c.id = UUID.fromString(j.getString("id")); c.name = j.getString("name"); c.reason = j.getString("reason", "");
+            codes.put(k, c);
+        }
+    }
+
+    void save() {
+        YamlConfiguration y = new YamlConfiguration();
+        y.set("next-warn", nextWarn);
+        y.set("next-appeal", nextAppeal);
+        for (Jail r : jails.values()) {
+            String p = "jails." + r.id + ".";
+            y.set(p + "name", r.name); y.set(p + "needed", r.needed); y.set(p + "mined", r.mined);
+            y.set(p + "reason", r.reason); y.set(p + "by", r.by); y.set(p + "since", r.since);
+        }
+        for (Warn w : warns) {
+            String p = "warns." + w.number + ".";
+            y.set(p + "id", w.id.toString()); y.set(p + "name", w.name); y.set(p + "reason", w.reason);
+            y.set(p + "by", w.by); y.set(p + "at", w.at);
+        }
+        for (Appeal a : appeals) {
+            String p = "appeals." + a.number + ".";
+            y.set(p + "id", a.id.toString()); y.set(p + "name", a.name); y.set(p + "type", a.type); y.set(p + "ref", a.ref);
+            y.set(p + "message", a.message); y.set(p + "at", a.at); y.set(p + "status", a.status);
+            y.set(p + "reviewer", a.reviewer); y.set(p + "note", a.note); y.set(p + "decided", a.decided); y.set(p + "told", a.told);
+        }
+        for (BanCode c : codes.values()) {
+            String p = "ban-codes." + c.code + ".";
+            y.set(p + "id", c.id.toString()); y.set(p + "name", c.name); y.set(p + "reason", c.reason);
+        }
+        try {
+            File tmp = new File(file.getParentFile(), "data.yml.tmp");
+            y.save(tmp);
+            if (!tmp.renameTo(file)) {
+                file.delete();
+                if (!tmp.renameTo(file)) throw new IOException("couldn't replace data.yml");
+            }
+        } catch (IOException e) {
+            log.severe("Couldn't save data.yml: " + e.getMessage());
+        }
+    }
+
+    List<Warn> warnsOf(UUID id) {
+        List<Warn> out = new ArrayList<>();
+        for (Warn w : warns) if (w.id.equals(id)) out.add(w);
+        return out;
+    }
+
+    Warn warn(int number) {
+        for (Warn w : warns) if (w.number == number) return w;
+        return null;
+    }
+
+    Appeal appeal(int number) {
+        for (Appeal a : appeals) if (a.number == number) return a;
+        return null;
+    }
+
+    Appeal latest(UUID id, String type, int ref) {
+        Appeal found = null;
+        for (Appeal a : appeals) if (a.id.equals(id) && a.type.equals(type) && a.ref == ref) found = a;
+        return found;
+    }
+
+    List<Appeal> open() {
+        List<Appeal> out = new ArrayList<>();
+        for (Appeal a : appeals) if (a.status.equals("open")) out.add(a);
+        return out;
+    }
+}

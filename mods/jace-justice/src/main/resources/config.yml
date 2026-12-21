@@ -1,0 +1,47 @@
+# Jace Justice: jail, warns, appeals, /restart and /stop for games, and the danger commands.
+
+jail:
+  # The jail is its own world, made for you the first time (a room with a coal mine in it).
+  world: jace_jail
+  # Coal to mine when /jail doesn't say how much, and the most staff can ask for.
+  default-coal: 32
+  max-coal: 1000
+  # How much of the mine is coal ore (0.0 to 1.0) and how many seconds a mined block takes to grow back.
+  coal-chance: 0.35
+  regrow-seconds: 20
+  # Commands a jailed player can still use.
+  allowed-commands: [jail, appeal, msg, tell, w, r, reply, rules, help]
+
+warns:
+  # Console commands to run when someone reaches a number of warns. {player} is their name.
+  # Example:
+  #   actions:
+  #     3: "jail {player} 32 Reached 3 warnings"
+  actions: {}
+
+appeals:
+  # After a denied appeal, how long before the player can appeal the same thing again.
+  wait-after-deny-hours: 24
+  # Console commands run when an appeal is accepted, after Jace Justice lifts what it can itself.
+  # (A jail, a warn, a mute in Jace Core and a ban in the server's ban list are lifted for you.)
+  # {player} is their name.
+  accept-commands:
+    ban: []
+    mute: []
+  # Banned players see a code on their kick screen. With the web panel on (web-editor.port in Jace Core)
+  # they type it on the server's website at /appeal. Without it, this line is shown instead.
+  no-website-text: "To appeal, ask a staff member and give them this code."
+
+commands:
+  # What players typing these get. The console keeps the normal stop and restart, so the panel's
+  # Stop and Restart buttons still work.
+  to-lobby: [stop, spawn]
+  restart-game: [restart]
+
+danger:
+  # Players type the command twice within this many seconds (the second time with "confirm").
+  confirm-seconds: 15
+  # Everyone gets this many seconds' warning first.
+  countdown-seconds: 5
+  restart-message: "The server is restarting. Rejoin in a minute!"
+  stop-message: "The server is stopping for now."

@@ -1,0 +1,5 @@
+name: JusticeTest
+version: '1'
+main: com.jace.justicetest.JusticeTest
+api-version: '26.3'
+depend: [JaceCore, JaceWorlds, JaceJustice]
