@@ -1,0 +1,102 @@
+# In-game test of Server Discovery (run by hand; slow): a real Minecraft 26.4 client (Fabric API
+# and the mod under test) and a real Paper 26.4 server to join. The client is driven by
+# mods/jace-discovery/e2e (E2eDriver), against a stand-in for Jace Social (e2e/fake_social.py)
+# and a stand-in for Poly+'s server list. Screenshots and logs are uploaded as the run's artifact.
+name: Server Discovery in-game test
+
+on:
+  push:
+    branches: ["claude/project-thread-t1ehjt"]
+    paths: [".github/workflows/discovery-game.yml", "mods/jace-discovery/**"]
+  workflow_dispatch:
+
+jobs:
+  game:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: mods/jace-discovery
+    env:
+      MC: "26.4"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          java-version: "25"
+          distribution: microsoft
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: false
+      - name: Packages for a screen without a monitor
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb imagemagick libgl1-mesa-dri libglx-mesa0 mesa-utils mesa-vulkan-drivers libvulkan1 vulkan-tools x11-utils >/dev/null
+      - name: Build the mod (26.4) and the test client
+        run: |
+          chmod +x ./gradlew
+          for attempt in 1 2 3; do
+            ./gradlew build -Pmc=$MC --no-daemon && break
+            sleep $((attempt * 45))
+          done
+          JAR=$(ls versions/$MC/build/libs/jace-discovery-*+$MC.jar | grep -v sources)
+          echo "DISCOVERY_JAR=$PWD/$JAR" >> $GITHUB_ENV
+          ./gradlew -p e2e classes -PdiscoveryJar=$PWD/$JAR --no-daemon
+      - name: Paper 26.4, to join
+        run: |
+          mkdir -p /tmp/srv && cd /tmp/srv
+          build=$(curl -sf https://fill.papermc.io/v3/projects/paper/versions/$MC/builds | jq -c '.[0]')
+          url=$(echo "$build" | jq -r '.downloads["server:default"].url')
+          sha=$(echo "$build" | jq -r '.downloads["server:default"].checksums.sha256')
+          curl -sfL "$url" -o paper.jar
+          echo "$sha  paper.jar" | sha256sum -c
+          echo "eula=true" > eula.txt
+          printf 'online-mode=false\nserver-port=25565\nlevel-type=minecraft\\:flat\ngenerate-structures=false\nview-distance=4\nsimulation-distance=4\nmotd=Jace Test Server\n' > server.properties
+          (java -Xmx2G -jar paper.jar --nogui > /tmp/server.log 2>&1 &)
+          for i in $(seq 1 180); do grep -q 'Done (' /tmp/server.log && break; sleep 2; done
+          grep -q 'Done (' /tmp/server.log
+      - name: The stand-in for Jace Social
+        run: |
+          (python3 e2e/fake_social.py > /tmp/social.log 2>&1 &)
+          sleep 2
+          curl -sf http://127.0.0.1:8100/api/v1/discovery | head -c 300; echo
+      - name: Play
+        run: |
+          Xvfb :99 -screen 0 1280x720x24 +extension GLX +extension COMPOSITE +render -noreset >/tmp/xvfb.log 2>&1 &
+          export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1
+          sleep 3
+          mkdir -p e2e/run /tmp/shots
+          # a fresh game would stop on Minecraft's first-run accessibility screen
+          printf 'onboardAccessibility:false\nskipMultiplayerWarning:true\njoinedFirstServer:true\ntutorialStep:none\n' > e2e/run/options.txt
+          ( while true; do import -window root /tmp/shots/$(date +%H%M%S).png 2>/dev/null; sleep 3; done ) &
+          ./gradlew -p e2e runClient -PdiscoveryJar=$DISCOVERY_JAR --no-daemon > /tmp/client.log 2>&1 &
+          game=$!
+          for i in $(seq 1 300); do
+            kill -0 $game 2>/dev/null || break
+            if grep -q 'Failed to create backend OpenGL' /tmp/client.log; then echo "the game couldn't open a window"; sleep 5; break; fi
+            sleep 2
+          done
+          pkill -f 'net.fabricmc.devlaunchinjector' || true
+          kill $game 2>/dev/null || true
+          wait $game || echo "client exited with $?"
+          echo "---- result"; cat e2e/run/e2e-result.txt || echo "no result file"
+      - name: What happened
+        if: always()
+        run: |
+          echo "---- Jace Social stand-in"; cat /tmp/social.log || true
+          echo "---- server"; grep -i 'joined\|left\|lost' /tmp/server.log || true
+          echo "---- client (e2e, discovery, errors)"; grep -i '\[e2e\]\|discovery\|exception\|error' /tmp/client.log | grep -v 'DEBUG' | tail -150 || true
+          mkdir -p /tmp/out && cp /tmp/server.log /tmp/client.log /tmp/social.log /tmp/out/ 2>/dev/null || true
+          cp e2e/run/e2e-result.txt e2e/run/logs/latest.log /tmp/out/ 2>/dev/null || true
+          for f in $(ls e2e/run/screenshots/*.png 2>/dev/null); do
+            convert "$f" -resize 1280x\> -quality 82 /tmp/s.jpg
+            echo "SHOT-BEGIN $(basename $f .png)"; base64 -w0 /tmp/s.jpg; echo; echo "SHOT-END"
+          done
+          mkdir -p /tmp/out/shots && cp e2e/run/screenshots/*.png /tmp/out/shots/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: discovery-e2e
+          path: /tmp/out
+      - name: Passed?
+        run: head -1 e2e/run/e2e-result.txt | grep -qx PASS

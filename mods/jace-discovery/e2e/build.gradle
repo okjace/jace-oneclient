@@ -1,0 +1,29 @@
+// Not shipped. A real Minecraft 26.4 client for the in-game test: the mod under test (its built
+// jar, -PdiscoveryJar), Fabric API, and the driver below, which plays the player.
+plugins {
+	id 'net.fabricmc.fabric-loom' version '1.19.7'
+}
+
+version = '0'
+group = 'company.jace'
+
+dependencies {
+	minecraft 'com.mojang:minecraft:26.4'
+	implementation 'net.fabricmc:fabric-loader:0.20.1'
+	implementation 'net.fabricmc.fabric-api:fabric-api:0.169.3+26.4'
+	implementation files(findProperty('discoveryJar') ?: 'missing-discovery.jar')
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+}
+
+loom {
+	runs {
+		client {
+			// the test's own Jace Social (e2e/fake_social.py) and a made-up sign-in
+			vmArgs '-Xmx3G', '-Djace.discovery.token=test-player'
+			environmentVariable 'JACE_SOCIAL_URL', 'http://127.0.0.1:8100'
+		}
+	}
+}

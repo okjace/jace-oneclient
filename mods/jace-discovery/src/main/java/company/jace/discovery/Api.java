@@ -220,6 +220,9 @@ final class Api {
 
 	/** The token for the player in the game now, signing in when there's none. */
 	private static synchronized String token() throws Problem {
+		// the in-game test signs in with a made-up token instead
+		String given = System.getProperty("jace.discovery.token");
+		if (given != null && !given.isBlank()) return given;
 		User user = Minecraft.getInstance().getUser();
 		String uuid = user.getProfileId().toString().replace("-", "");
 		if (savedToken == null || !uuid.equals(savedFor)) readSaved(uuid);

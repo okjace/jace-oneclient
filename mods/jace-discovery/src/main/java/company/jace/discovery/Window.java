@@ -16,7 +16,7 @@ import net.minecraft.network.chat.Component;
  * when another mod takes the click first (see Pointer).
  */
 abstract class Window extends Screen {
-	protected record Hit(int x, int y, int w, int h, Runnable action) {
+	protected record Hit(String label, int x, int y, int w, int h, Runnable action) {
 		boolean contains(double mx, double my) {
 			return Look.over(mx, my, x, y, w, h);
 		}
@@ -92,7 +92,7 @@ abstract class Window extends Screen {
 	protected void button(GuiGraphicsExtractor g, String label, int x, int y, int w, int kind, double mx, double my,
 			float in, Runnable action) {
 		Look.button(g, this.font, label, x, y, w, 18, mx, my, kind, in);
-		if (action != null && kind != Look.OFF_KIND) hits.add(new Hit(x, y, w, 18, action));
+		if (action != null && kind != Look.OFF_KIND) hits.add(new Hit(label, x, y, w, 18, action));
 	}
 
 	protected String clip(String text, int width) {

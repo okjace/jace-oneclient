@@ -1,0 +1,31 @@
+// The in-game test of Server Discovery (see .github/workflows/discovery-game.yml): a real
+// Minecraft 26.4 client with Fabric API and the mod under test, driven by E2eDriver.
+// Its own build: ../gradlew -p e2e runClient -PdiscoveryJar=<the jace-discovery jar>
+pluginManagement {
+	repositories {
+		maven {
+			name = 'Fabric'
+			url = 'https://maven.fabricmc.net/'
+		}
+		maven {
+			name = 'MavenCentralMirror'
+			url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+		}
+		gradlePluginPortal()
+	}
+}
+
+def useMirror = { RepositoryHandler repos ->
+	repos.withType(MavenArtifactRepository).configureEach { repo ->
+		if (repo.url.toString().startsWith('https://repo.maven.apache.org/maven2')) {
+			repo.url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+		}
+	}
+}
+
+gradle.beforeProject { project ->
+	useMirror(project.buildscript.repositories)
+	useMirror(project.repositories)
+}
+
+rootProject.name = 'jace-discovery-e2e'

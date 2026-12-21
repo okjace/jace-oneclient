@@ -299,7 +299,7 @@ final class DiscoveryScreen extends Window {
 		Look.button(g, this.font, label, x, y, w, 18, mx, my, kind, in);
 		int t = Math.max(y, listTop);
 		int b = Math.min(y + 18, listBottom);
-		if (action != null && kind != Look.OFF_KIND && b > t) hits.add(new Hit(x, t, w, b - t, action));
+		if (action != null && kind != Look.OFF_KIND && b > t) hits.add(new Hit(label, x, t, w, b - t, action));
 	}
 
 	private void addToList(Api.Entry s) {

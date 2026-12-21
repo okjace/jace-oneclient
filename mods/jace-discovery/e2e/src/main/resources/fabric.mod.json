@@ -1,0 +1,14 @@
+{
+	"schemaVersion": 1,
+	"id": "jace_discovery_e2e",
+	"version": "0",
+	"name": "Server Discovery test driver",
+	"description": "Plays the player in the in-game test. Never shipped.",
+	"environment": "client",
+	"entrypoints": {
+		"client": ["company.jace.discovery.E2eDriver"]
+	},
+	"depends": {
+		"jace_discovery": "*"
+	}
+}
