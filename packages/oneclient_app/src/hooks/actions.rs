@@ -2967,6 +2967,12 @@ async fn launch(actions: &Actions, cluster_id: ClusterId, extra_jvm_arg: Option<
             Ok(false) => {}
             Err(err) => tracing::warn!(?cluster_id, "couldn't add the Jace Social mod: {err}"),
         }
+        // Server Discovery on Poly+'s server list: in every cluster that has Poly+
+        match crate::jace_discovery::refresh(&mods_dir, &cluster.mc_version) {
+            Ok(true) => tracing::info!(?cluster_id, "added the Server Discovery mod"),
+            Ok(false) => {}
+            Err(err) => tracing::warn!(?cluster_id, "couldn't add the Server Discovery mod: {err}"),
+        }
         match crate::jace_record::refresh(&mods_dir, &cluster.mc_version) {
             Ok(true) => tracing::info!(?cluster_id, "updated the game recorder mod"),
             Ok(false) => {}

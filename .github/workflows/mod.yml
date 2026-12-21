@@ -10,7 +10,7 @@ name: Jace Menus mod
 
 on:
   pull_request:
-    paths: ["mods/jace-menus/**", "mods/jace-record/**", "mods/jace-social/**", "mods/jace-social-hud/**", "mods/jace-server-mods/**", ".github/workflows/mod.yml"]
+    paths: ["mods/jace-menus/**", "mods/jace-record/**", "mods/jace-social/**", "mods/jace-social-hud/**", "mods/jace-server-mods/**", "mods/jace-discovery/**", ".github/workflows/mod.yml"]
   workflow_dispatch:
   workflow_call:
 
@@ -154,7 +154,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mod: [jace-social-hud, jace-server-mods]
+        mod: [jace-social-hud, jace-server-mods, jace-discovery]
     defaults:
       run:
         working-directory: mods/${{ matrix.mod }}

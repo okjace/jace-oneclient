@@ -12,6 +12,7 @@ mod jace_menus;
 mod jace_social;
 mod jace_record;
 mod jace_extras;
+mod jace_discovery;
 pub mod disable;
 pub mod essential;
 pub mod invite_join;

@@ -1,0 +1,24 @@
+{
+	"schemaVersion": 1,
+	"id": "jace_discovery",
+	"version": "${version}",
+	"name": "Jace Server Discovery",
+	"description": "Server Discovery on Poly+'s server list: popular servers Jace picked and servers players added. Join one, add it to your own server list, or report it so Jace can decide whether it stays.",
+	"authors": ["Jace"],
+	"contact": {
+		"sources": "https://github.com/okjace/jace-oneclient"
+	},
+	"license": "GPL-3.0-or-later",
+	"icon": "assets/jace_discovery/icon.png",
+	"environment": "client",
+	"mixins": ["jace_discovery.mixins.json"],
+	"entrypoints": {
+		"client": ["company.jace.discovery.JaceDiscovery"]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "${minecraft}",
+		"java": ">=${java}",
+		"fabric-screen-api-v1": "*"
+	}
+}
