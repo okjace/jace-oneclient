@@ -172,6 +172,10 @@ jobs:
           # The game as Jace has it: Jace Menus from OneClient, and Jace Real Menus 1.0 from before.
           # The server offers Jace Real Menus 1.1, which goes in through Hotwire while the game runs.
           cp $(ls ../jace-menus/versions/$MC/build/libs/jace-menus-*.jar | grep -v sources) e2e/run/mods/
+          # Jace Menus leans on OneClient's Kotlin and Poly+ classes; a small stand-in mod gives it those here.
+          mkdir -p /tmp/stubs/c && javac -d /tmp/stubs/c $(find ../jace-menus/src/stubs/java/kotlin ../jace-menus/src/stubs/java/androidx ../jace-menus/src/stubs/java/org/polyfrost/design -name '*.java')
+          printf '{"schemaVersion":1,"id":"jace_test_stubs","version":"0","environment":"client"}' > /tmp/stubs/c/fabric.mod.json
+          (cd /tmp/stubs/c && jar cf ../jace-test-stubs.jar .) && cp /tmp/stubs/jace-test-stubs.jar e2e/run/mods/
           ( while true; do import -window root /tmp/shots/$(date +%H%M%S).png 2>/dev/null; sleep 3; done ) &
           cp e2e/fixtures/jace-real-menus-1.0.0+$MC.jar e2e/run/mods/
           ./gradlew -p e2e runClient -Pmc=$MC -PserverModsJar=$SERVER_MODS_JAR --no-daemon > /tmp/client.log 2>&1 &
