@@ -3,6 +3,8 @@ package com.jace.skinstest;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.jace.core.JaceCore;
 import com.jace.core.data.PlayerData;
+import io.papermc.paper.ban.BanListType;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
@@ -19,16 +21,17 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Date;
 import java.util.List;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.regex.Pattern;
 
 /**
- * Test only, never on the real server. The stand-in player joins twice. The first time it uses /skin, a stand-in
- * /nick (like a nickname plugin: it sets the Jace Core nickname and the display name), clicks Yes and types a
- * name, turns asking off, resets, tries a name that doesn't exist and picks Notch's skin. The second time it
- * checks Notch's skin is already on when it joins. Each result is a "SKINTEST PASS/FAIL" line in the server log.
+ * Test only, never on the real server. The stand-in player joins twice. The first time it uses /skin and /nick,
+ * clicks Yes and types a name, turns asking off, gets a mute and a ban while nicked and takes the nickname off,
+ * resets, tries a name that doesn't exist, and leaves with Notch's skin and the nickname Rejoiner. The second
+ * time it checks both are back when it joins. Each result is a "SKINTEST PASS/FAIL" line in the server log.
  */
 public final class SkinsTest extends JavaPlugin implements Listener {
     private final List<String> asks = new ArrayList<>();
@@ -46,16 +49,20 @@ public final class SkinsTest extends JavaPlugin implements Listener {
         });
     }
 
-    /** Stand-in /nick: /nick <name>, /nick off, and /nick fail (does nothing, like a /nick that was refused). */
+    private boolean decoyRan;
+    private final List<String> removed = new ArrayList<>();
+
+    /** Another plugin's /nick: it must never run, because Jace Skins takes /nick over. */
     @Override
     public boolean onCommand(CommandSender s, Command c, String label, String[] a) {
-        if (!(s instanceof Player p) || a.length == 0) return true;
-        if (a[0].equals("fail")) { p.sendMessage("You can't use that nickname."); return true; }
-        PlayerData d = JaceCore.get().data().get(p);
-        if (a[0].equals("off")) { d.nick = null; p.displayName(null); }
-        else { d.nick = a[0]; p.displayName(Component.text(a[0])); }
-        d.changed();
+        decoyRan = true;
+        getLogger().info("SKINTEST the other plugin's /nick ran");
         return true;
+    }
+
+    @EventHandler
+    public void onNickRemoved(com.jace.skins.NickRemovedEvent e) {
+        removed.add(e.getNick() + (e.isSecondAccount() ? " (second account)" : ""));
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -66,7 +73,10 @@ public final class SkinsTest extends JavaPlugin implements Listener {
         else second(p);
     }
 
+    private PlayerData data(Player p) { return JaceCore.get().data().get(p); }
+
     private void first(Player p) {
+        p.setOp(true);
         at(40, () -> say(p, "/skin Notch"));
         at(200, () -> {
             check(wearing(p, "Notch"), "/skin Notch puts Notch's skin on (" + who(p) + ")");
@@ -74,11 +84,21 @@ public final class SkinsTest extends JavaPlugin implements Listener {
             check(saved(p), "the skin is saved in skins.yml");
         });
         at(220, () -> say(p, "/nick CoolGuy"));
-        at(260, () -> check(asks.size() == 1 && asks.get(0).contains(p.getName()), "/nick CoolGuy asks about a new skin (" + asks + ")"));
-        at(280, () -> say(p, "/nick fail"));
-        at(320, () -> check(asks.size() == 1, "a /nick that didn't change anything doesn't ask (" + asks.size() + " asks)"));
+        at(260, () -> {
+            check(asks.size() == 1 && asks.get(0).contains("JaceTester"), "/nick CoolGuy asks about a new skin (" + asks + ")");
+            check(p.getName().equals("CoolGuy"), "/nick CoolGuy changes the name itself (above their head, tab list, messages): " + p.getName());
+            check("CoolGuy".equals(data(p).nick), "Jace Core has the nickname, for chat and Jace plugins (" + data(p).nick + ")");
+            check(plain(p.displayName()).contains("CoolGuy"), "the display name shows the nickname (" + plain(p.displayName()) + ")");
+            check(wearing(p, "Notch"), "the skin stays when the name changes (" + who(p) + ")");
+            check(!decoyRan, "Jace Skins' /nick ran, not the other plugin's");
+        });
+        at(280, () -> say(p, "/nick a"));
+        at(320, () -> check(asks.size() == 1 && p.getName().equals("CoolGuy"), "a nickname that isn't allowed changes nothing and doesn't ask (" + asks.size() + " asks, " + p.getName() + ")"));
         at(340, () -> say(p, "/nick off"));
-        at(380, () -> check(asks.size() == 1, "/nick off doesn't ask (" + asks.size() + " asks)"));
+        at(380, () -> {
+            check(asks.size() == 1, "/nick off doesn't ask (" + asks.size() + " asks)");
+            check(p.getName().equals("JaceTester") && data(p).nick == null, "/nick off gives their own name back (" + p.getName() + ", " + data(p).nick + ")");
+        });
         at(400, () -> say(p, "/nick jeb_"));
         at(440, () -> check(asks.size() == 2 && asks.get(1).contains("offered jeb_"), "/nick jeb_ asks and offers jeb_'s skin (" + (asks.size() > 1 ? asks.get(1) : "no ask") + ")"));
         // Clicking [Yes] runs /skin choose; then the next chat message is the name.
@@ -87,18 +107,41 @@ public final class SkinsTest extends JavaPlugin implements Listener {
         at(600, () -> check(wearing(p, "jeb_"), "Yes, then typing jeb_ in chat puts jeb_'s skin on (" + who(p) + ")"));
         at(620, () -> say(p, "/skin never"));
         at(640, () -> say(p, "/nick Another"));
-        at(680, () -> check(asks.size() == 2, "after Don't ask again, /nick doesn't ask (" + asks.size() + " asks)"));
+        at(680, () -> check(asks.size() == 2 && p.getName().equals("Another"), "after Don't ask again, /nick doesn't ask (" + asks.size() + " asks)"));
         at(700, () -> say(p, "/skin ask on"));
-        at(720, () -> say(p, "/skin reset"));
-        at(740, () -> {
+        // Second account (op = Mod and up): a mute given while nicked goes away with /nick off.
+        at(710, () -> { data(p).muteUntil = System.currentTimeMillis() + 3_600_000; data(p).muteReason = "test"; data(p).changed(); });
+        at(720, () -> say(p, "/nick off"));
+        at(760, () -> check(data(p).muteUntil == 0 && p.getName().equals("JaceTester"), "/nick off lifts a mute given while nicked (mute until " + data(p).muteUntil + ")"));
+        // A mute from before the nickname stays.
+        at(770, () -> { data(p).muteUntil = System.currentTimeMillis() + 3_600_000; data(p).changed(); });
+        at(780, () -> say(p, "/nick Shadow"));
+        at(800, () -> say(p, "/nick off"));
+        at(840, () -> {
+            check(data(p).muteUntil > System.currentTimeMillis(), "a mute from before the nickname stays after /nick off");
+            data(p).muteUntil = 0; data(p).muteReason = null; data(p).changed();
+        });
+        // A ban given while nicked: the console's /nick off <player> lifts it.
+        at(850, () -> say(p, "/nick Banned1"));
+        at(870, () -> Bukkit.getBanList(BanListType.PROFILE).addBan(p.getPlayerProfile(), "test", (Date) null, "SkinsTest"));
+        at(875, () -> check(Bukkit.getBanList(BanListType.PROFILE).isBanned(p.getPlayerProfile()), "the test ban is on the ban list"));
+        at(880, () -> { getLogger().info("SKINTEST console: nick off JaceTester"); Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "nick off JaceTester"); });
+        at(920, () -> {
+            check(!Bukkit.getBanList(BanListType.PROFILE).isBanned(Bukkit.createProfile(p.getUniqueId(), "JaceTester")), "/nick off JaceTester from the console lifts a ban given while nicked");
+            check(p.getName().equals("JaceTester"), "/nick off from the console gives their name back (" + p.getName() + ")");
+            check(removed.contains("Banned1 (second account)"), "other plugins hear that the nickname came off (" + removed + ")");
+        });
+        at(930, () -> say(p, "/skin reset"));
+        at(950, () -> {
             check(who(p).equals("own skin"), "/skin reset puts their own skin back (" + who(p) + ")");
             check(!saved(p), "/skin reset takes it out of skins.yml");
         });
-        at(760, () -> say(p, "/skin zzqxnotarealname"));
-        at(900, () -> check(who(p).equals("own skin") && p.isOnline(), "a name nobody has changes nothing (" + who(p) + ")"));
-        at(920, () -> say(p, "/skin Notch"));
-        at(1060, () -> {
-            check(wearing(p, "Notch"), "Notch's skin again before leaving (" + who(p) + ")");
+        at(960, () -> say(p, "/skin zzqxnotarealname"));
+        at(1100, () -> check(who(p).equals("own skin") && p.isOnline(), "a name nobody has changes nothing (" + who(p) + ")"));
+        at(1120, () -> say(p, "/skin Notch"));
+        at(1140, () -> say(p, "/nick Rejoiner"));
+        at(1260, () -> {
+            check(wearing(p, "Notch") && p.getName().equals("Rejoiner"), "Notch's skin and the name Rejoiner before leaving (" + who(p) + ", " + p.getName() + ")");
             getLogger().info("SKINTEST FIRST JOIN DONE");
         });
     }
@@ -107,6 +150,8 @@ public final class SkinsTest extends JavaPlugin implements Listener {
         check(wearing(p, "Notch"), "joining again: Notch's skin is already on when they join (" + who(p) + ")");
         at(60, () -> {
             check(wearing(p, "Notch") && p.isOnline(), "joining again: still Notch's skin a few seconds later (" + who(p) + ")");
+            check(p.getName().equals("Rejoiner"), "joining again: still called Rejoiner (" + p.getName() + ")");
+            check("JaceTester".equals(data(p).name), "Jace Core still knows their real name (" + data(p).name + ")");
             getLogger().info("SKINTEST DONE " + passes + " passed, " + fails.size() + " failed" + (fails.isEmpty() ? "" : ": " + fails));
         });
     }
@@ -116,6 +161,8 @@ public final class SkinsTest extends JavaPlugin implements Listener {
         getLogger().info("SKINTEST says: " + text);
         p.chat(text);
     }
+
+    private static String plain(Component c) { return c == null ? "" : PlainTextComponentSerializer.plainText().serialize(c); }
 
     private static String texture(Player p) {
         for (ProfileProperty pr : p.getPlayerProfile().getProperties()) if (pr.getName().equals("textures")) return pr.getValue();

@@ -3,18 +3,25 @@ version: '${version}'
 main: com.jace.skins.JaceSkins
 api-version: '26.3'
 author: Claude for Jace Server
-description: Change your skin to any player's with /skin, and get asked if you want a new skin when you use /nick.
+description: /skin to wear any player's skin, and /nick for a new name everywhere (a second account for Mod and up). Asks about a skin after /nick.
 depend: [JaceCore]
 softdepend: [floodgate]
 permissions:
   jaceskins.use:
-    description: Change your own skin (/skin <player>, /skin reset) and get asked about a skin after /nick.
-    default: true
+    description: Use /skin (MVP-Jace+ and up get it from their rank, see config.yml).
+    default: op
   jaceskins.others:
     description: Change or reset someone else's skin (/skin <player> <who>, /skin reset <who>).
     default: op
-    children:
-      jaceskins.use: true
   jaceskins.nocooldown:
     description: Skip the wait between skin changes.
+    default: op
+  jaceskins.nick:
+    description: Use /nick (MVP-Jace+ and up get it from their rank).
+    default: op
+  jaceskins.nick.account:
+    description: Your nickname is like a second account (Mod and up get it from their rank).
+    default: op
+  jaceskins.nick.others:
+    description: Nick other people and take nicknames off with /nick off <player> (Mod and up get it from their rank).
     default: op

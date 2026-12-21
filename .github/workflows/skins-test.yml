@@ -67,6 +67,8 @@ jobs:
           view-distance=3
           simulation-distance=3
           spawn-protection=0
+          white-list=false
+          enforce-whitelist=false
           EOP
       - name: Start the server
         timeout-minutes: 5
@@ -79,7 +81,7 @@ jobs:
         timeout-minutes: 5
         run: |
           python3 mods/jace-skins/test/fake_player.py --packets /tmp/gen/out/reports/packets.json \
-            --protocol $PROTOCOL --seconds 70 | tail -8 | tee /tmp/player1.log || true
+            --protocol $PROTOCOL --seconds 80 | tail -8 | tee /tmp/player1.log || true
           sleep 3
           python3 mods/jace-skins/test/fake_player.py --packets /tmp/gen/out/reports/packets.json \
             --protocol $PROTOCOL --seconds 12 | tail -8 | tee /tmp/player2.log || true

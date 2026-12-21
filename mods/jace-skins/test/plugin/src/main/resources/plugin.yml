@@ -2,8 +2,8 @@ name: JaceSkinsTest
 version: '1.0'
 main: com.jace.skinstest.SkinsTest
 api-version: '26.3'
-description: Test only, never on the real server. Runs /skin and a stand-in /nick on the test player and checks the results.
+description: Test only, never on the real server. Runs /skin and /nick on the test player and checks the results.
 depend: [JaceCore, JaceSkins]
 commands:
   nick:
-    description: Stand-in for the server's /nick (sets the Jace Core nickname like a nickname plugin would)
+    description: A different plugin's /nick, to check that Jace Skins' /nick is the one that runs

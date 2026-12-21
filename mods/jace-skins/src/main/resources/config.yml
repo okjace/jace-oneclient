@@ -1,6 +1,24 @@
-# Jace Skins: /skin <player> wears that player's skin, /skin reset puts your own back.
+# Jace Skins: /skin and /nick.
+#   /skin <player>   wear that player's skin       /skin reset   your own skin again
+#   /nick <name>     a new name everywhere          /nick off     your own name again
 # Skins come from Mojang, so the name has to be a real Java account (or someone online right now,
 # which also works for Bedrock players' skins).
+
+# Who can use what, by rank (that rank and every higher one). The names are your Jace ranks; if one
+# isn't found, the console says so and lists your ranks. The permissions in plugin.yml work too.
+ranks:
+  # /skin, and the skin question after /nick
+  skin: "MVP-Jace+"
+  # /nick: a new name in chat, the tab list, above your head, join/leave/death messages, /msg and so on
+  nick: "MVP-Jace+"
+  # For this rank and up a nickname is like a second account: a ban or mute given while nicked belongs to
+  # the nickname, and /nick off takes it away again (yourself in the game, or /nick off <player> from
+  # staff of this rank and up, or the console). They can also nick other people (/nick <player> <name>).
+  second-account: "Mod"
+
+nick:
+  # If another plugin (like a chat plugin) also has /nick, use this one, so nicknames work the same everywhere.
+  take-over-command: true
 
 # Seconds between skin changes for one player (people with jaceskins.nocooldown skip it).
 # Mojang only allows a few hundred skin look-ups every 10 minutes for the whole server.
@@ -10,6 +28,5 @@ cooldown-seconds: 10
 # Players can also turn this off themselves in /settings.
 ask-after-nick:
   enabled: true
-  # Commands that change a nickname. Any plugin's /nick works: Jace Skins watches for these commands
-  # and only asks when the nickname really changed.
+  # Commands that change a nickname. Jace Skins watches for these and only asks when the nickname really changed.
   commands: [nick, nickname]

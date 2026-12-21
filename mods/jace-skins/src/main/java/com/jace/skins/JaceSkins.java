@@ -64,9 +64,22 @@ public final class JaceSkins extends JavaPlugin implements Listener {
     private final Set<String> nickCommands = new HashSet<>();
     private File dataFile;
     private Bedrock bedrock;
+    private Nicks nicks;
+    private static JaceSkins instance;
+
+    /** For other plugins: when this player's /nick nickname started (epoch ms), or 0 if they have none. */
+    public static long nickSince(UUID player) {
+        return instance == null || instance.nicks == null ? 0 : instance.nicks.since(player);
+    }
+
+    /** /skin is for MVP-Jace+ and up (or anyone with jaceskins.use). */
+    boolean canSkin(Player p) {
+        return p.hasPermission("jaceskins.use") || Ranks.atLeast(p, getConfig().getString("ranks.skin"), getLogger());
+    }
 
     @Override
     public void onEnable() {
+        instance = this;
         saveDefaultConfig();
         for (String c : getConfig().getStringList("ask-after-nick.commands")) nickCommands.add(c.toLowerCase(Locale.ROOT).replace("/", ""));
         dataFile = new File(getDataFolder(), "skins.yml");
@@ -79,9 +92,11 @@ public final class JaceSkins extends JavaPlugin implements Listener {
             }
         }
         Settings.add(SETTING, "General", Material.PLAYER_HEAD, "Skin after /nick",
-                "Ask if you want a new skin when you change your nickname", "on", "off").perm("jaceskins.use");
+                "Ask if you want a new skin when you change your nickname", "on", "off");
+        nicks = new Nicks(this);
         getServer().getPluginManager().registerEvents(this, this);
-        JaceCore.get().registerCommands(this, List.of(JCmd.of("skin", "Wear any player's skin (/skin help)").aliases("skins").perm("jaceskins.use")
+        getServer().getPluginManager().registerEvents(nicks, this);
+        JaceCore.get().registerCommands(this, List.of(nicks.command(), JCmd.of("skin", "Wear any player's skin (/skin help)").aliases("skins")
                 .run(this::command).complete((s, a) -> {
                     if (a.length == 1) {
                         List<String> l = new ArrayList<>(List.of("reset", "help"));
@@ -91,13 +106,14 @@ public final class JaceSkins extends JavaPlugin implements Listener {
                     if (a.length == 2 && s.hasPermission("jaceskins.others")) return JCmd.filter(JCmd.onlineNames(s), a[1]);
                     return List.of();
                 })));
-        getLogger().info("Jace Skins is ready (" + chosen.size() + " saved skins" + (bedrock != null ? ", Bedrock forms on" : "") + ").");
+        getLogger().info("Jace Skins is ready (" + chosen.size() + " saved skins, " + nicks.count() + " nicknames" + (bedrock != null ? ", Bedrock forms on" : "") + ").");
     }
 
     // ---------------------------------------------------------------- /skin
 
     private void command(CommandSender s, String[] a) {
         Player self = s instanceof Player p ? p : null;
+        if (self != null && !canSkin(self) && !self.hasPermission("jaceskins.others")) { Msg.error(s, "/skin is for MVP-Jace+ and higher."); return; }
         if (a.length == 0 || a[0].equalsIgnoreCase("help")) { help(s); return; }
         switch (a[0].toLowerCase(Locale.ROOT)) {
             case "reset" -> {
@@ -374,7 +390,7 @@ public final class JaceSkins extends JavaPlugin implements Listener {
 
     void ask(Player asker, Player subject, String nick) {
         boolean self = asker.equals(subject);
-        if (!asker.hasPermission(self ? "jaceskins.use" : "jaceskins.others")) return;
+        if (self ? !canSkin(asker) : !asker.hasPermission("jaceskins.others")) return;
         if (self && !askOn(asker)) return;
         String plain = plainNick(nick);
         String match = JAVA_NAME.matcher(plain).matches() ? plain : null;
