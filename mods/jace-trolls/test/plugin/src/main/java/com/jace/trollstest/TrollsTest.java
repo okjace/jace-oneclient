@@ -103,15 +103,15 @@ public final class TrollsTest extends JavaPlugin implements Listener {
             at(w + i * 2, () -> troll(p, id));
             at(w + i * 2 + 1, () -> cmd(p, "trolls stop " + p.getName()));
         }
-        int e = w + sweep.size() * 2 + 20;
-        at(e, () -> clean(p, "after every troll was started and stopped right away"));
+        int sw = w + sweep.size() * 2 + 20;
+        at(sw, () -> clean(p, "after every troll was started and stopped right away"));
         // 40 random trolls that are left to end by themselves (the longest is 30 seconds).
         Random rnd = new Random(42);
         for (int i = 0; i < 40; i++) {
             String id = sweep.get(rnd.nextInt(sweep.size()));
-            at(e + 20 + i * 5, () -> troll(p, id));
+            at(sw + 20 + i * 5, () -> troll(p, id));
         }
-        int g = e + 20 + 200 + 800;
+        int g = sw + 20 + 200 + 800;
         at(g, () -> clean(p, "40 random trolls all ended by themselves"));
         at(g + 10, () -> getLogger().info("TROLLTEST DONE " + passes + " passed, " + fails.size() + " failed" + (fails.isEmpty() ? "" : ": " + String.join(" | ", fails))));
     }
