@@ -101,7 +101,8 @@ def main():
                     state["yaw"] = state["yaw"] + yaw if flags & 8 else yaw
                     state["pitch"] = state["pitch"] + pitch if flags & 16 else pitch
                     teleports.append(time.time())
-                    send("minecraft:accept_teleportation", varint(tid))
+                    # 26.3's accept_teleportation carries where the player ended up
+                    send("minecraft:accept_teleportation", varint(tid) + struct.pack(">dddff", *state["pos"], state["yaw"], state["pitch"]))
                     send("minecraft:move_player_pos_rot", move_body())
         except Exception as e:  # noqa: BLE001
             state["closed"] = "connection ended: %s" % e
