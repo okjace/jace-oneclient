@@ -51,7 +51,7 @@ abstract class Window extends Screen {
 
 	/** How big this window's units are, in the game's menu units (1: the same). */
 	protected float zoom() {
-		return 1f;
+		return Lobby.zoom();
 	}
 
 	private void sizes() {
@@ -139,7 +139,15 @@ abstract class Window extends Screen {
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics) {
-		super.extractRenderState(graphics);
+		// the text boxes sit in this window's units too
+		float z = zoom();
+		graphics.pose().pushMatrix();
+		graphics.pose().scale(z, z);
+		try {
+			super.extractRenderState(graphics);
+		} finally {
+			graphics.pose().popMatrix();
+		}
 		foreground(graphics);
 	}
 	//#else
@@ -151,7 +159,15 @@ abstract class Window extends Screen {
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-		super.extractRenderState(graphics, mouseX, mouseY, delta);
+		// the text boxes sit in this window's units too
+		float z = zoom();
+		graphics.pose().pushMatrix();
+		graphics.pose().scale(z, z);
+		try {
+			super.extractRenderState(graphics, mouseX, mouseY, delta);
+		} finally {
+			graphics.pose().popMatrix();
+		}
 		foreground(graphics);
 	}
 	//#endif
@@ -235,9 +251,15 @@ abstract class Window extends Screen {
 		if (event.button() == 0) {
 			pointer.heardPress();
 			float z = zoom();
-			if (press(event.x() / z, event.y() / z)) return true;
-			if (super.mouseClicked(event, doubleClick)) return true;
-			return pressedNothing(event.x() / z, event.y() / z);
+			double x = event.x() / z;
+			double y = event.y() / z;
+			if (press(x, y)) return true;
+			if (z == 1f) {
+				if (super.mouseClicked(event, doubleClick)) return true;
+			} else if (focusBox(x, y)) {
+				return true;
+			}
+			return pressedNothing(x, y);
 		}
 		return super.mouseClicked(event, doubleClick);
 	}
@@ -251,14 +273,19 @@ abstract class Window extends Screen {
 	/** A click the game didn't pass on (x and y in this window's units): a button, or a text box to type in. */
 	private void missedPress(double x, double y) {
 		if (press(x, y)) return;
-		float z = zoom();
+		if (focusBox(x, y)) return;
+		pressedNothing(x, y);
+	}
+
+	/** Puts the cursor in the text box at x, y (in this window's units), if there is one there. */
+	private boolean focusBox(double x, double y) {
 		for (GuiEventListener child : children()) {
-			if (child instanceof EditBox box && box.isMouseOver(x * z, y * z)) {
+			if (child instanceof EditBox box && box.isMouseOver(x, y)) {
 				setFocused(box);
-				return;
+				return true;
 			}
 		}
-		pressedNothing(x, y);
+		return false;
 	}
 
 	/** A click on no button (x and y in this window's units). */

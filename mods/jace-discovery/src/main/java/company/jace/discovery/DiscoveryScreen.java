@@ -146,7 +146,7 @@ final class DiscoveryScreen extends Window {
 
 		// the tabs: All and Recent go back to the lobby's own; Discovery is this
 		int ty = top + Lobby.TAB_DOWN;
-		int tx = left + 12;
+		int tx = Math.max(left + 12, Lobby.tabsX(vw));
 		tx = tab(g, "All", tx, ty, false, mx, my, in, this::onClose);
 		tx = tab(g, "Recent", tx, ty, false, mx, my, in, this::onClose);
 		tab(g, "Discovery", tx, ty, true, mx, my, in, null);
@@ -154,12 +154,19 @@ final class DiscoveryScreen extends Window {
 		// Add your server and Refresh, on the right like Poly+'s Add server and Direct connect
 		boolean listed = l.you() != null && l.you().listed() != null && !moderator();
 		String addLabel = listed ? "You added a server" : "Add your server";
-		int aw = Look.width(this.font, addLabel, Look.BOLD) + 28;
+		boolean canAdd = !offline() && !listed;
+		int aw = Look.width(this.font, addLabel, Look.BOLD) + (canAdd ? 38 : 28);
 		int rw = Look.width(this.font, "Refresh", Look.BOLD) + 22;
 		int bx = left + pw - 12 - aw;
-		button(g, addLabel, bx, ty - 2, aw, offline() || listed ? Look.OFF_KIND : Look.ACCENT_KIND, mx, my, in,
-			() -> Mc.setScreen(new AddServerScreen(this, moderator())));
-		if (!offline() && !listed) Look.plus(g, bx + 10, ty - 2 + BUTTON_H / 2, Look.TEXT);
+		if (canAdd) {
+			// the words sit right of the +, like Poly+'s "+ Add server"
+			Look.button(g, this.font, "", bx, ty - 2, aw, BUTTON_H, mx, my, Look.ACCENT_KIND, in);
+			Look.plus(g, bx + 13, ty - 2 + BUTTON_H / 2, Look.fade(Look.TEXT, in));
+			Look.text(g, this.font, addLabel, bx + 23, ty - 2 + (BUTTON_H - 8) / 2, Look.fade(Look.TEXT, in), Look.BOLD);
+			if (!asBackdrop) hits.add(new Hit(addLabel, bx, ty - 2, aw, BUTTON_H, () -> Mc.setScreen(new AddServerScreen(this, moderator()))));
+		} else {
+			button(g, addLabel, bx, ty - 2, aw, Look.OFF_KIND, mx, my, in, null);
+		}
 		button(g, loading ? "Loading…" : "Refresh", bx - 6 - rw, ty - 2, rw, loading ? Look.OFF_KIND : Look.PLAIN_KIND, mx, my, in,
 			() -> {
 				refresh();

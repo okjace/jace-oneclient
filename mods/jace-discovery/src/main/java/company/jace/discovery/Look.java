@@ -31,7 +31,7 @@ final class Look {
 	static final int SLATE = 0xB0475266;
 	static final int SLATE_HOVER = 0xD0566177;
 	/** The panel Server Discovery sits on in the lobby, and the dialogs. */
-	static final int PANEL = 0xF0161B26;
+	static final int PANEL = 0xF7161B26;
 	static final int MENU = 0xF8222936;
 	static final int RED = 0xFFF87171;
 	static final int GREEN = 0xFF4ADE80;
