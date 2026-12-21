@@ -1,0 +1,20 @@
+name: JaceSkins
+version: '${version}'
+main: com.jace.skins.JaceSkins
+api-version: '26.3'
+author: Claude for Jace Server
+description: Change your skin to any player's with /skin, and get asked if you want a new skin when you use /nick.
+depend: [JaceCore]
+softdepend: [floodgate]
+permissions:
+  jaceskins.use:
+    description: Change your own skin (/skin <player>, /skin reset) and get asked about a skin after /nick.
+    default: true
+  jaceskins.others:
+    description: Change or reset someone else's skin (/skin <player> <who>, /skin reset <who>).
+    default: op
+    children:
+      jaceskins.use: true
+  jaceskins.nocooldown:
+    description: Skip the wait between skin changes.
+    default: op
