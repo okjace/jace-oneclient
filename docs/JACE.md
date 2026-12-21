@@ -273,20 +273,25 @@ In Jace OneClient, friends and chat use **Poly+ and, if the player turns it on, 
     so a changed jar is asked about again); `/servermods` shows the list again and
     `/servermods forget` clears this server's choices. Downloads are kept in
     `config/jace-server-mods/downloads`. Server owners: see "Offering mods from your server".
-- **Server Discovery** (`mods/jace-discovery`, our own mod, 26.4 on Fabric; like the Jace
-  Social mod it's copied into every cluster that has Poly+, by
-  `packages/oneclient_app/src/jace_discovery.rs`, and taken away where Poly+ went). A
-  **Server Discovery** button sits in the bottom right corner of Poly+'s server list (the
-  Multiplayer page in the OneClient lobby, not Minecraft's own Multiplayer screen). Poly+ draws
-  that page itself, so the mod spots it by watching Minecraft's server list being loaded,
-  made and pinged from Poly+'s code (`Spy`; the log says what it found, "Poly+'s server list
-  found: ..."). The button opens a window in OneClient's look with **Popular** (servers Jace
-  picked) and **From players** (servers players added), each with how many are playing right
-  now (the game pings them itself), **Join**, **Add to list** (into servers.dat, so it shows
-  in the server list too) and **Report**. **Add your server** takes a name, address and a
+- **Server Discovery** (`mods/jace-discovery`, our own mod, 26.3 and 26.4 on Fabric; like the
+  Jace Social mod it's copied into every cluster that has Poly+, by
+  `packages/oneclient_app/src/jace_discovery.rs`, and taken away where Poly+ went). It's a
+  **Discovery** tab beside **All** and **Recent** on Poly+'s Servers page (the Multiplayer page
+  in the OneClient lobby, not Minecraft's own Multiplayer screen). Poly+ draws that page itself,
+  so the mod spots it by watching Minecraft's server list being loaded, made and pinged from
+  Poly+'s code (`Spy`; the log says what it found, "Poly+'s server list found: ..."), and
+  places the tab by the page's proportions (`Lobby`). The tab opens Server Discovery in the
+  lobby: the lobby stays drawn behind it (if drawing it ever fails, the log says so and a plain
+  background shows instead), and a glass panel in Poly+'s look takes the server cards' place.
+  It has foldable **Popular** (servers Jace picked) and **From players** (servers players
+  added) sections of cards with each server's icon, MOTD, players online and ping (the game
+  pings them itself); a click on a card joins, and its ⋮ menu has **Join**, **Add to my
+  servers** (into servers.dat, so it shows on the Servers page too) and **Report**. **All**,
+  **Recent**, Esc or a click outside go back. **Add your server** takes a name, address and a
   line about it; Jace Social pings the address first and takes only public addresses, one
   server per player. A report (a reason and a few words) goes to Jace: okjacee (and anyone in
-  `DISCOVERY_MODERATORS` on Jace Social) gets a **Reports** tab with what players said and
+  `DISCOVERY_MODERATORS` on Jace Social) gets a **Reports** section at the top with what
+  players said and
   **Keep it** or **Take it out**, can take any server out and adds servers as Popular; the
   Jace bot also messages okjacee's Jace Social account on a server's 1st, 3rd and 10th report.
   The data lives on Jace Social (`/api/v1/discovery`, see jace-social's docs/api.md); signing
