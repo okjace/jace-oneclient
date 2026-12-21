@@ -34,7 +34,13 @@ jobs:
           echo "== pack.mcmeta"; unzip -p pack.zip pack.mcmeta || true
           echo "== the panel's pack page"; curl -s -m 20 https://mcplay.jace.company:25568/pack/ | head -c 2000; echo
           curl -s -m 20 https://mcplay.jace.company:25568/ | head -c 3000; echo
-          echo "PACK-BEGIN"; base64 -w 76 pack.zip; echo "PACK-END"
+          echo "== pack links on the panel"
+          curl -s -m 20 https://mcplay.jace.company:25568/ > panel.html || true
+          grep -oE '[^"'"'"' ]*pack[^"'"'"' <]*' panel.html | sort -u | head -40
+          for u in $(grep -oE '/pack/[A-Za-z0-9._-]+\.zip' panel.html | sort -u); do
+            curl -s -m 30 -o p2.zip "https://mcplay.jace.company:25568$u" && echo "$u $(sha1sum p2.zip | cut -c1-40)" && unzip -p p2.zip pack.mcmeta; echo
+          done
+          for u in /pack /pack/ /pack/latest /pack.zip /api/pack /pack/current; do echo "$u -> $(curl -s -m 15 -o /dev/null -w '%{http_code} %{content_type} %{size_download} %{redirect_url}' https://mcplay.jace.company:25568$u)"; done
       - name: Minecraft 26.3 and 26.4 client classes
         run: |
           for v in 26.3 26.4; do
