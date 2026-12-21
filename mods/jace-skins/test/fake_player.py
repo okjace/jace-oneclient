@@ -64,6 +64,10 @@ def main():
                 if state["play"] and len(seen) < 60 and name not in ("minecraft:level_chunk_with_light",):
                     seen.append(name)
                     print("<", name, flush=True)
+                if name == "minecraft:system_chat":
+                    raw = b.rest()
+                    txt = "".join(ch if 32 <= ord(ch) < 127 else " " for ch in raw.decode("utf-8", "replace"))
+                    print("CHAT>", " ".join(txt.split())[:300], flush=True)
                 if name in ("minecraft:login_compression", "minecraft:setup_compression"):
                     # 26.3 turns compression on at once (newer versions wait for login_acknowledged)
                     pending[0] = b.varint()
