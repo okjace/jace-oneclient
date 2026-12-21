@@ -59,13 +59,6 @@ jobs:
           echo "PROTOCOL=$(unzip -p /tmp/gen/vanilla.jar version.json | jq .protocol_version)" >> $GITHUB_ENV
           cd /tmp/gen && java -DbundlerMainClass=net.minecraft.data.Main -jar vanilla.jar --reports --output /tmp/gen/out > /dev/null
           ls -l /tmp/gen/out/reports/packets.json
-      - name: How 26.3 writes the move packets
-        continue-on-error: true
-        run: |
-          j=$(ls /tmp/gen/versions/*/*.jar | head -1)
-          for c in 'net.minecraft.network.protocol.game.ServerboundMovePlayerPacket$PosRot' 'net.minecraft.network.protocol.game.ServerboundMovePlayerPacket$Pos' net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket; do
-            echo "=== $c"; javap -p -c -cp "$j" "$c" | grep -E 'read|write|getstatic|Method ' | head -40
-          done
       - name: Set up the server
         run: |
           cd /tmp/srv

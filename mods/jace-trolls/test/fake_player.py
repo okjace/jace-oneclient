@@ -49,6 +49,7 @@ def main():
     c.state = "login"
     send("minecraft:hello", string(a.name) + uuid.uuid3(uuid.NAMESPACE_OID, "OfflinePlayer:" + a.name).bytes, False)
     pending = [-1]
+    seen = []
 
     def reader():
         try:
@@ -57,6 +58,9 @@ def main():
                     name, b = c.recv()
                 except socket.timeout:
                     continue
+                if state["play"] and len(seen) < 60 and name not in ("minecraft:level_chunk_with_light",):
+                    seen.append(name)
+                    print("<", name, flush=True)
                 if name in ("minecraft:login_compression", "minecraft:setup_compression"):
                     # 26.3 turns compression on at once (newer versions wait for login_acknowledged)
                     pending[0] = b.varint()
@@ -91,6 +95,8 @@ def main():
                     state["play"] = False
                     send("minecraft:configuration_acknowledged", b"", False)
                     c.state = "configuration"
+                elif name == "minecraft:respawn":
+                    state["pos"] = None  # wait for the server to say where we are in the new world
                 elif name == "minecraft:player_position":
                     tid = b.varint()
                     x, y, z, dx, dy, dz = struct.unpack(">dddddd", b.read(48))
@@ -106,6 +112,9 @@ def main():
                     # 26.3's accept_teleportation carries where the player ended up
                     send("minecraft:accept_teleportation", varint(tid) + struct.pack(">dddff", *state["pos"], state["yaw"], state["pitch"]))
                     send("minecraft:move_player_pos_rot", move_body())
+                    if not state.get("loaded"):
+                        state["loaded"] = True
+                        send("minecraft:player_loaded")
         except Exception as e:  # noqa: BLE001
             state["closed"] = "connection ended: %s" % e
 
