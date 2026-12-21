@@ -100,6 +100,8 @@ def main():
                     state["pos"] = (old[0] + x if flags & 1 else x, old[1] + y if flags & 2 else y, old[2] + z if flags & 4 else z)
                     state["yaw"] = state["yaw"] + yaw if flags & 8 else yaw
                     state["pitch"] = state["pitch"] + pitch if flags & 16 else pitch
+                    if len(teleports) < 3:
+                        print("teleport", tid, state["pos"], state["yaw"], state["pitch"], "flags", flags, "left over", len(b.rest()), flush=True)
                     teleports.append(time.time())
                     # 26.3's accept_teleportation carries where the player ended up
                     send("minecraft:accept_teleportation", varint(tid) + struct.pack(">dddff", *state["pos"], state["yaw"], state["pitch"]))
