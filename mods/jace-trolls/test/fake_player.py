@@ -109,8 +109,10 @@ def main():
                     if len(teleports) < 3:
                         print("teleport", tid, state["pos"], state["yaw"], state["pitch"], "flags", flags, "left over", len(b.rest()), flush=True)
                     teleports.append(time.time())
-                    # 26.3's accept_teleportation carries where the player ended up
-                    send("minecraft:accept_teleportation", varint(tid) + struct.pack(">dddff", *state["pos"], state["yaw"], state["pitch"]))
+                    # 26.3's accept_teleportation carries a position and rotation as an offset
+                    # from where the server put us (sending our full position reads as moving
+                    # that far again), so a player who stays put sends zeros.
+                    send("minecraft:accept_teleportation", varint(tid) + struct.pack(">dddff", 0.0, 0.0, 0.0, 0.0, 0.0))
                     # Like the game: answer a teleport with the new position. The very first one
                     # comes before the server has placed us, so only walk once we've loaded.
                     if state.get("loaded"):
