@@ -111,10 +111,12 @@ def main():
                     teleports.append(time.time())
                     # 26.3's accept_teleportation carries where the player ended up
                     send("minecraft:accept_teleportation", varint(tid) + struct.pack(">dddff", *state["pos"], state["yaw"], state["pitch"]))
-                    send("minecraft:move_player_pos_rot", move_body())
-                    if not state.get("loaded"):
-                        state["loaded"] = True
-                        send("minecraft:player_loaded")
+                    # Like the game: answer a teleport with the new position. The very first one
+                    # comes before the server has placed us, so only walk once we've loaded.
+                    if state.get("loaded"):
+                        send("minecraft:move_player_pos_rot", move_body())
+                    elif "load_at" not in state:
+                        state["load_at"] = time.time() + 2
         except Exception as e:  # noqa: BLE001
             state["closed"] = "connection ended: %s" % e
 
@@ -125,6 +127,11 @@ def main():
         time.sleep(0.05)
         if not state["play"] or state["pos"] is None:
             continue
+        if not state.get("loaded"):
+            if time.time() < state.get("load_at", 1e18):
+                continue
+            state["loaded"] = True
+            send("minecraft:player_loaded")
         tick += 1
         # Walk 0.2 blocks a tick (normal walking speed), 20 ticks one way and 20 back.
         x, y, z = state["pos"]
