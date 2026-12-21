@@ -77,12 +77,21 @@ import java.util.function.BiConsumer;
 public final class JaceTrolls extends JavaPlugin implements Listener {
 
     enum Kind {
-        MOVE("Movement", Material.FEATHER, "<aqua>"),
-        SCARE("Scares & world", Material.CREEPER_HEAD, "<green>"),
-        SCREEN("Fake screens & chat", Material.PAPER, "<yellow>"),
-        ITEMS("Inventory & items", Material.CHEST, "<gold>");
-        final String nice, color; final Material icon;
-        Kind(String nice, Material icon, String color) { this.nice = nice; this.icon = icon; this.color = color; }
+        MOVE("Movement", "move", Material.FEATHER, "<aqua>"),
+        SCARE("Scares", "scares", Material.CREEPER_HEAD, "<green>"),
+        SCREEN("Fake screens", "screens", Material.PAPER, "<yellow>"),
+        ITEMS("Inventory & items", "items", Material.CHEST, "<gold>"),
+        SOUNDS("Sounds", "sounds", Material.NOTE_BLOCK, "<light_purple>"),
+        EFFECTS("Particles & effects", "effects", Material.BLAZE_POWDER, "<red>"),
+        MOBS("Mobs", "mobs", Material.ZOMBIE_HEAD, "<dark_green>"),
+        WORLD("Blocks & world", "world", Material.GRASS_BLOCK, "<dark_aqua>"),
+        CHAT("Chat & titles", "chat", Material.OAK_SIGN, "<white>");
+        final String nice, word, color; final Material icon;
+        Kind(String nice, String word, Material icon, String color) { this.nice = nice; this.word = word; this.icon = icon; this.color = color; }
+        static Kind find(String w) {
+            for (Kind k : values()) if (k.word.equalsIgnoreCase(w) || k.name().equalsIgnoreCase(w)) return k;
+            return null;
+        }
     }
 
     record Troll(String id, String name, Kind kind, Material icon, String about, BiConsumer<Active, Player> run) {}
@@ -178,6 +187,7 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
         Settings.add("troll_protection", "Staff", Material.SHIELD, "Troll protection",
                 "Off = anyone with /trolls can troll you, even lower ranks", "on", "off").perm("jacetrolls.use");
         TrollList.addAll(this);
+        TrollPacks.addAll(this);
         getServer().getPluginManager().registerEvents(this, this);
         JaceCore.get().registerCommands(this, List.of(JCmd.of("trolls", "Troll a player (/trolls help)").aliases("troll").perm("jacetrolls.use")
                 .run((s, a) -> command(s, a)).complete((s, a) -> {
@@ -187,13 +197,20 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
                         return l;
                     }
                     if (a.length == 2 && a[0].equalsIgnoreCase("protection")) return List.of("on", "off");
+                    if (a.length == 2 && a[0].equalsIgnoreCase("list")) return Arrays.stream(Kind.values()).map(k -> k.word).toList();
                     if (a.length == 2 && (a[0].equalsIgnoreCase("stop") || a[0].equalsIgnoreCase("undo"))) {
                         List<String> l = new ArrayList<>(List.of("all"));
                         for (Player p : Bukkit.getOnlinePlayers()) l.add(p.getName());
                         return l;
                     }
                     if (a.length == 2) return null;
-                    if (a.length == 3) return new ArrayList<>(trolls.keySet());
+                    if (a.length == 3) {
+                        // 700 names is too many to show at once: only the ones that start with what they typed.
+                        String typed = a[2].toLowerCase(Locale.ROOT);
+                        List<String> l = new ArrayList<>(List.of("random"));
+                        for (String id : trolls.keySet()) if (id.startsWith(typed)) l.add(id);
+                        return l.size() > 200 ? l.subList(0, 200) : l;
+                    }
                     return List.of();
                 })));
         getLogger().info("Jace Trolls is ready with " + trolls.size() + " trolls.");
@@ -244,11 +261,19 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
         switch (a[0].toLowerCase(Locale.ROOT)) {
             case "help" -> help(s);
             case "list" -> {
-                if (s instanceof Player pl) { playersMenu(pl); return; }
-                for (Kind k : Kind.values()) {
-                    List<String> ids = trolls.values().stream().filter(t -> t.kind() == k).map(Troll::id).toList();
-                    Msg.raw(s, k.color + "<bold>" + k.nice + "</bold> <gray>(" + ids.size() + "): <white>" + String.join(", ", ids));
+                Kind k = a.length > 1 ? Kind.find(a[1]) : null;
+                if (k == null) {
+                    Msg.send(s, "<gold><bold>Jace Trolls</bold> <gray>(" + trolls.size() + " trolls). /trolls list <category> [page]");
+                    for (Kind x : Kind.values())
+                        Msg.raw(s, "<dark_gray>- " + x.color + x.nice + " <gray>(" + count(x) + "): <white>/trolls list " + x.word);
+                    return;
                 }
+                List<String> ids = trolls.values().stream().filter(t -> t.kind() == k).map(Troll::id).toList();
+                int pages = Math.max(1, (ids.size() + 59) / 60);
+                int page = 1;
+                try { if (a.length > 2) page = Math.max(1, Math.min(pages, Integer.parseInt(a[2]))); } catch (NumberFormatException ignored) {}
+                List<String> show = ids.subList((page - 1) * 60, Math.min(ids.size(), page * 60));
+                Msg.raw(s, k.color + "<bold>" + k.nice + "</bold> <gray>(" + ids.size() + ", page " + page + "/" + pages + "): <white>" + String.join(", ", show));
             }
             case "protection" -> {
                 if (!(s instanceof Player p)) return;
@@ -283,7 +308,7 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
     private void help(org.bukkit.command.CommandSender s) {
         Msg.send(s, "<gold><bold>Jace Trolls</bold> <gray>(" + trolls.size() + " trolls)");
         for (String l : List.of("/trolls - pick a player and a troll", "/trolls <player> <troll|random> - troll them", "/trolls stop <player|all> - undo everything",
-                "/trolls list - every troll", "/trolls protection on|off - off lets anyone troll you"))
+                "/trolls list [category] - every troll", "/trolls protection on|off - off lets anyone troll you"))
             Msg.raw(s, "<dark_gray>- <white>" + l.replace(" - ", "</white> <gray>"));
     }
 
@@ -324,18 +349,22 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
         return sc.footer(5, "Right-click: untroll");
     }
 
-    /** Custom layout for the trolls: kind tabs, Random and Stop all on the left, the trolls on the right. */
-    public static com.jace.core.Screen trollScreen(String target, int kind, String[] kinds) {
+    /**
+     * Custom layout for the trolls: category tiles on the left (two columns), the trolls on the right
+     * (35 a page), and Random, Stop all, page arrows and Back along the bottom.
+     */
+    public static com.jace.core.Screen trollScreen(String target, int kind, String kindName, int page, int pages) {
         var L = com.jace.core.Screen.Look.NORMAL;
-        com.jace.core.Screen sc = com.jace.core.Screen.of(6).header("Troll " + target + " - " + kinds[kind]);
-        for (int i = 0; i < kinds.length; i++) sc.slots(i, 0, 2, kinds[i], i == kind ? com.jace.core.Screen.Look.ACTIVE : L);
-        sc.slots(4, 0, 2, "Random", L);
-        sc.slots(5, 0, 2, "Stop all", L);
-        sc.slots(5, 6, 8, "Back", L);
+        com.jace.core.Screen sc = com.jace.core.Screen.of(6).header("Troll " + target + " - " + kindName + (pages > 1 ? " " + (page + 1) + "/" + pages : ""));
+        for (int i = 0; i < Kind.values().length; i++) sc.tile(i / 2, i % 2, i == kind ? com.jace.core.Screen.Look.ACTIVE : L);
+        sc.tile(5, 0, L);   // Random
+        sc.tile(5, 1, L);   // Stop all
+        if (pages > 1) { sc.tile(5, 3, L); sc.tile(5, 5, L); }
+        sc.slots(5, 7, 8, "Back", L);
         return sc.footer(6, "Hover for details");
     }
 
-    private static final String[] KIND_TABS = {"Movement", "Scares", "Screens", "Items"};
+    int count(Kind k) { return (int) trolls.values().stream().filter(x -> x.kind() == k).count(); }
 
     private void playersMenu(Player p) {
         List<Player> online = new ArrayList<>(Bukkit.getOnlinePlayers());
@@ -379,55 +408,63 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
         m.open(p);
     }
 
-    private void trollMenu(Player p, Player t, Kind kind) {
-        if (Menu.fancy(p)) {
-            Kind show = kind == null ? Kind.MOVE : kind;
-            Menu m = new Menu(6, trollScreen(t.getName(), show.ordinal(), KIND_TABS));
+    private void trollMenu(Player p, Player t, Kind kind) { trollMenu(p, t, kind, 0); }
+
+    private void trollMenu(Player p, Player t, Kind kind, int page) {
+        Kind show = kind == null ? Kind.MOVE : kind;
+        List<Troll> list = trolls.values().stream().filter(x -> x.kind() == show).toList();
+        boolean fancy = Menu.fancy(p);
+        int per = fancy ? 35 : 36;
+        int pages = Math.max(1, (list.size() + per - 1) / per);
+        int pg = Math.max(0, Math.min(page, pages - 1));
+        List<Troll> here = list.subList(pg * per, Math.min(list.size(), (pg + 1) * per));
+        java.util.function.Consumer<Troll> run = tr -> {
+            if (!t.isOnline()) { Msg.error(p, t.getName() + " left."); p.closeInventory(); return; }
+            troll(p, t, tr);
+        };
+        Runnable random = () -> {
+            List<Troll> l = new ArrayList<>(trolls.values());
+            troll(p, t, l.get(ThreadLocalRandom.current().nextInt(l.size())));
+        };
+        ItemStack randomItem = Menu.item(Material.ENDER_EYE, "<light_purple><bold>Random troll", "<gray>Any of the " + trolls.size() + " trolls");
+        ItemStack stopItem = Menu.item(Material.MILK_BUCKET, "<white><bold>Stop all", "<gray>Undo every troll on " + t.getName());
+        ItemStack prevItem = Menu.item(Material.SPECTRAL_ARROW, "<white>Previous page", "<gray>Page " + pg + " of " + pages);
+        ItemStack nextItem = Menu.item(Material.SPECTRAL_ARROW, "<white>Next page", "<gray>Page " + (pg + 2) + " of " + pages);
+        if (fancy) {
+            Menu m = new Menu(6, trollScreen(t.getName(), show.ordinal(), show.nice, pg, pages));
             for (Kind k : Kind.values()) {
-                m.area(-1, Menu.rect(k.ordinal(), 0, k.ordinal(), 2), Menu.item(k.icon, k.color + "<bold>" + k.nice,
-                        "<gray>" + trolls.values().stream().filter(x -> x.kind() == k).count() + " trolls"), c -> trollMenu(p, t, k));
+                int slot = (k.ordinal() / 2) * 9 + k.ordinal() % 2;
+                m.button(slot, Menu.item(k.icon, k.color + "<bold>" + k.nice, "<gray>" + count(k) + " trolls"), c -> trollMenu(p, t, k, 0));
             }
-            int i = 0;
-            for (Troll tr : trolls.values()) {
-                if (tr.kind() != show || i >= 30) continue;
-                int slot = (i / 6) * 9 + 3 + i % 6;
-                i++;
-                m.button(slot, Menu.item(tr.icon(), show.color + tr.name(), "<gray>" + tr.about(), "", "<yellow>Click to troll " + t.getName()), c -> {
-                    if (!t.isOnline()) { Msg.error(p, t.getName() + " left."); p.closeInventory(); return; }
-                    troll(p, t, tr);
-                });
+            for (int i = 0; i < here.size(); i++) {
+                Troll tr = here.get(i);
+                m.button((i / 7) * 9 + 2 + i % 7, Menu.item(tr.icon(), show.color + tr.name(), "<gray>" + tr.about(), "", "<yellow>Click to troll " + t.getName()), c -> run.accept(tr));
             }
-            m.area(-1, Menu.rect(4, 0, 4, 2), Menu.item(Material.ENDER_EYE, "<light_purple><bold>Random troll"), c -> {
-                List<Troll> l = new ArrayList<>(trolls.values());
-                troll(p, t, l.get(ThreadLocalRandom.current().nextInt(l.size())));
-            });
-            m.area(-1, Menu.rect(5, 0, 5, 2), Menu.item(Material.MILK_BUCKET, "<white><bold>Stop all", "<gray>Undo every troll on " + t.getName()), c -> { stopAll(t); Msg.ok(p, "Stopped."); });
-            m.area(-1, Menu.rect(5, 6, 5, 8), Menu.item(Material.ARROW, "<gray>Back"), c -> playersMenu(p));
+            m.button(45, randomItem, c -> random.run());
+            m.button(46, stopItem, c -> { stopAll(t); Msg.ok(p, "Stopped."); });
+            if (pages > 1) {
+                m.button(48, prevItem, c -> trollMenu(p, t, show, pg == 0 ? pages - 1 : pg - 1));
+                m.button(50, nextItem, c -> trollMenu(p, t, show, pg + 1 >= pages ? 0 : pg + 1));
+            }
+            m.area(-1, Menu.rect(5, 7, 5, 8), Menu.item(Material.ARROW, "<gray>Back"), c -> playersMenu(p));
             m.open(p);
             return;
         }
-        Menu m = new Menu(6, "<dark_gray>Troll " + t.getName() + (kind == null ? "" : " · " + kind.nice));
-        int tab = 0;
-        for (Kind k : Kind.values()) {
-            m.button(tab * 2 + 1, Menu.item(k == kind ? Material.LIME_STAINED_GLASS_PANE : k.icon, k.color + "<bold>" + k.nice,
-                    "<gray>" + trolls.values().stream().filter(x -> x.kind() == k).count() + " trolls"), c -> trollMenu(p, t, k));
-            tab++;
-        }
-        Kind show = kind == null ? Kind.MOVE : kind;
-        int slot = 9;
-        for (Troll tr : trolls.values()) {
-            if (tr.kind() != show || slot >= 45) continue;
-            m.button(slot++, Menu.item(tr.icon(), show.color + tr.name(), "<gray>" + tr.about(), "", "<yellow>Click to troll " + t.getName()), c -> {
-                if (!t.isOnline()) { Msg.error(p, t.getName() + " left."); p.closeInventory(); return; }
-                troll(p, t, tr);
-            });
+        Menu m = new Menu(6, "<dark_gray>Troll " + t.getName() + " · " + show.nice + (pages > 1 ? " " + (pg + 1) + "/" + pages : ""));
+        for (Kind k : Kind.values())
+            m.button(k.ordinal(), Menu.item(k == show ? Material.LIME_STAINED_GLASS_PANE : k.icon, k.color + "<bold>" + k.nice,
+                    "<gray>" + count(k) + " trolls"), c -> trollMenu(p, t, k, 0));
+        for (int i = 0; i < here.size(); i++) {
+            Troll tr = here.get(i);
+            m.button(9 + i, Menu.item(tr.icon(), show.color + tr.name(), "<gray>" + tr.about(), "", "<yellow>Click to troll " + t.getName()), c -> run.accept(tr));
         }
         m.button(45, Menu.item(Material.ARROW, "<gray>Back"), c -> playersMenu(p));
-        m.button(49, Menu.item(Material.ENDER_EYE, "<light_purple><bold>Random troll"), c -> {
-            List<Troll> l = new ArrayList<>(trolls.values());
-            troll(p, t, l.get(ThreadLocalRandom.current().nextInt(l.size())));
-        });
-        m.button(53, Menu.item(Material.MILK_BUCKET, "<white><bold>Stop all", "<gray>Undo every troll on " + t.getName()), c -> { stopAll(t); Msg.ok(p, "Stopped."); });
+        if (pages > 1) {
+            m.button(47, prevItem, c -> trollMenu(p, t, show, pg == 0 ? pages - 1 : pg - 1));
+            m.button(51, nextItem, c -> trollMenu(p, t, show, pg + 1 >= pages ? 0 : pg + 1));
+        }
+        m.button(49, randomItem, c -> random.run());
+        m.button(53, stopItem, c -> { stopAll(t); Msg.ok(p, "Stopped."); });
         m.open(p);
     }
 
@@ -554,6 +591,30 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
         }
     }
 
+    // ---- troll mobs never hurt anyone, never burn, never drop anything
+
+    @EventHandler(ignoreCancelled = true)
+    public void onTrollHit(org.bukkit.event.entity.EntityDamageByEntityEvent e) {
+        Entity d = e.getDamager();
+        if (d instanceof org.bukkit.entity.Projectile pr && pr.getShooter() instanceof Entity sh) d = sh;
+        if (isTroll(d, key)) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onTrollBurn(org.bukkit.event.entity.EntityCombustEvent e) {
+        if (isTroll(e.getEntity(), key)) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onTrollTarget(org.bukkit.event.entity.EntityTargetEvent e) {
+        if (isTroll(e.getEntity(), key)) e.setCancelled(true);
+    }
+
+    @EventHandler
+    public void onTrollDeath(org.bukkit.event.entity.EntityDeathEvent e) {
+        if (isTroll(e.getEntity(), key)) { e.getDrops().clear(); e.setDroppedExp(0); }
+    }
+
     @EventHandler(ignoreCancelled = true)
     public void onBoom(EntityExplodeEvent e) {
         if (e.getEntity().getPersistentDataContainer().has(key)) e.blockList().clear();
@@ -594,10 +655,11 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
         NORMAL.put(Attribute.GRAVITY, 0.08);
         NORMAL.put(Attribute.JUMP_STRENGTH, 0.41999998688697815);
         NORMAL.put(Attribute.MOVEMENT_SPEED, 0.10000000149011612);
-        TROLL_VALUES.put(Attribute.SCALE, new double[]{0.25, 3.0});
-        TROLL_VALUES.put(Attribute.GRAVITY, new double[]{0.012, 0.25});
-        TROLL_VALUES.put(Attribute.JUMP_STRENGTH, new double[]{0, 1.6});
-        TROLL_VALUES.put(Attribute.MOVEMENT_SPEED, new double[]{0, 0.05, 0.6});
+        // The extra values are the size, gravity, jump and speed trolls in TrollPacks.
+        TROLL_VALUES.put(Attribute.SCALE, new double[]{0.25, 3.0, 0.15, 0.4, 0.6, 1.35, 1.7, 2.2, 4.5});
+        TROLL_VALUES.put(Attribute.GRAVITY, new double[]{0.012, 0.25, 0.005, 0.03, 0.15});
+        TROLL_VALUES.put(Attribute.JUMP_STRENGTH, new double[]{0, 1.6, 0.15, 0.9, 2.4});
+        TROLL_VALUES.put(Attribute.MOVEMENT_SPEED, new double[]{0, 0.05, 0.6, 0.02, 0.2, 0.35});
     }
 
     static boolean trollValue(Attribute at, double v) {
@@ -656,7 +718,20 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
     }
 
     static final Set<PotionEffectType> TROLL_EFFECTS = Set.of(PotionEffectType.NAUSEA, PotionEffectType.SLOWNESS, PotionEffectType.DARKNESS,
-            PotionEffectType.BLINDNESS, PotionEffectType.GLOWING, PotionEffectType.LEVITATION, PotionEffectType.SLOW_FALLING);
+            PotionEffectType.BLINDNESS, PotionEffectType.GLOWING, PotionEffectType.LEVITATION, PotionEffectType.SLOW_FALLING,
+            PotionEffectType.MINING_FATIGUE, PotionEffectType.WEAKNESS, PotionEffectType.JUMP_BOOST, PotionEffectType.SPEED,
+            PotionEffectType.HASTE, PotionEffectType.NIGHT_VISION, PotionEffectType.INVISIBILITY, PotionEffectType.DOLPHINS_GRACE,
+            PotionEffectType.WATER_BREATHING, PotionEffectType.FIRE_RESISTANCE, PotionEffectType.RESISTANCE, PotionEffectType.LUCK,
+            PotionEffectType.UNLUCK);
+
+    /** A troll's effect for a while: no icon, no particles, and taken off at the end (a real potion of the same kind is left alone). */
+    static void trollEffect(Active a, Player p, PotionEffectType t, int seconds, int level) {
+        effect(p, t, seconds, level);
+        a.undoAfter(seconds * 20L, () -> {
+            PotionEffect now = p.getPotionEffect(t);
+            if (now != null && !now.hasIcon() && !now.hasParticles()) p.removePotionEffect(t);
+        });
+    }
 
     /** Removes effects a troll gave: those have no icon and no particles, unlike potions and beacons. */
     static void clearTrollEffects(Player p) {

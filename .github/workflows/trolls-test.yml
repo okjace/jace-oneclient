@@ -13,7 +13,7 @@ on:
 jobs:
   trolls:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -87,10 +87,10 @@ jobs:
           grep -i 'jacetrolls\|jacecore\|jaceworlds' /tmp/server.log | head -40 || true
           grep -q 'Done (' /tmp/server.log
       - name: Join with the stand-in player and run the trolls
-        timeout-minutes: 4
+        timeout-minutes: 7
         run: |
           python3 mods/jace-trolls/test/fake_player.py --packets /tmp/gen/out/reports/packets.json \
-            --protocol $PROTOCOL --seconds 80 --out /tmp/packets.json | tee /tmp/player.log || true
+            --protocol $PROTOCOL --seconds 240 --out /tmp/packets.json | tee /tmp/player.log || true
       - name: Results
         if: always()
         run: |
@@ -101,7 +101,14 @@ jobs:
           mkdir -p /tmp/out && cp /tmp/server.log /tmp/player.log /tmp/packets.json /tmp/out/ 2>/dev/null || true
           cp mods/jace-trolls/build/libs/JaceTrolls-*.jar /tmp/out/ 2>/dev/null || true
           # The fixed code has to pass every check; the original code is expected to fail some.
-          if [ "${{ matrix.variant }}" = after ]; then grep -q 'TROLLTEST DONE [0-9]* passed, 0 failed' /tmp/server.log; fi
+          grep -i 'Skipping' /tmp/server.log | head -40 || true
+          grep 'is ready with' /tmp/server.log || true
+          if [ "${{ matrix.variant }}" = after ]; then
+            grep -q 'TROLLTEST DONE [0-9]* passed, 0 failed' /tmp/server.log
+            if grep -E 'Troll .* failed|Undo failed' /tmp/server.log; then echo "a troll threw an error"; exit 1; fi
+            if grep -iE 'Could not pass event|Task #[0-9]+ for JaceTrolls' /tmp/server.log; then echo "a troll task threw an error"; exit 1; fi
+            python3 -c "import json,sys; w=json.load(open('/tmp/packets.json'))['worst7']; print('worst 7 seconds:', w); sys.exit(1 if w >= 500 else 0)"
+          fi
       - name: The fixed jar, as text (for copying it out of the log)
         if: matrix.variant == 'after'
         run: |

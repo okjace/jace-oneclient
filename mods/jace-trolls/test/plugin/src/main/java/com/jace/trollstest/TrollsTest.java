@@ -2,6 +2,11 @@ package com.jace.trollstest;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.World;
+import org.bukkit.entity.Entity;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.potion.PotionEffect;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.entity.Player;
@@ -11,7 +16,12 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
 import java.util.List;
 
 /**
@@ -78,7 +88,65 @@ public final class TrollsTest extends JavaPlugin implements Listener {
             check(near(p, Attribute.MOVEMENT_SPEED, 0.1), "Freeze ended: speed is back to normal (" + base(p, Attribute.MOVEMENT_SPEED) + ")");
             check(near(p, Attribute.JUMP_STRENGTH, 0.42), "Freeze ended: jumping is back to normal (" + base(p, Attribute.JUMP_STRENGTH) + ")");
         });
-        at(f + 240, () -> getLogger().info("TROLLTEST DONE " + passes + " passed, " + fails.size() + " failed" + (fails.isEmpty() ? "" : ": " + String.join(" | ", fails))));
+        // Every troll once, each stopped with /trolls stop on the next tick (except the ones that kick or kill).
+        int w = f + 260;
+        List<String> ids = allTrolls();
+        Set<String> skip = Set.of("kick", "fakeban", "smite", "demo", "credits", "crash");
+        List<String> sweep = ids.stream().filter(i -> !skip.contains(i)).toList();
+        at(w - 5, () -> {
+            getLogger().info("TROLLTEST SWEEP " + sweep.size() + " of " + ids.size() + " trolls");
+            check(ids.size() >= 660, "there are at least 660 trolls (" + ids.size() + ")");
+            check(ids.size() == new HashSet<>(ids).size(), "every troll has its own name");
+        });
+        for (int i = 0; i < sweep.size(); i++) {
+            String id = sweep.get(i);
+            at(w + i * 2, () -> troll(p, id));
+            at(w + i * 2 + 1, () -> cmd(p, "trolls stop " + p.getName()));
+        }
+        int e = w + sweep.size() * 2 + 20;
+        at(e, () -> clean(p, "after every troll was started and stopped right away"));
+        // 40 random trolls that are left to end by themselves (the longest is 30 seconds).
+        Random rnd = new Random(42);
+        for (int i = 0; i < 40; i++) {
+            String id = sweep.get(rnd.nextInt(sweep.size()));
+            at(e + 20 + i * 5, () -> troll(p, id));
+        }
+        int g = e + 20 + 200 + 800;
+        at(g, () -> clean(p, "40 random trolls all ended by themselves"));
+        at(g + 10, () -> getLogger().info("TROLLTEST DONE " + passes + " passed, " + fails.size() + " failed" + (fails.isEmpty() ? "" : ": " + String.join(" | ", fails))));
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String> allTrolls() {
+        try {
+            Plugin jt = Bukkit.getPluginManager().getPlugin("JaceTrolls");
+            Field fl = jt.getClass().getDeclaredField("trolls");
+            fl.setAccessible(true);
+            return new ArrayList<>(((Map<String, ?>) fl.get(jt)).keySet());
+        } catch (Exception ex) {
+            check(false, "could read the list of trolls: " + ex);
+            return List.of();
+        }
+    }
+
+    /** Nothing a troll did is left on the player or in the world. */
+    private void clean(Player p, String when) {
+        check(near(p, Attribute.SCALE, 1.0) && near(p, Attribute.GRAVITY, 0.08) && near(p, Attribute.MOVEMENT_SPEED, 0.1) && near(p, Attribute.JUMP_STRENGTH, 0.42),
+                when + ": size, gravity, speed and jumping are normal (" + base(p, Attribute.SCALE) + ", " + base(p, Attribute.GRAVITY) + ", " + base(p, Attribute.MOVEMENT_SPEED) + ", " + base(p, Attribute.JUMP_STRENGTH) + ")");
+        NamespacedKey key = new NamespacedKey("jacetrolls", "troll");
+        int items = 0;
+        for (ItemStack it : p.getInventory().getContents()) if (it != null && it.hasItemMeta() && it.getItemMeta().getPersistentDataContainer().has(key)) items++;
+        check(items == 0, when + ": no troll items are left in their inventory (" + items + ")");
+        int ents = 0;
+        for (World wd : Bukkit.getWorlds()) for (Entity en : wd.getEntities()) if (en.getPersistentDataContainer().has(key)) ents++;
+        check(ents == 0, when + ": no troll mobs or blocks are left in the world (" + ents + ")");
+        int effects = 0;
+        for (PotionEffect pe : p.getActivePotionEffects()) if (!pe.hasIcon()) effects++;
+        check(effects == 0, when + ": no hidden troll effects are left (" + effects + ")");
+        check(p.isPlayerTimeRelative() && p.getPlayerTimeOffset() == 0 && p.getPlayerWeather() == null, when + ": their sky and weather are normal");
+        Plugin jt = Bukkit.getPluginManager().getPlugin("JaceTrolls");
+        long tasks = Bukkit.getScheduler().getPendingTasks().stream().filter(t -> t.getOwner() == jt).count();
+        check(tasks == 0, when + ": no troll is still running (" + tasks + " tasks)");
     }
 
     private void at(int tick, Runnable r) { Bukkit.getScheduler().runTaskLater(this, r, tick); }
