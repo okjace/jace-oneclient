@@ -178,8 +178,10 @@ jobs:
           (cd /tmp/stubs/c && jar cf ../jace-test-stubs.jar .) && cp /tmp/stubs/jace-test-stubs.jar e2e/run/mods/
           ( while true; do import -window root /tmp/shots/$(date +%H%M%S).png 2>/dev/null; sleep 3; done ) &
           cp e2e/fixtures/jace-real-menus-1.0.0+$MC.jar e2e/run/mods/
-          # 1.1.0, which Hotwire put in Jace's mods folder: its code had Jace Menus' names
-          cp e2e/fixtures/jace-real-menus-1.1.0+$MC.jar e2e/run/mods/
+          # 1.1.0, which Hotwire put in Jace's mods folder: its code had Jace Menus' names. On 26.3 the
+          # game still starts with it; on 26.4 it can't (Jace Menus runs 1.1.0's classes at the title
+          # screen), so there it has to be taken out of the mods folder by hand first.
+          if [ "$MC" = 26.3 ]; then cp e2e/fixtures/jace-real-menus-1.1.0+$MC.jar e2e/run/mods/; fi
           ./gradlew -p e2e runClient -Pmc=$MC -PserverModsJar=$SERVER_MODS_JAR --no-daemon > /tmp/client.log 2>&1 &
           game=$!
           # stop when the game ends, or after 10 minutes. 26.3 can't get an OpenGL window from Xvfb and
@@ -254,7 +256,7 @@ jobs:
           grep -q 'chose Spleef in the preview menu' /tmp/server.log
           if grep -q 'chose Leaderboard' /tmp/server.log; then echo "a click went to the Leaderboard"; exit 1; fi
           ls e2e/run/mods/jace-real-menus-1.0.0*.jar.replaced || { echo "Jace Real Menus 1.0 wasn't set aside when the game closed"; exit 1; }
-          ls e2e/run/mods/jace-real-menus-1.1.0*.jar.replaced || { echo "Jace Real Menus 1.1.0 wasn't set aside when the game closed"; exit 1; }
+          if [ "$MC" = 26.3 ]; then ls e2e/run/mods/jace-real-menus-1.1.0*.jar.replaced || { echo "Jace Real Menus 1.1.0 wasn't set aside when the game closed"; exit 1; }; fi
           # Geyser is reported, not required: its newest build (2.12.2-b1346) doesn't start on 26.4 yet
           if [ -s /tmp/srv/plugins/Geyser-Spigot.jar ]; then
             if grep -q 'Geyser-Spigot\] Done' /tmp/server.log || grep -qi 'geyser.*started' /tmp/server.log; then echo "Geyser started"

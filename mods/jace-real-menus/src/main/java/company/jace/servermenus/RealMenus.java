@@ -107,8 +107,8 @@ public final class RealMenus implements ClientModInitializer {
 			} catch (RuntimeException e) {
 				return; // not a jar of its own
 			}
-			for (java.nio.file.Path jar : paths) {
-				if (!jar.getFileName().toString().endsWith(".jar")) continue;
+			for (java.nio.file.Path jar : new java.util.LinkedHashSet<>(paths)) {
+				if (!jar.getFileName().toString().endsWith(".jar") || !java.nio.file.Files.isRegularFile(jar)) continue;
 				java.nio.file.Path aside = jar.resolveSibling(jar.getFileName() + ".replaced");
 				try {
 					java.nio.file.Files.move(jar, aside, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
