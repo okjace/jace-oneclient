@@ -9,7 +9,7 @@ folia-supported: false
 commands:
   jaceservermods:
     description: Reloads the config, lists what each Minecraft version is offered, or opens a sample menu.
-    usage: /jaceservermods <reload|list|preview [player]>
+    usage: /jaceservermods <reload|list|preview [player]|layout [player]>
     permission: jaceservermods.admin
     aliases: [jsm]
 permissions:

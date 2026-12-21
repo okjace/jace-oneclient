@@ -32,6 +32,7 @@ import org.slf4j.LoggerFactory;
 public final class E2eDriver implements ClientModInitializer {
 	private static final Logger LOG = LoggerFactory.getLogger("jace-e2e");
 	private static final String TESTMOD = "jace-e2e-testmod";
+	private long layoutAt = -1;
 	private static final int HOLD = 120; // ticks a screen stays up for the screenshots
 	private static final int LIMIT = 20 * 60 * 8;
 
@@ -355,7 +356,30 @@ public final class E2eDriver implements ClientModInitializer {
 				}
 				if (!held()) return;
 				if (Minecraft.getInstance().player != null) Minecraft.getInstance().player.closeContainer();
-				check();
+				try {
+					// the workflow sees this and has the server open a chest drawn with the resource pack
+					Files.writeString(FabricLoader.getInstance().getGameDir().resolve("e2e-layout-ready"),
+							Minecraft.getInstance().player.getName().getString());
+				} catch (IOException e) {
+					note("couldn't ask for the layout preview: " + e);
+					check();
+					return;
+				}
+				to(13);
+			}
+			case 13 -> { // a chest whose title draws the menu with the resource pack, as the game draws it
+				Screen s = Mc.screen();
+				boolean open = s != null && s.getTitle().getString().contains("Layout preview");
+				if (open && layoutAt < 0) {
+					layoutAt = ticks;
+					note("the layout preview opened as " + s.getClass().getName());
+				}
+				if (layoutAt >= 0 && ticks - layoutAt == 40) shot("7-resource-pack-layout");
+				if (layoutAt >= 0 && ticks - layoutAt >= 80 || ticks - since > 20 * 30) {
+					if (layoutAt < 0) note("the layout preview never opened (screen " + screenName() + ")");
+					if (Minecraft.getInstance().player != null) Minecraft.getInstance().player.closeContainer();
+					check();
+				}
 			}
 			default -> {}
 		}

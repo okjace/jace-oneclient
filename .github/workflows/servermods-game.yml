@@ -177,9 +177,24 @@ jobs:
           game=$!
           # stop when the game ends, or after 10 minutes. 26.3 can't get an OpenGL window from Xvfb and
           # goes on with Vulkan (lavapipe), so an OpenGL error alone isn't a reason to stop
-          asked=""
+          cat > /tmp/rcon.py <<'PY'
+          import socket, struct, sys
+          def pkt(i, t, body):
+              b = struct.pack('<ii', i, t) + body.encode() + b'\0\0'
+              return struct.pack('<i', len(b)) + b
+          s = socket.create_connection(('127.0.0.1', 25575), timeout=10)
+          s.sendall(pkt(1, 3, 'jace-e2e')); s.recv(4096)
+          s.sendall(pkt(2, 2, sys.argv[1])); r = s.recv(4096)
+          print('rcon:', sys.argv[1], '->', r[12:-2].decode(errors='replace'))
+          PY
+          asked=""; askedlayout=""
           for i in $(seq 1 300); do
             kill -0 $game 2>/dev/null || break
+            # the driver is ready for the chest drawn with the resource pack
+            if [ -z "$askedlayout" ] && [ -f e2e/run/e2e-layout-ready ]; then
+              askedlayout=1
+              python3 /tmp/rcon.py "jsm layout $(cat e2e/run/e2e-layout-ready)"
+            fi
             # the driver is ready for the menu: have the server open its preview menu for that player
             if [ -z "$asked" ] && [ -f e2e/run/e2e-menu-ready ]; then
               asked=1

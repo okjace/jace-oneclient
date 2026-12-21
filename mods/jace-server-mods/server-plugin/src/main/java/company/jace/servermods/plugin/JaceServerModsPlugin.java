@@ -719,6 +719,7 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 		}
 		// a real chest, barrel, shulker box, minecart, chest boat or ender chest stays a chest
 		if (holder instanceof BlockState || holder instanceof DoubleChest || holder instanceof Entity) return false;
+		if (holder instanceof LayoutPreview) return false; // shows how the game draws a resource-pack layout
 		String lower = title == null ? "" : title.toLowerCase(Locale.ROOT);
 		return keepAsChests.stream().noneMatch(lower::contains);
 	}
@@ -913,8 +914,22 @@ public final class JaceServerModsPlugin extends JavaPlugin implements PluginMess
 				sender.sendMessage("Jace Server Mods: opened the preview menu for " + target.getName()
 						+ (realMenus.contains(target.getUniqueId()) ? ", who sees real menus." : ", who sees the chest (no Jace Real Menus)."));
 			}
+			case "layout" -> {
+				Player target = args.length > 1 ? Bukkit.getPlayerExact(args[1]) : sender instanceof Player p ? p : null;
+				if (target == null) {
+					sender.sendMessage("Jace Server Mods: say which player, like /" + label + " layout Jace");
+					return true;
+				}
+				try {
+					LayoutPreview.open(target);
+					sender.sendMessage("Jace Server Mods: opened the resource-pack layout preview for " + target.getName() + ".");
+				} catch (NoClassDefFoundError | NoSuchMethodError e) {
+					sender.sendMessage("Jace Server Mods: the layout preview needs Paper or one of its forks.");
+				}
+			}
 			default -> sender.sendMessage("/" + label + " reload  reads config.yml again\n/" + label + " list  shows what each Minecraft version is offered"
-					+ "\n/" + label + " preview [player]  opens a sample menu, to see real menus");
+					+ "\n/" + label + " preview [player]  opens a sample menu, to see real menus"
+					+ "\n/" + label + " layout [player]  opens a chest drawn with the Jace resource pack, as a chest");
 		}
 		return true;
 	}
