@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "com.jace"
-version = "1.0.0"
+version = "1.0.1"
 
 repositories {
     mavenCentral()
@@ -13,8 +13,11 @@ repositories {
 
 dependencies {
     compileOnly("io.papermc.paper:paper-api:26.3.build.273-stable")
-    compileOnly(files("../JaceCore/build/libs/JaceCore-2.0.0.jar"))
-    compileOnly(files("../JaceWorlds/build/libs/JaceWorlds-1.0.0.jar"))
+    // The jars in libs/ (on GitHub), or the ones built next to this folder (on Jace's computer).
+    for (jar in listOf("JaceCore/build/libs/JaceCore-2.0.0.jar", "JaceWorlds/build/libs/JaceWorlds-1.0.0.jar")) {
+        val name = jar.substringAfterLast('/')
+        compileOnly(files(if (file("libs/$name").exists()) "libs/$name" else "../$jar"))
+    }
 }
 
 java {

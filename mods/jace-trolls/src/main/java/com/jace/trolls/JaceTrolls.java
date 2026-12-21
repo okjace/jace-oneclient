@@ -29,6 +29,13 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.event.inventory.PrepareItemCraftEvent;
+import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
@@ -85,11 +92,28 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
         final UUID target;
         final List<Runnable> undo = new ArrayList<>();
         final List<BukkitTask> tasks = new ArrayList<>();
-        final Set<String> flags = new HashSet<>();
+        /** Flag name -> server tick it ends on. Two of the same troll just keep it on until the later one ends. */
+        final Map<String, Integer> flags = new HashMap<>();
         final List<UUID> spawned = new ArrayList<>();
+        /** Where Freeze holds them, and when it last snapped them back. */
+        Location anchor;
+        int lastSnap;
         Active(UUID target) { this.target = target; }
 
-        void later(long ticks, Runnable r) { tasks.add(Bukkit.getScheduler().runTaskLater(JaceTrolls.this, r, ticks)); }
+        void later(long ticks, Runnable r) {
+            tasks.removeIf(BukkitTask::isCancelled);
+            tasks.add(Bukkit.getScheduler().runTaskLater(JaceTrolls.this, r, ticks));
+        }
+
+        JaceTrolls plugin() { return JaceTrolls.this; }
+
+        boolean has(String f) {
+            Integer until = flags.get(f);
+            if (until == null) return false;
+            if (until > Bukkit.getCurrentTick()) return true;
+            flags.remove(f);
+            return false;
+        }
 
         /** Runs every {@code period} ticks, {@code times} times. */
         void repeat(long period, int times, java.util.function.IntConsumer r) {
@@ -105,8 +129,7 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
 
         /** A flag the listeners look at, on for a while. */
         void flag(String f, long ticks) {
-            flags.add(f);
-            later(ticks, () -> flags.remove(f));
+            flags.merge(f, Bukkit.getCurrentTick() + (int) ticks, Math::max);
         }
 
         /** Remember how to undo this, and undo it by itself after {@code ticks}. */
@@ -134,6 +157,7 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
             for (Runnable r : new ArrayList<>(undo)) try { r.run(); } catch (Exception e) { getLogger().warning("Undo failed: " + e); }
             undo.clear();
             flags.clear();
+            anchor = null;
             for (UUID id : spawned) { Entity e = Bukkit.getEntity(id); if (e != null) e.remove(); }
             spawned.clear();
         }
@@ -142,7 +166,10 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
     private final Map<String, Troll> trolls = new LinkedHashMap<>();
     private final Map<UUID, Active> active = new HashMap<>();
     private final Map<UUID, Long> safeFall = new HashMap<>();
-    private final Set<UUID> keepOnDeath = new HashSet<>();
+    /** Player -> when "keep everything if you die" runs out (Smite and Fake Creeper). */
+    private final Map<UUID, Long> keepOnDeath = new HashMap<>();
+    /** Player -> attribute -> {their real value, how many trolls are changing it right now}. */
+    private final Map<UUID, Map<Attribute, double[]>> realAttr = new HashMap<>();
     private NamespacedKey key;
 
     @Override
@@ -160,6 +187,11 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
                         return l;
                     }
                     if (a.length == 2 && a[0].equalsIgnoreCase("protection")) return List.of("on", "off");
+                    if (a.length == 2 && (a[0].equalsIgnoreCase("stop") || a[0].equalsIgnoreCase("undo"))) {
+                        List<String> l = new ArrayList<>(List.of("all"));
+                        for (Player p : Bukkit.getOnlinePlayers()) l.add(p.getName());
+                        return l;
+                    }
                     if (a.length == 2) return null;
                     if (a.length == 3) return new ArrayList<>(trolls.keySet());
                     return List.of();
@@ -183,12 +215,12 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
 
     boolean flagged(Player p, String f) {
         Active a = active.get(p.getUniqueId());
-        return a != null && a.flags.contains(f);
+        return a != null && a.has(f);
     }
 
     void safeFall(Player p, long ticks) { safeFall.put(p.getUniqueId(), System.currentTimeMillis() + ticks * 50 + 4000); }
 
-    void keepOnDeath(Player p) { keepOnDeath.add(p.getUniqueId()); }
+    void keepOnDeath(Player p) { keepOnDeath.put(p.getUniqueId(), System.currentTimeMillis() + 10_000); }
 
     // ---------------------------------------------------------------- who may troll whom
 
@@ -226,6 +258,11 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
                 Msg.ok(p, off ? "Troll protection is <white>off</white>: anyone with /trolls can troll you now." : "Troll protection is <white>on</white>: only higher ranks can troll you.");
             }
             case "stop", "undo" -> {
+                if (a.length > 1 && a[1].equalsIgnoreCase("all")) {
+                    for (Player o : Bukkit.getOnlinePlayers()) stopAll(o);
+                    Msg.ok(s, "Stopped every troll on everyone and put everything back.");
+                    return;
+                }
                 Player t = a.length > 1 ? Bukkit.getPlayerExact(a[1]) : (s instanceof Player p ? p : null);
                 if (t == null) { Msg.error(s, "Who? /trolls stop <player>"); return; }
                 stopAll(t);
@@ -245,7 +282,7 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
 
     private void help(org.bukkit.command.CommandSender s) {
         Msg.send(s, "<gold><bold>Jace Trolls</bold> <gray>(" + trolls.size() + " trolls)");
-        for (String l : List.of("/trolls - pick a player and a troll", "/trolls <player> <troll|random> - troll them", "/trolls stop <player> - undo everything",
+        for (String l : List.of("/trolls - pick a player and a troll", "/trolls <player> <troll|random> - troll them", "/trolls stop <player|all> - undo everything",
                 "/trolls list - every troll", "/trolls protection on|off - off lets anyone troll you"))
             Msg.raw(s, "<dark_gray>- <white>" + l.replace(" - ", "</white> <gray>"));
     }
@@ -269,6 +306,10 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
     void stopAll(Player t) {
         Active a = active.remove(t.getUniqueId());
         if (a != null) a.stop();
+        restoreAttributes(t);
+        keepOnDeath.remove(t.getUniqueId());
+        removeTagged(t);
+        clearTrollEffects(t);
         t.resetTitle();
         t.resetPlayerTime();
         t.resetPlayerWeather();
@@ -395,6 +436,9 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onJoin(PlayerJoinEvent e) {
         Player p = e.getPlayer();
+        // Leftovers from the old version, or from a server crash in the middle of a troll.
+        repairAttributes(p);
+        removeTagged(p);
         Bukkit.getScheduler().runTaskLater(this, () -> {
             if (p.isOnline()) Msg.raw(p, "<dark_gray>[<light_purple>Trolls</light_purple>]</dark_gray> <gray>Heads up: staff may troll you for fun! Nothing you own is ever lost.");
         }, 60L);
@@ -415,7 +459,9 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onDeath(PlayerDeathEvent e) {
-        if (!keepOnDeath.remove(e.getEntity().getUniqueId())) return;
+        e.getDrops().removeIf(it -> it != null && it.hasItemMeta() && it.getItemMeta().getPersistentDataContainer().has(key));
+        Long until = keepOnDeath.remove(e.getEntity().getUniqueId());
+        if (until == null || until < System.currentTimeMillis()) return;
         e.setKeepInventory(true);
         e.getDrops().clear();
         e.setKeepLevel(true);
@@ -425,11 +471,20 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onMove(PlayerMoveEvent e) {
         Player p = e.getPlayer();
-        if (flagged(p, "freeze") && e.hasChangedPosition()) {
-            Location to = e.getFrom().clone();
-            to.setYaw(e.getTo().getYaw());
-            to.setPitch(e.getTo().getPitch());
-            e.setTo(to);
+        Active a = active.get(p.getUniqueId());
+        if (a != null && a.has("freeze") && e.hasChangedPosition()) {
+            // Their speed and jump are 0, so they can't walk away. Only snap them back when something
+            // else moved them (knockback, water, flying), and at most every half second: snapping back
+            // on every step makes their game send a flood of packets and get kicked for it.
+            if (a.anchor == null || !a.anchor.getWorld().equals(e.getTo().getWorld())) a.anchor = e.getFrom().clone();
+            int now = Bukkit.getCurrentTick();
+            if (e.getTo().distanceSquared(a.anchor) > 1.0 && now - a.lastSnap >= 10) {
+                a.lastSnap = now;
+                Location to = a.anchor.clone();
+                to.setYaw(e.getTo().getYaw());
+                to.setPitch(e.getTo().getPitch());
+                e.setTo(to);
+            }
         } else if (flagged(p, "reverse") && e.hasChangedPosition() && p.isOnGround()) {
             Vector d = e.getTo().toVector().subtract(e.getFrom().toVector()).setY(0);
             if (d.lengthSquared() > 0.001) p.setVelocity(d.multiply(-2.5).setY(0.05));
@@ -445,6 +500,42 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
     public void onDropTroll(PlayerDropItemEvent e) {
         ItemStack it = e.getItemDrop().getItemStack();
         if (it.hasItemMeta() && it.getItemMeta().getPersistentDataContainer().has(key)) e.getItemDrop().remove();
+    }
+
+    // ---- troll items (fake diamonds, junk, Excalibur, the pumpkin) never leave the player, so they always go away
+
+    boolean tagged(ItemStack it) { return it != null && it.hasItemMeta() && it.getItemMeta().getPersistentDataContainer().has(key); }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onPlaceTroll(BlockPlaceEvent e) {
+        if (tagged(e.getItemInHand())) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onClickTroll(InventoryClickEvent e) {
+        if (e.getView().getTopInventory().getType() == InventoryType.CRAFTING) return;   // their own inventory
+        ItemStack hot = e.getHotbarButton() >= 0 ? e.getWhoClicked().getInventory().getItem(e.getHotbarButton()) : null;
+        if (tagged(e.getCurrentItem()) || tagged(e.getCursor()) || tagged(hot)) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onDragTroll(InventoryDragEvent e) {
+        if (e.getView().getTopInventory().getType() != InventoryType.CRAFTING && tagged(e.getOldCursor())) e.setCancelled(true);
+    }
+
+    @EventHandler
+    public void onCraftTroll(PrepareItemCraftEvent e) {
+        for (ItemStack it : e.getInventory().getMatrix()) if (tagged(it)) { e.getInventory().setResult(null); return; }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onGiveTroll(PlayerInteractEntityEvent e) {
+        if (tagged(e.getPlayer().getInventory().getItem(e.getHand()))) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onStandTroll(PlayerArmorStandManipulateEvent e) {
+        if (tagged(e.getPlayerItem())) e.setCancelled(true);
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -494,12 +585,83 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
 
     // ---------------------------------------------------------------- helpers for the trolls
 
+    /** A player's normal value for the attributes the trolls change. */
+    static final Map<Attribute, Double> NORMAL = new HashMap<>();
+    /** Values only a troll sets. A player stuck on one of these gets fixed when they join or on /trolls stop. */
+    static final Map<Attribute, double[]> TROLL_VALUES = new HashMap<>();
+    static {
+        NORMAL.put(Attribute.SCALE, 1.0);
+        NORMAL.put(Attribute.GRAVITY, 0.08);
+        NORMAL.put(Attribute.JUMP_STRENGTH, 0.41999998688697815);
+        NORMAL.put(Attribute.MOVEMENT_SPEED, 0.10000000149011612);
+        TROLL_VALUES.put(Attribute.SCALE, new double[]{0.25, 3.0});
+        TROLL_VALUES.put(Attribute.GRAVITY, new double[]{0.012, 0.25});
+        TROLL_VALUES.put(Attribute.JUMP_STRENGTH, new double[]{0, 1.6});
+        TROLL_VALUES.put(Attribute.MOVEMENT_SPEED, new double[]{0, 0.05, 0.6});
+    }
+
+    static boolean trollValue(Attribute at, double v) {
+        double[] vals = TROLL_VALUES.get(at);
+        if (vals != null) for (double x : vals) if (Math.abs(x - v) < 1e-6) return true;
+        return false;
+    }
+
+    /**
+     * Changes an attribute for a while. The real value is remembered by the first troll only, and it's
+     * put back when the last troll on that attribute ends. (Before, a second troll remembered the first
+     * troll's value as "normal" and put it back at the end, so people stayed tiny, slow or floaty.)
+     */
     static void attr(Active a, Player p, Attribute at, double value, long ticks) {
+        JaceTrolls pl = a.plugin();
         AttributeInstance i = p.getAttribute(at);
         if (i == null) return;
-        double old = i.getBaseValue();
+        double[] real = pl.realAttr.computeIfAbsent(p.getUniqueId(), u -> new HashMap<>())
+                .computeIfAbsent(at, x -> new double[]{trollValue(at, i.getBaseValue()) ? NORMAL.getOrDefault(at, i.getBaseValue()) : i.getBaseValue(), 0});
+        real[1]++;
         i.setBaseValue(value);
-        a.undoAfter(ticks, () -> { AttributeInstance j = p.getAttribute(at); if (j != null) j.setBaseValue(old); });
+        a.undoAfter(ticks, () -> pl.releaseAttr(p, at));
+    }
+
+    void releaseAttr(Player p, Attribute at) {
+        Map<Attribute, double[]> m = realAttr.get(p.getUniqueId());
+        double[] real = m == null ? null : m.get(at);
+        if (real == null) return;
+        if (--real[1] > 0) return;   // another troll still uses it
+        m.remove(at);
+        if (m.isEmpty()) realAttr.remove(p.getUniqueId());
+        AttributeInstance j = p.getAttribute(at);
+        if (j != null) j.setBaseValue(real[0]);
+    }
+
+    /** Puts every attribute a troll changed back to the real value, then fixes anything still on a troll value. */
+    void restoreAttributes(Player p) {
+        Map<Attribute, double[]> m = realAttr.remove(p.getUniqueId());
+        if (m != null) for (Map.Entry<Attribute, double[]> en : m.entrySet()) {
+            AttributeInstance j = p.getAttribute(en.getKey());
+            if (j != null) j.setBaseValue(en.getValue()[0]);
+        }
+        repairAttributes(p);
+    }
+
+    /** Anyone left on a value only a troll sets (and with no troll running) goes back to normal. */
+    void repairAttributes(Player p) {
+        if (realAttr.containsKey(p.getUniqueId())) return;
+        for (Map.Entry<Attribute, Double> en : NORMAL.entrySet()) {
+            AttributeInstance j = p.getAttribute(en.getKey());
+            if (j != null && trollValue(en.getKey(), j.getBaseValue())) {
+                j.setBaseValue(en.getValue());
+                getLogger().info("Put " + p.getName() + "'s " + en.getKey().getKey().getKey() + " back to normal (a troll had left it changed).");
+            }
+        }
+    }
+
+    static final Set<PotionEffectType> TROLL_EFFECTS = Set.of(PotionEffectType.NAUSEA, PotionEffectType.SLOWNESS, PotionEffectType.DARKNESS,
+            PotionEffectType.BLINDNESS, PotionEffectType.GLOWING, PotionEffectType.LEVITATION, PotionEffectType.SLOW_FALLING);
+
+    /** Removes effects a troll gave: those have no icon and no particles, unlike potions and beacons. */
+    static void clearTrollEffects(Player p) {
+        for (PotionEffect pe : new ArrayList<>(p.getActivePotionEffects()))
+            if (TROLL_EFFECTS.contains(pe.getType()) && !pe.hasIcon() && !pe.hasParticles()) p.removePotionEffect(pe.getType());
     }
 
     static void effect(Player p, PotionEffectType t, int seconds, int level) {

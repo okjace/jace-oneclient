@@ -41,6 +41,14 @@ import static com.jace.trolls.JaceTrolls.title;
 final class TrollList {
     private TrollList() {}
 
+    /** Can't walk or jump for a while. Speed and jump go to 0 instead of snapping them back on every step. */
+    static void freeze(JaceTrolls.Active a, Player p, long ticks) {
+        a.flag("freeze", ticks);
+        a.anchor = p.getLocation();
+        attr(a, p, Attribute.MOVEMENT_SPEED, 0, ticks);
+        attr(a, p, Attribute.JUMP_STRENGTH, 0, ticks);
+    }
+
     static void addAll(JaceTrolls t) {
         ThreadLocalRandom r = ThreadLocalRandom.current();
 
@@ -51,9 +59,10 @@ final class TrollList {
             sound(p, Sound.ENTITY_FIREWORK_ROCKET_LAUNCH, 0.8f);
         });
         t.add("spin", "Spin", Kind.MOVE, Material.COMPASS, "Spins them around for 5 seconds", (a, p) ->
-                a.repeat(1, 100, n -> { Location l = p.getLocation(); l.setYaw(l.getYaw() + 25); p.setRotation(l.getYaw(), l.getPitch()); }));
+                // Every 2 ticks, not every tick: each turn makes their game answer with a packet.
+                a.repeat(2, 50, n -> { Location l = p.getLocation(); l.setYaw(l.getYaw() + 50); p.setRotation(l.getYaw(), l.getPitch()); }));
         t.add("freeze", "Freeze", Kind.MOVE, Material.ICE, "They can't move for 10 seconds", (a, p) -> {
-            a.flag("freeze", 200);
+            freeze(a, p, 200);
             p.sendActionBar(Msg.parse("<aqua>You're frozen solid!"));
             particle(p, Particle.SNOWFLAKE, 40);
         });
@@ -127,7 +136,7 @@ final class TrollList {
         t.add("firering", "Ring of Fire", Kind.SCARE, Material.FIRE_CHARGE, "Fire around them only they can see", (a, p) ->
                 JaceTrolls.fakeBlocks(a, p, JaceTrolls.ring(p.getLocation(), 2, 1), Material.FIRE.createBlockData(), 200));
         t.add("cage", "Glass Cage", Kind.SCARE, Material.GLASS, "A glass box around them (only they see it)", (a, p) -> {
-            a.flag("freeze", 160);
+            freeze(a, p, 160);
             JaceTrolls.fakeBlocks(a, p, JaceTrolls.ring(p.getLocation(), 1, 3), Material.GLASS.createBlockData(), 160);
         });
         t.add("diamonds", "Fake Diamonds", Kind.SCARE, Material.DIAMOND_ORE, "The ground around them looks like diamonds", (a, p) -> {
@@ -178,6 +187,7 @@ final class TrollList {
         t.add("credits", "Credits", Kind.SCREEN, Material.END_PORTAL_FRAME, "Plays the end credits for them", (a, p) -> p.showWinScreen());
         t.add("crash", "Fake Crash", Kind.SCREEN, Material.REDSTONE_BLOCK, "Looks like their game is crashing", (a, p) -> {
             effect(p, PotionEffectType.BLINDNESS, 4, 0);
+            a.undoAfter(80, () -> p.removePotionEffect(PotionEffectType.BLINDNESS));
             p.showTitle(title("<dark_red><bold>java.lang.OutOfMemoryError", "<gray>Saving world... please wait"));
             a.repeat(5, 8, n -> sound(p, Sound.BLOCK_NOTE_BLOCK_BASS, 0.5f + n * 0.1f));
         });
@@ -205,9 +215,16 @@ final class TrollList {
             sound(p, Sound.BLOCK_ANVIL_LAND, 0.6f);
         });
         t.add("pumpkin", "Pumpkin Head", Kind.SCREEN, Material.CARVED_PUMPKIN, "A pumpkin on their head for 30 seconds", (a, p) -> {
-            ItemStack old = p.getInventory().getHelmet();
+            ItemStack worn = p.getInventory().getHelmet();
+            // Already wearing a troll pumpkin: don't remember that as their real helmet.
+            ItemStack old = t.tagged(worn) ? null : worn;
             p.getInventory().setHelmet(t.tagged(new ItemStack(Material.CARVED_PUMPKIN), "<gold>Troll Pumpkin"));
-            a.undoAfter(600, () -> { t.removeTagged(p); p.getInventory().setHelmet(old); });
+            a.undoAfter(600, () -> {
+                ItemStack now = p.getInventory().getHelmet();
+                if (now == null || now.getType().isAir() || t.tagged(now)) p.getInventory().setHelmet(old);
+                else if (old != null) for (ItemStack left : p.getInventory().addItem(old).values()) p.getWorld().dropItem(p.getLocation(), left);
+                t.removeTagged(p);
+            });
         });
 
         // ------------------------------------------------------------ inventory & items

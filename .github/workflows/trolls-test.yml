@@ -1,0 +1,108 @@
+# Tests Jace Trolls on a real Purpur 26.3 server, without running Minecraft. A stand-in player
+# (mods/jace-trolls/test/fake_player.py) joins and keeps walking; a test plugin runs trolls on them
+# the way an admin would (overlapping, twice in a row, /trolls stop, Freeze) and checks that each
+# one ends. "before" runs Jace's original code, "after" the fixed code, so the two can be compared.
+name: Jace Trolls test
+
+on:
+  push:
+    branches: ["claude/project-thread-elayyq"]
+    paths: [".github/workflows/trolls-test.yml", "mods/jace-trolls/**"]
+  workflow_dispatch:
+
+jobs:
+  trolls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [after, before]
+    env:
+      MC: "26.3"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Use Jace's original code
+        if: matrix.variant == 'before'
+        run: git checkout 9fad320 -- mods/jace-trolls/src
+      - uses: actions/setup-java@v5
+        with:
+          java-version: "25"
+          distribution: microsoft
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: current
+      - name: Build Jace Trolls and the test plugin
+        timeout-minutes: 8
+        run: |
+          gradle -p mods/jace-trolls build --no-daemon
+          gradle -p mods/jace-trolls/test/plugin build --no-daemon
+          ls -l mods/jace-trolls/build/libs mods/jace-trolls/test/plugin/build/libs
+      - name: The server and the vanilla packet list
+        timeout-minutes: 6
+        run: |
+          mkdir -p /tmp/srv/plugins /tmp/gen && cd /tmp/srv
+          if curl -sfL "https://api.purpurmc.org/v2/purpur/$MC/latest/download" -o server.jar && unzip -tq server.jar > /dev/null; then
+            echo "Using Purpur $MC"
+          else
+            echo "Purpur $MC isn't downloadable here, using Paper $MC (Purpur is built on it)"
+            build=$(curl -sf https://fill.papermc.io/v3/projects/paper/versions/$MC/builds | jq -c '.[0]')
+            curl -sfL "$(echo "$build" | jq -r '.downloads["server:default"].url')" -o server.jar
+            echo "$(echo "$build" | jq -r '.downloads["server:default"].checksums.sha256')  server.jar" | sha256sum -c
+          fi
+          meta=$(curl -sf https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r --arg v "$MC" '.versions[] | select(.id==$v) | .url')
+          srv=$(curl -sf "$meta" | jq -c .downloads.server)
+          curl -sfL "$(echo "$srv" | jq -r .url)" -o /tmp/gen/vanilla.jar
+          echo "$(echo "$srv" | jq -r .sha1)  /tmp/gen/vanilla.jar" | sha1sum -c
+          echo "PROTOCOL=$(unzip -p /tmp/gen/vanilla.jar version.json | jq .protocol_version)" >> $GITHUB_ENV
+          cd /tmp/gen && java -DbundlerMainClass=net.minecraft.data.Main -jar vanilla.jar --reports --output /tmp/gen/out > /dev/null
+          ls -l /tmp/gen/out/reports/packets.json
+      - name: Set up the server
+        run: |
+          cd /tmp/srv
+          cp $GITHUB_WORKSPACE/mods/jace-trolls/libs/*.jar plugins/
+          cp $GITHUB_WORKSPACE/mods/jace-trolls/build/libs/JaceTrolls-*.jar plugins/
+          cp $GITHUB_WORKSPACE/mods/jace-trolls/test/plugin/build/libs/*.jar plugins/
+          ls -l plugins
+          echo "eula=true" > eula.txt
+          cat > server.properties <<EOF
+          online-mode=false
+          server-port=25565
+          level-type=minecraft\:flat
+          generate-structures=false
+          view-distance=3
+          simulation-distance=3
+          allow-flight=true
+          spawn-protection=0
+          white-list=false
+          enforce-whitelist=false
+          EOF
+      - name: Start the server
+        timeout-minutes: 5
+        run: |
+          cd /tmp/srv && (java -Xmx2G -jar server.jar --nogui > /tmp/server.log 2>&1 &)
+          for i in $(seq 1 140); do grep -q 'Done (' /tmp/server.log && break; sleep 2; done
+          grep -i 'jacetrolls\|jacecore\|jaceworlds' /tmp/server.log | head -40 || true
+          grep -q 'Done (' /tmp/server.log
+      - name: Join with the stand-in player and run the trolls
+        timeout-minutes: 4
+        run: |
+          python3 mods/jace-trolls/test/fake_player.py --packets /tmp/gen/out/reports/packets.json \
+            --protocol $PROTOCOL --seconds 80 --out /tmp/packets.json | tee /tmp/player.log || true
+      - name: Results
+        if: always()
+        run: |
+          echo "== ${{ matrix.variant }} =="
+          grep 'TROLLTEST' /tmp/server.log || echo "no test lines"
+          grep -i 'kick\|too many packets\|exception\|error\|JaceTrolls\]' /tmp/server.log | grep -v TROLLTEST | tail -60 || true
+          mkdir -p /tmp/out && cp /tmp/server.log /tmp/player.log /tmp/packets.json /tmp/out/ 2>/dev/null || true
+          cp mods/jace-trolls/build/libs/JaceTrolls-*.jar /tmp/out/ 2>/dev/null || true
+          # The fixed code has to pass every check; the original code is expected to fail some.
+          if [ "${{ matrix.variant }}" = after ]; then grep -q 'TROLLTEST DONE [0-9]* passed, 0 failed' /tmp/server.log; fi
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: trolls-test-${{ matrix.variant }}
+          path: /tmp/out
