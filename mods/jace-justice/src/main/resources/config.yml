@@ -1,4 +1,4 @@
-# Jace Justice: jail, warns, appeals, /restart and /stop for games, and the danger commands.
+# Jace Justice: bans, mutes, jail, warns, appeals, /restart and /stop for games, and the danger commands.
 
 jail:
   # The jail is its own world, made for you the first time (a room with a coal mine in it).
@@ -28,9 +28,9 @@ appeals:
   accept-commands:
     ban: []
     mute: []
-  # Banned players see a code on their kick screen. With the web panel on (web-editor.port in Jace Core)
-  # they type it on the server's website at /appeal. Without it, this line is shown instead.
-  no-website-text: "To appeal, ask a staff member and give them this code."
+  # Banned players see a code on their join screen. With the web panel on (web-editor.port in Jace Core)
+  # they type it on the server's website at /appeal. Without it, they give the code to staff
+  # (see messages.appeal-no-web).
 
 commands:
   # What players typing these get. The console keeps the normal stop and restart, so the panel's
@@ -45,3 +45,49 @@ danger:
   countdown-seconds: 5
   restart-message: "The server is restarting. Rejoin in a minute!"
   stop-message: "The server is stopping for now."
+
+punish:
+  # The reasons to click in the menus (/punish, or /ban, /mute, /jail, /warn with no reason).
+  # Staff can always type their own reason too.
+  reasons:
+    ban: [Hacking, Griefing, Being toxic, Bad name or skin, Getting around a ban]
+    mute: [Spamming, Being toxic, Swearing, Advertising]
+    jail: [Griefing, Breaking the rules, Being toxic]
+    warn: [Spamming, Being toxic, Breaking the rules, Swearing]
+    unban: [Appeal accepted, The ban was a mistake, Time served]
+    unmute: [Appeal accepted, The mute was a mistake]
+  # Commands a muted player can't use either.
+  muted-blocked-commands: [msg, tell, w, r, reply, whisper, m, me, say]
+
+# How ban, mute, jail and warn messages look. Use MiniMessage colors.
+# {player}, {punishment}, {reason}, {expires}, {appeal}, {by}, {coal}, {link}, {code} and {command} are filled in.
+messages:
+  # Times on messages are shown in this time zone.
+  time-zone: America/New_York
+  title: "<red><b>Jace Server -- {punishment}</b></red>"
+  names:
+    ban: Banned
+    mute: Muted
+    jail: Jailed
+    warn: Warning
+    unban: Unbanned
+    unmute: Unmuted
+  hello:
+    ban-join: "<gray>Hello <white>{player}</white>, your join request has been denied because you are <red>banned</red>.</gray>"
+    ban-kick: "<gray>Hello <white>{player}</white>, you have been removed from the server because you are <red>banned</red>.</gray>"
+    mute: "<gray>Hello <white>{player}</white>, you can't chat because you are <red>muted</red>.</gray>"
+    jail: "<gray>Hello <white>{player}</white>, you have been sent to <red>jail</red>. Mine <white>{coal}</white> coal to get out.</gray>"
+    warn: "<gray>Hello <white>{player}</white>, you have been <gold>warned</gold> by <white>{by}</white>.</gray>"
+    unban: "<gray>Welcome back <white>{player}</white>, you have been <green>unbanned</green> by <white>{by}</white>.</gray>"
+    unmute: "<gray>Hello <white>{player}</white>, you have been <green>unmuted</green> by <white>{by}</white>.</gray>"
+  # The appeal line. {appeal} is one of the three below.
+  appeal: "<gray>{appeal}</gray>"
+  appeal-web: "You can appeal at <white><u>{link}</u></white> with the code <yellow><b>{code}</b></yellow>"
+  appeal-no-web: "You can appeal by giving a staff member this code: <yellow><b>{code}</b></yellow>"
+  # {command} can be clicked to start typing it.
+  appeal-game: "You can appeal at {command}"
+  reason: "<gray>Your reason is: <white>{reason}</white></gray>"
+  reason-lifted: "<gray>The reason is: <white>{reason}</white></gray>"
+  expires: "<gray>This will expire <white>{expires}</white></gray>"
+  never: "never"
+  no-reason: "no reason given"

@@ -83,6 +83,8 @@ jobs:
           python3 mods/jace-justice/test/fake_player.py --packets /tmp/gen/out/reports/packets.json \
             --protocol $PROTOCOL --seconds 180 | tee /tmp/player1.log || true
           grep 'JUSTEST' /tmp/server.log || true
+          grep 'disconnected by the server' /tmp/player1.log | tail -1
+          grep 'disconnected by the server' /tmp/player1.log | grep -q 'removed from the server because you are '
       - name: 2. Banned, appeal on the website
         timeout-minutes: 3
         run: |
@@ -91,12 +93,15 @@ jobs:
           kick=$(grep 'disconnected by the server' /tmp/player2.log | tail -1)
           echo "Kick screen: $kick"
           echo "$kick" | grep -q '/appeal'
+          for want in 'Jace Server -- ' 'Banned' 'your join request has been denied because you are ' 'Your reason is: ' 'Hacking' 'This will expire ' 'never' 'You can appeal at '; do
+            echo "$kick" | grep -qF "$want" || { echo "kick screen is missing: $want"; exit 1; }
+          done
           code=$(echo "$kick" | grep -oE '[A-HJ-NP-Z2-9]{8}' | tail -1)
           echo "Code: $code"
           curl -sS http://127.0.0.1:8123/appeal | head -c 400; echo
           curl -sS -X POST --data-urlencode "code=$code" --data-urlencode "message=I was not hacking, please" http://127.0.0.1:8123/appeal | tee /tmp/appeal.html
           grep -q 'Appeal sent' /tmp/appeal.html
-          for i in $(seq 1 20); do grep -q 'JUSTEST STAGE unbanned' /tmp/server.log && break; sleep 1; done
+          for i in $(seq 1 45); do grep -q 'JUSTEST STAGE unbanned' /tmp/server.log && break; sleep 1; done
           grep -q 'JUSTEST STAGE unbanned' /tmp/server.log
       - name: 3. Back in, offline jail, /dangerstop
         timeout-minutes: 3

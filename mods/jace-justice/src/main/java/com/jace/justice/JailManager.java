@@ -52,6 +52,8 @@ final class JailManager implements Listener {
     private final JaceJustice plugin;
     private final NamespacedKey toolKey;
     private final Set<UUID> moving = new HashSet<>();
+    /** Players Jace Justice put in the jail (staff who walk in on their own aren't sent out). */
+    private final Set<UUID> inmates = new HashSet<>();
     private World world;
 
     JailManager(JaceJustice plugin) {
@@ -141,6 +143,11 @@ final class JailManager implements Listener {
     // ---- jailing ----------------------------------------------------------------------------
 
     void jail(UUID id, String name, int coal, String reason, String by) {
+        jail(id, name, coal, reason, by, 0);
+    }
+
+    /** until: when they're let out even without the coal (0 = only by mining). */
+    void jail(UUID id, String name, int coal, String reason, String by, long until) {
         Store.Jail j = plugin.store().jails.get(id);
         if (j == null) {
             j = new Store.Jail();
@@ -148,16 +155,14 @@ final class JailManager implements Listener {
             j.since = System.currentTimeMillis();
             plugin.store().jails.put(id, j);
         }
-        j.name = name; j.needed = coal; j.mined = 0; j.reason = reason == null ? "" : reason; j.by = by;
+        j.name = name; j.needed = coal; j.mined = 0; j.reason = reason == null ? "" : reason; j.by = by; j.until = until;
         plugin.store().save();
         Player p = plugin.online(id);
         if (p != null) {
             p.showTitle(Title.title(Msg.MM.deserialize("<red>You're in jail"),
                     Msg.MM.deserialize("<gray>Mine <white>" + coal + "</white> coal to get out"),
                     Title.Times.times(Duration.ofMillis(300), Duration.ofSeconds(4), Duration.ofMillis(800))));
-            Msg.send(p, "<red>You were jailed by <white><by></white>" + (j.reason.isEmpty() ? "." : " for: <white><r></white>"),
-                    Msg.p("by", by), Msg.p("r", j.reason));
-            Msg.send(p, "<gray>Mine <white>" + coal + "</white> coal ore with your pickaxe to get out. Think it's unfair? <white>/appeal</white>");
+            p.sendMessage(plugin.notices().jail(j, p.getName()));
             send(p);
         }
     }
@@ -202,6 +207,7 @@ final class JailManager implements Listener {
 
     private void arrive(Player p) {
         if (!p.isOnline() || !isJail(p.getWorld()) || !jailed(p)) return;
+        inmates.add(p.getUniqueId());
         p.setGameMode(GameMode.SURVIVAL);
         p.setAllowFlight(false);
         p.setFlying(false);
@@ -213,6 +219,7 @@ final class JailManager implements Listener {
     }
 
     private void toLobby(Player p) {
+        inmates.remove(p.getUniqueId());
         moving.add(p.getUniqueId());
         if (isJail(p.getWorld())) p.getInventory().clear();
         JaceWorlds.get().toLobby(p);
@@ -236,12 +243,16 @@ final class JailManager implements Listener {
         boolean in = isJail(p.getWorld());
         if (jailed(p)) {
             if (!in) send(p);
-        } else if (in && !p.hasPermission("jacejustice.admin")) {
+        } else if (in && (inmates.contains(p.getUniqueId()) || !p.hasPermission("jacejustice.admin"))) {
             toLobby(p);
         }
     }
 
     void tick() {
+        long now = System.currentTimeMillis();
+        for (Store.Jail j : new java.util.ArrayList<>(plugin.store().jails.values())) {
+            if (j.until > 0 && j.until <= now) release(j.id, "your jail time is up");
+        }
         for (Player p : Bukkit.getOnlinePlayers()) {
             check(p);
             Store.Jail j = of(p);
@@ -255,6 +266,7 @@ final class JailManager implements Listener {
 
     void status(CommandSender s, Store.Jail j) {
         Msg.send(s, "<white><n></white> has mined <white>" + j.mined + "</white> of <white>" + j.needed + "</white> coal."
+                + (j.until > 0 ? " <gray>Out in <white>" + Msg.formatDuration(Math.max(1000, j.until - System.currentTimeMillis())) + "</white> anyway.</gray>" : "")
                 + (j.reason.isEmpty() ? "" : " <gray>Reason: <white><r></white></gray>"), Msg.p("n", j.name), Msg.p("r", j.reason));
     }
 
@@ -368,6 +380,7 @@ final class JailManager implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent e) {
         moving.remove(e.getPlayer().getUniqueId());
+        inmates.remove(e.getPlayer().getUniqueId());
         plugin.store().save();
     }
 

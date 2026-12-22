@@ -18,12 +18,25 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryAction;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.inventory.InventoryView;
+import org.bukkit.inventory.ItemStack;
+import io.papermc.paper.event.player.AsyncChatEvent;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.UUID;
@@ -230,16 +243,246 @@ public final class JusticeTest extends JavaPlugin implements Listener {
             check("the nick is still jailed for next time", JusticeApi.jailed(fake));
             JusticeApi.release(fake, "test over");
             JaceCore.get().data().get(p).muteUntil = 0;
-            stage("banned");
-            ProfileBanList bans = Bukkit.getBanList(BanListType.PROFILE);
-            bans.addBan((org.bukkit.profile.PlayerProfile) p.getPlayerProfile(), "Hacking", (java.util.Date) null, "Test");
-            p.kick(Component.text("You are banned from this server."));
         });
+        punishSteps(p);
+        step(2, () -> {
+            stage("banned");
+            cmd("ban JaceTester Hacking");
+        });
+    }
+
+    // ---- bans, mutes, times, menus ----------------------------------------------------------------
+
+    final UUID victim = UUID.randomUUID();
+    final List<String> chats = Collections.synchronizedList(new ArrayList<>());
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onChat(AsyncChatEvent e) {
+        chats.add(PlainTextComponentSerializer.plainText().serialize(e.message()));
+    }
+
+    long ban(UUID id) { return data().getLong("bans." + id + ".until", -1); }
+    boolean hasBan(UUID id) { return data().isConfigurationSection("bans." + id); }
+    boolean listed(UUID id) {
+        return Bukkit.getBanList(BanListType.PROFILE).isBanned((org.bukkit.profile.PlayerProfile) Bukkit.createProfile(id, "Victim"));
+    }
+    java.util.Date listedUntil(UUID id) {
+        org.bukkit.BanEntry<?> e = Bukkit.getBanList(BanListType.PROFILE).getBanEntry((org.bukkit.profile.PlayerProfile) Bukkit.createProfile(id, "Victim"));
+        return e == null ? null : e.getExpiration();
+    }
+    static boolean about(long at, long want) { return Math.abs(at - want) < 60_000; }
+    static long now() { return System.currentTimeMillis(); }
+    static String plain(Component c) { return PlainTextComponentSerializer.plainText().serialize(c); }
+
+    String menuTitle(Player p) {
+        return p.getOpenInventory().getTopInventory().getHolder() == null ? "(no menu)" : plain(p.getOpenInventory().title());
+    }
+
+    void click(Player p, int slot) {
+        InventoryView v = p.getOpenInventory();
+        Bukkit.getPluginManager().callEvent(new InventoryClickEvent(v, InventoryType.SlotType.CONTAINER, slot, ClickType.LEFT, InventoryAction.PICKUP_ALL));
+    }
+
+    Material at(Player p, int slot) {
+        ItemStack it = p.getOpenInventory().getTopInventory().getItem(slot);
+        return it == null ? Material.AIR : it.getType();
+    }
+
+    Object field(Object o, String name) throws Exception {
+        Field f = o.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(o);
+    }
+
+    Object call(Object o, String name, Class<?>[] types, Object... args) throws Exception {
+        Method m = o.getClass().getDeclaredMethod(name, types);
+        m.setAccessible(true);
+        return m.invoke(o, args);
+    }
+
+    interface Risky { void run() throws Exception; }
+    Runnable r(Risky x) {
+        return () -> { try { x.run(); } catch (Exception e) { throw new RuntimeException(e); } };
+    }
+
+    void punishSteps(Player p) {
+        UUID id = p.getUniqueId();
+        step(1, () -> {
+            PlayerData vd = JaceCore.get().data().get(victim);
+            vd.name = "Victim";
+            vd.changed();
+            JaceCore.get().data().save(vd);
+            cmd("ban Victim 2d Hacking stuff");
+        });
+        step(1, () -> {
+            check("/ban with a time saves it (" + (ban(victim) - now()) + " ms left)", about(ban(victim), now() + 2 * 86_400_000L));
+            java.util.Date d = listedUntil(victim);
+            check("/ban with a time is in the server's ban list with an end (" + d + ")", d != null && about(d.getTime(), now() + 2 * 86_400_000L));
+            check("ban reason saved", "Hacking stuff".equals(data().getString("bans." + victim + ".reason")));
+            cmd("unban Victim 2s Appeal okay");
+        });
+        step(1, () -> {
+            check("a timed /unban waits (" + data().getConfigurationSection("later-unbans") + ")", listed(victim) && data().isConfigurationSection("later-unbans.ban_" + victim));
+        });
+        step(13, () -> {
+            check("the timed unban happens", !listed(victim) && !hasBan(victim));
+            check("the unban reason waits for when they join (" + data().getString("notes." + victim) + ")",
+                    String.valueOf(data().getString("notes." + victim)).endsWith("Appeal okay"));
+            cmd("ban Victim Being mean");
+        });
+        step(1, () -> {
+            check("/ban with no time is forever (" + ban(victim) + ", list end " + listedUntil(victim) + ")", ban(victim) == 0 && listed(victim) && listedUntil(victim) == null);
+            cmd("tempban Victim 1w Old habit");
+        });
+        step(1, () -> {
+            check("/tempban works like /ban with a time", about(ban(victim), now() + 7 * 86_400_000L));
+            cmd("unban Victim");
+        });
+        step(1, () -> {
+            check("/unban with no time unbans now", !listed(victim) && !hasBan(victim));
+            cmd("mute Victim 1h Spam");
+        });
+        step(1, () -> {
+            PlayerData vd = JaceCore.get().data().get(victim);
+            check("/mute with a time (" + (vd.muteUntil - now()) + " ms)", about(vd.muteUntil, now() + 3_600_000L) && "Spam".equals(vd.muteReason));
+            cmd("unmute Victim Sorry");
+        });
+        step(1, () -> {
+            check("/unmute", JaceCore.get().data().get(victim).muteUntil == 0);
+            cmd("mute Victim");
+        });
+        step(1, () -> {
+            check("/mute with no time is forever", JaceCore.get().data().get(victim).muteUntil < 0);
+            cmd("unmute Victim");
+            // menus: /ban Victim opens the time step
+            p.chat("/ban Victim");
+        });
+        step(1, () -> {
+            check("/ban <player> opens the time menu (" + menuTitle(p) + ")", menuTitle(p).contains("how long"));
+            click(p, 12); // 1 day
+        });
+        step(1, () -> {
+            check("then the reason menu (" + menuTitle(p) + ")", menuTitle(p).contains("why"));
+            click(p, 0); // Hacking
+        });
+        step(1, () -> {
+            check("then are you sure (" + menuTitle(p) + ")", menuTitle(p).contains("Are you sure you want to ban Victim"));
+            check("nothing is banned before yes", !hasBan(victim));
+            click(p, 15); // No
+        });
+        step(1, () -> {
+            check("No doesn't ban", !hasBan(victim));
+            p.chat("/ban Victim 3d Typed out");
+        });
+        step(1, () -> {
+            check("a typed /ban still asks are you sure (" + menuTitle(p) + ")", menuTitle(p).contains("Are you sure"));
+            click(p, 11); // Yes
+        });
+        step(1, () -> {
+            check("Yes bans for the picked time", about(ban(victim), now() + 3 * 86_400_000L) && "Typed out".equals(data().getString("bans." + victim + ".reason")));
+            p.chat("/mute Victim");
+        });
+        step(1, () -> {
+            check("/mute <player> opens the time menu", menuTitle(p).contains("how long"));
+            click(p, 22); // type a time
+        });
+        step(1, () -> {
+            p.chat("45m");
+        });
+        step(1, () -> {
+            check("typed time goes on to the reason menu (" + menuTitle(p) + ")", menuTitle(p).contains("why"));
+            click(p, 21); // type a reason
+        });
+        step(1, () -> p.chat("Typed reason here"));
+        step(1, () -> {
+            PlayerData vd = JaceCore.get().data().get(victim);
+            check("menu mute with typed time and reason (" + (vd.muteUntil - now()) + ", " + vd.muteReason + ")",
+                    about(vd.muteUntil, now() + 45 * 60_000L) && "Typed reason here".equals(vd.muteReason));
+            check("typed answers didn't go to chat (" + chats + ")", !chats.contains("45m") && !chats.contains("Typed reason here"));
+            p.chat("/punish Victim");
+        });
+        step(1, () -> {
+            check("/punish <player> menu (" + menuTitle(p) + ")", menuTitle(p).contains("Punish Victim"));
+            check("it shows Ban, Mute, Jail and Warn", at(p, 10) == Material.BARRIER && at(p, 12) == Material.PAPER && at(p, 14) == Material.IRON_BARS && at(p, 16) == Material.BELL);
+            check("and Unban and Unmute because they're banned and muted", at(p, 20) == Material.LIME_DYE && at(p, 22) == Material.LIME_DYE);
+            click(p, 20); // Unban
+        });
+        step(1, () -> {
+            check("Unban asks when (" + menuTitle(p) + ")", menuTitle(p).contains("when"));
+            click(p, 10); // Now
+        });
+        step(1, () -> click(p, 0)); // first unban reason
+        step(1, () -> {
+            check("menu unban (" + data().getString("notes." + victim) + ")", !hasBan(victim) && !listed(victim)
+                    && String.valueOf(data().getString("notes." + victim)).endsWith("Appeal accepted"));
+            p.chat("/punish");
+        });
+        step(1, () -> {
+            check("/punish opens the player list (" + menuTitle(p) + ")", menuTitle(p).contains("pick a player"));
+            p.closeInventory();
+            cmd("unmute Victim");
+            // a ban from somewhere else, shown like the template
+            Bukkit.getBanList(BanListType.PROFILE).addBan((org.bukkit.profile.PlayerProfile) Bukkit.createProfile(victim, "Victim"), "Old ban", (java.util.Date) null, "Console");
+        });
+        step(1, r(() -> {
+            Object punish = field(com.jace.justice.JaceJustice.get(), "punish");
+            Component c = (Component) call(punish, "listedBan", new Class<?>[]{UUID.class, String.class}, victim, "Victim");
+            String t = c == null ? "null" : plain(c);
+            getLogger().info("JUSTEST listed ban screen: " + t.replace("\n", " | "));
+            check("a ban from the server's own list is shown like the template", t.contains("Jace Server -- Banned") && t.contains("Hello Victim, your join request has been denied because you are banned.")
+                    && t.contains("You can appeal at") && t.contains("Your reason is: Old ban") && t.contains("This will expire never"));
+            // a ban appeal accepted lifts it
+            Object appeals = field(com.jace.justice.JaceJustice.get(), "appeals");
+            Object ap = call(appeals, "file", new Class<?>[]{org.bukkit.command.CommandSender.class, UUID.class, String.class, String.class, int.class, String.class},
+                    null, victim, "Victim", "ban", 0, "Please unban me");
+            int n = (int) field(ap, "number");
+            cmd("appeals accept " + n);
+        }));
+        step(1, () -> {
+            check("accepting a ban appeal lifts a ban from the server's list", !listed(victim));
+            cmd("mute JaceTester 10m Testing mute");
+            chats.clear();
+        });
+        step(1, () -> p.chat("hello while muted"));
+        step(1, () -> {
+            check("a muted player's chat doesn't go out (" + chats + ")", !chats.contains("hello while muted"));
+            cmd("unmute JaceTester");
+        });
+        step(1, () -> p.chat("hello after unmute"));
+        step(1, () -> {
+            check("after /unmute they can chat (" + chats + ")", chats.contains("hello after unmute"));
+            JusticeApi.setIdentity(pl -> pl.getUniqueId().equals(id) ? fake : null);
+            JusticeApi.refresh(p);
+            cmd("mute JaceTester 1h Nick mute");
+        });
+        step(1, () -> {
+            check("a mute while nicked is on the nick, not the account", JaceCore.get().data().get(p).muteUntil == 0 && data().isConfigurationSection("mutes." + fake));
+            chats.clear();
+            p.chat("nick talking");
+        });
+        step(1, () -> {
+            check("the nick can't chat", !chats.contains("nick talking"));
+            JusticeApi.setIdentity(null);
+            JusticeApi.refresh(p);
+            p.chat("real me talking");
+        });
+        step(1, () -> {
+            check("nick off: the real account can chat (" + chats + ")", chats.contains("real me talking"));
+            cmd("jail JaceTester 500 4s Timed jail");
+        });
+        step(3, () -> check("timed jail: in jail (" + where(p) + ")", where(p).equals("jace_jail")));
+        step(5, () -> {
+            check("timed jail lets them out when the time is up (" + where(p) + ")", !JusticeApi.jailed(id) && inLobby(p));
+            cmd("warn JaceTester 2s Short warn");
+        });
+        step(0.5, () -> check("timed warn counts", JusticeApi.warns(id) == 1));
+        step(3, () -> check("timed warn goes away", JusticeApi.warns(id) == 0));
     }
 
     void third(Player p) {
         step(3, () -> {
             check("unbanned player can join again", true);
+            check("the unban reason was shown when they joined", !data().contains("notes." + p.getUniqueId()));
             check("a jail given while offline sends them to jail on join (" + where(p) + ")", where(p).equals("jace_jail"));
             cmd("unjail JaceTester");
         });
@@ -261,23 +504,30 @@ public final class JusticeTest extends JavaPlugin implements Listener {
         return n;
     }
 
-    /** While banned: accept the ban appeal sent from the website, and jail them while they're offline. */
+    /** While banned: check the website appeal, unban them a few seconds later with a reason, and jail them while they're offline. */
     void poll() {
-        if (!stage.equals("banned")) return;
-        ConfigurationSection s = data().getConfigurationSection("appeals");
-        if (s == null) return;
-        for (String k : s.getKeys(false)) {
-            if (s.getString(k + ".type", "").equals("ban") && s.getString(k + ".status", "").equals("open")) {
-                check("ban appeal from the website (" + s.getString(k + ".message") + ")", s.getString(k + ".message", "").contains("not hacking"));
-                cmd("appeals accept " + k + " Welcome back");
-                ProfileBanList bans = Bukkit.getBanList(BanListType.PROFILE);
-                UUID id = UUID.fromString(s.getString(k + ".id"));
-                PlayerProfile prof = Bukkit.createProfile(id, "JaceTester");
-                check("accepting the ban appeal unbans them", !bans.isBanned((org.bukkit.profile.PlayerProfile) prof));
-                cmd("jail JaceTester 2 Offline jail");
-                stage("unbanned");
-                return;
+        if (stage.equals("banned")) {
+            ConfigurationSection s = data().getConfigurationSection("appeals");
+            if (s == null) return;
+            for (String k : s.getKeys(false)) {
+                if (s.getString(k + ".type", "").equals("ban") && s.getString(k + ".status", "").equals("open") && s.getString(k + ".name", "").equals("JaceTester")) {
+                    check("ban appeal from the website (" + s.getString(k + ".message") + ")", s.getString(k + ".message", "").contains("not hacking"));
+                    UUID id = UUID.fromString(s.getString(k + ".id"));
+                    tester = id;
+                    check("/ban of an online player bans them forever", ban(id) == 0);
+                    cmd("unban JaceTester 3s Your ban was a mistake");
+                    stage("waiting");
+                    return;
+                }
             }
+        } else if (stage.equals("waiting")) {
+            if (hasBan(tester)) return;
+            check("the timed unban lifted their ban", !Bukkit.getBanList(BanListType.PROFILE).isBanned((org.bukkit.profile.PlayerProfile) Bukkit.createProfile(tester, "JaceTester")));
+            check("the unban reason is waiting for them", String.valueOf(data().getString("notes." + tester)).endsWith("Your ban was a mistake"));
+            cmd("jail JaceTester 2 Offline jail");
+            stage("unbanned");
         }
     }
+
+    UUID tester;
 }

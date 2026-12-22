@@ -3,17 +3,13 @@ package com.jace.justice;
 import com.jace.core.JaceCore;
 import com.jace.core.Msg;
 import com.jace.core.commands.JCmd;
-import com.jace.core.data.PlayerData;
-import com.jace.core.web.Site;
 import com.jace.core.web.WebEditor;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.sun.net.httpserver.HttpExchange;
-import io.papermc.paper.ban.BanListType;
 import io.papermc.paper.event.connection.PlayerConnectionValidateLoginEvent;
 import io.papermc.paper.connection.PlayerLoginConnection;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
-import org.bukkit.ban.ProfileBanList;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -87,8 +83,8 @@ final class Appeals implements Listener {
         UUID id = JusticeApi.identity(p);
         Store.Jail j = store().jails.get(id);
         List<Store.Warn> warns = store().warnsOf(id);
-        PlayerData d = JaceCore.get().data().get(p);
-        boolean muted = d != null && d.isMuted();
+        Store.Punishment mute = plugin.punish().muteOf(id, p.getUniqueId());
+        boolean muted = mute != null;
         if (a.length == 0) {
             if (j == null && warns.isEmpty() && !muted) {
                 Msg.send(p, "<green>You have nothing to appeal.");
@@ -98,7 +94,7 @@ final class Appeals implements Listener {
             if (j != null) Msg.raw(p, " <click:suggest_command:'/appeal jail '><white>Jail</white> <gray>(mine " + Math.max(0, j.needed - j.mined)
                     + " more coal)</gray> <aqua>[Appeal]</aqua></click>");
             if (muted) Msg.raw(p, " <click:suggest_command:'/appeal mute '><white>Mute</white> <gray>(<r>)</gray> <aqua>[Appeal]</aqua></click>",
-                    Msg.p("r", d.muteReason == null ? "no reason given" : d.muteReason));
+                    Msg.p("r", plugin.notices().reasonText(mute.reason)));
             for (Store.Warn w : warns) Msg.raw(p, " <click:suggest_command:'/appeal warn " + w.number + " '><white>Warn #" + w.number
                     + "</white> <gray>(<r>)</gray> <aqua>[Appeal]</aqua></click>", Msg.p("r", w.reason));
             Msg.send(p, "<gray>Click one, then say why it should be lifted.");
@@ -200,12 +196,15 @@ final class Appeals implements Listener {
                 yield w == null ? "that warn was already taken back" : "warned by " + w.by + ": " + w.reason;
             }
             case "mute" -> {
-                PlayerData d = JaceCore.get().data().find(ap.id);
-                yield d == null || !d.isMuted() ? "no longer muted" : "muted" + (d.muteReason == null ? "" : " for " + d.muteReason);
+                Store.Punishment m = plugin.punish().muteOf(ap.id, ap.id);
+                yield m == null ? "no longer muted" : "muted by " + (m.by == null ? "staff" : m.by) + " for " + plugin.notices().reasonText(m.reason)
+                        + ", ends " + plugin.notices().expires(m.until);
             }
             case "ban" -> {
+                Store.Punishment b = store().bans.get(ap.id);
+                if (b != null) yield "banned by " + b.by + " for " + plugin.notices().reasonText(b.reason) + ", ends " + plugin.notices().expires(b.until);
                 Store.BanCode c = null;
-                for (Store.BanCode b : store().codes.values()) if (b.id.equals(ap.id)) c = b;
+                for (Store.BanCode bc : store().codes.values()) if (bc.id.equals(ap.id)) c = bc;
                 yield c == null || c.reason == null || c.reason.isEmpty() ? "banned" : c.reason;
             }
             default -> ap.type;
@@ -237,20 +236,9 @@ final class Appeals implements Listener {
                 if (w != null) store().warns.remove(w);
                 done = w != null ? "Warn #" + ap.ref + " taken back." : "That warn was already gone.";
             }
-            case "mute" -> {
-                PlayerData d = JaceCore.get().data().find(ap.id);
-                if (d != null && d.muteUntil != 0) {
-                    d.muteUntil = 0;
-                    d.muteReason = null;
-                    d.changed();
-                    JaceCore.get().data().save(d);
-                }
-                done = "Unmuted.";
-            }
-            case "ban" -> {
-                done = unban(ap.id, ap.name) ? "Unbanned." : "Not in the server's ban list (check your ban plugin).";
-                store().codes.values().removeIf(c -> c.id.equals(ap.id));
-            }
+            case "mute" -> done = plugin.punish().unmute(ap.id, ap.reviewer, "your appeal was accepted", false) ? "Unmuted." : "They weren't muted any more.";
+            case "ban" -> done = plugin.punish().unban(ap.id, ap.name, ap.reviewer, "your appeal was accepted", false)
+                    ? "Unbanned." : "Not banned with Jace Justice or the server's ban list (check your ban plugin).";
             default -> done = "";
         }
         for (String cmd : plugin.getConfig().getStringList("appeals.accept-commands." + ap.type)) {
@@ -258,21 +246,6 @@ final class Appeals implements Listener {
             Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd.replace("{player}", ap.name));
         }
         return done;
-    }
-
-    private boolean unban(UUID id, String name) {
-        boolean was = false;
-        try {
-            ProfileBanList list = Bukkit.getBanList(BanListType.PROFILE);
-            PlayerProfile profile = Bukkit.createProfile(id, name);
-            if (list.isBanned(profile)) {
-                list.pardon(profile);
-                was = true;
-            }
-        } catch (RuntimeException e) {
-            plugin.getLogger().warning("Couldn't unban " + name + ": " + e);
-        }
-        return was;
     }
 
     private void tellDecision(Player p, Store.Appeal ap) {
@@ -300,7 +273,7 @@ final class Appeals implements Listener {
 
     // ---- banned players: a code on the kick screen, typed on the website ------------------------
 
-    private String codeFor(UUID id, String name, String reason) {
+    String codeFor(UUID id, String name, String reason) {
         for (Store.BanCode c : store().codes.values()) {
             if (c.id.equals(id)) {
                 c.name = name;
@@ -317,20 +290,10 @@ final class Appeals implements Listener {
         return c.code;
     }
 
-    private Component appealLines(UUID id, String name, String reason) {
-        String code;
-        try {
-            code = Bukkit.isPrimaryThread() ? codeFor(id, name, reason)
-                    : Bukkit.getScheduler().callSyncMethod(plugin, () -> codeFor(id, name, reason)).get(5, TimeUnit.SECONDS);
-        } catch (Exception e) {
-            return Component.empty();
-        }
-        WebEditor web = JaceCore.get().webEditor();
-        String text = web != null && web.running()
-                ? "\n\n<gray>To appeal, go to <white><u>" + Site.shortUrl() + PATH + "</u></white> and type this code:</gray>\n<yellow><b>" + code
-                : "\n\n<gray>" + plugin.getConfig().getString("appeals.no-website-text", "To appeal, ask a staff member and give them this code.")
-                + "</gray>\n<yellow><b>" + code;
-        return Msg.MM.deserialize(text);
+    /** For a ban from another plugin: the appeal line to add under its message. */
+    private Component appealLine(UUID id, String name, String reason) {
+        Component line = plugin.notices().sync(() -> plugin.notices().banAppeal(id, name, reason));
+        return Component.newline().append(Component.newline()).append(line);
     }
 
     private static boolean looksBanned(Component message) {
@@ -340,19 +303,32 @@ final class Appeals implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPreLogin(AsyncPlayerPreLoginEvent e) {
         if (e.getLoginResult() == AsyncPlayerPreLoginEvent.Result.ALLOWED) return;
+        if (plugin.punish().hasOwnBan(e.getUniqueId())) return;
         if (e.getLoginResult() != AsyncPlayerPreLoginEvent.Result.KICK_BANNED && !looksBanned(e.kickMessage())) return;
-        e.kickMessage(e.kickMessage().append(appealLines(e.getUniqueId(), e.getName(), PlainTextComponentSerializer.plainText().serialize(e.kickMessage()))));
+        e.kickMessage(e.kickMessage().append(appealLine(e.getUniqueId(), e.getName(), PlainTextComponentSerializer.plainText().serialize(e.kickMessage()))));
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onValidate(PlayerConnectionValidateLoginEvent e) {
-        if (e.isAllowed() || e.getKickMessage() == null || !looksBanned(e.getKickMessage())) return;
+        if (e.isAllowed() || e.getKickMessage() == null) return;
         if (!(e.getConnection() instanceof PlayerLoginConnection c)) return;
         PlayerProfile profile = c.getAuthenticatedProfile();
         if (profile == null) profile = c.getUnsafeProfile();
         if (profile == null || profile.getId() == null) return;
-        Component lines = appealLines(profile.getId(), profile.getName(), PlainTextComponentSerializer.plainText().serialize(e.getKickMessage()));
-        e.kickMessage(e.getKickMessage().append(lines));
+        UUID id = profile.getId();
+        String name = profile.getName();
+        if (plugin.punish().hasOwnBan(id)) {
+            Store.Punishment b = store().bans.get(id);
+            e.kickMessage(plugin.notices().sync(() -> plugin.notices().ban(id, name, b.reason, b.until, true)));
+            return;
+        }
+        Component listed = plugin.notices().sync(() -> plugin.punish().listedBan(id, name));
+        if (listed != null) {
+            e.kickMessage(listed);
+            return;
+        }
+        if (!looksBanned(e.getKickMessage())) return;
+        e.kickMessage(e.getKickMessage().append(appealLine(id, name, PlainTextComponentSerializer.plainText().serialize(e.getKickMessage()))));
     }
 
     // ---- the website page -----------------------------------------------------------------------

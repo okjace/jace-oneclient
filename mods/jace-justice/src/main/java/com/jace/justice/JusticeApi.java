@@ -40,9 +40,22 @@ public final class JusticeApi {
         resolver = identity;
     }
 
-    /** Call after a player's identity changed (nick on or off): sends them to jail or lets them out. */
+    /**
+     * Call after a player's identity changed (nick on or off): sends them to jail or lets them out,
+     * and kicks them if the identity they now have is banned. Mutes follow the identity by themselves.
+     */
     public static void refresh(Player p) {
         JaceJustice.get().jail().check(p);
+        if (p.isOnline()) JaceJustice.get().punish().check(p);
+    }
+
+    public static boolean banned(UUID id) {
+        return JaceJustice.get().punish().banned(id);
+    }
+
+    /** Muted right now (by Jace Justice, or by Jace Core's mute for a real account). */
+    public static boolean muted(Player p) {
+        return JaceJustice.get().punish().muteOf(identity(p), p.getUniqueId()) != null;
     }
 
     public static boolean jailed(UUID id) {

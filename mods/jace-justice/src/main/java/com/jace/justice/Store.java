@@ -17,10 +17,30 @@ final class Store {
 
     static final class Jail {
         UUID id; String name; int needed; int mined; String reason; String by; long since;
+        /** When they're let out even without the coal (0 = only by mining). */
+        long until;
+    }
+
+    /** A ban or mute given with Jace Justice. Bans of real accounts are also in the server's ban list. */
+    static final class Punishment {
+        UUID id; String name; String reason; String by; long since;
+        /** When it ends (0 = never). */
+        long until;
+        boolean active() { return until == 0 || until > System.currentTimeMillis(); }
+    }
+
+    /** An unban that happens later. */
+    static final class LaterUnban {
+        /** "ban" or "mute". */
+        String type;
+        UUID id; String name; String reason; String by; long at;
+        String key() { return type + ":" + id; }
     }
 
     static final class Warn {
         int number; UUID id; String name; String reason; String by; long at;
+        /** When it stops counting (0 = never). */
+        long until;
     }
 
     static final class Appeal {
@@ -43,6 +63,11 @@ final class Store {
     final List<Warn> warns = new ArrayList<>();
     final List<Appeal> appeals = new ArrayList<>();
     final Map<String, BanCode> codes = new LinkedHashMap<>();
+    final Map<UUID, Punishment> bans = new java.util.concurrent.ConcurrentHashMap<>();
+    final Map<UUID, Punishment> mutes = new LinkedHashMap<>();
+    final Map<String, LaterUnban> laterUnbans = new LinkedHashMap<>();
+    /** Shown in chat the next time they join (like an unban reason). */
+    final Map<UUID, String> notes = new LinkedHashMap<>();
     int nextWarn = 1, nextAppeal = 1;
 
     private final File file;
@@ -63,7 +88,7 @@ final class Store {
             ConfigurationSection j = s.getConfigurationSection(k);
             Jail r = new Jail();
             r.id = UUID.fromString(k); r.name = j.getString("name"); r.needed = j.getInt("needed"); r.mined = j.getInt("mined");
-            r.reason = j.getString("reason", ""); r.by = j.getString("by", ""); r.since = j.getLong("since");
+            r.reason = j.getString("reason", ""); r.by = j.getString("by", ""); r.since = j.getLong("since"); r.until = j.getLong("until");
             jails.put(r.id, r);
         }
         s = y.getConfigurationSection("warns");
@@ -71,7 +96,7 @@ final class Store {
             ConfigurationSection j = s.getConfigurationSection(k);
             Warn w = new Warn();
             w.number = Integer.parseInt(k); w.id = UUID.fromString(j.getString("id")); w.name = j.getString("name");
-            w.reason = j.getString("reason", ""); w.by = j.getString("by", ""); w.at = j.getLong("at");
+            w.reason = j.getString("reason", ""); w.by = j.getString("by", ""); w.at = j.getLong("at"); w.until = j.getLong("until");
             warns.add(w);
         }
         s = y.getConfigurationSection("appeals");
@@ -91,6 +116,35 @@ final class Store {
             c.code = k; c.id = UUID.fromString(j.getString("id")); c.name = j.getString("name"); c.reason = j.getString("reason", "");
             codes.put(k, c);
         }
+        loadPunishments(y.getConfigurationSection("bans"), bans);
+        loadPunishments(y.getConfigurationSection("mutes"), mutes);
+        s = y.getConfigurationSection("later-unbans");
+        if (s != null) for (String k : s.getKeys(false)) {
+            ConfigurationSection j = s.getConfigurationSection(k);
+            LaterUnban u = new LaterUnban();
+            u.type = j.getString("type", "ban"); u.id = UUID.fromString(j.getString("id")); u.name = j.getString("name"); u.reason = j.getString("reason", ""); u.by = j.getString("by", ""); u.at = j.getLong("at");
+            laterUnbans.put(u.key(), u);
+        }
+        s = y.getConfigurationSection("notes");
+        if (s != null) for (String k : s.getKeys(false)) notes.put(UUID.fromString(k), s.getString(k));
+    }
+
+    private static void loadPunishments(ConfigurationSection s, Map<UUID, Punishment> into) {
+        if (s == null) return;
+        for (String k : s.getKeys(false)) {
+            ConfigurationSection j = s.getConfigurationSection(k);
+            Punishment b = new Punishment();
+            b.id = UUID.fromString(k); b.name = j.getString("name"); b.reason = j.getString("reason", ""); b.by = j.getString("by", "");
+            b.since = j.getLong("since"); b.until = j.getLong("until");
+            into.put(b.id, b);
+        }
+    }
+
+    private static void savePunishments(YamlConfiguration y, String key, Map<UUID, Punishment> from) {
+        for (Punishment b : from.values()) {
+            String p = key + "." + b.id + ".";
+            y.set(p + "name", b.name); y.set(p + "reason", b.reason); y.set(p + "by", b.by); y.set(p + "since", b.since); y.set(p + "until", b.until);
+        }
     }
 
     void save() {
@@ -100,12 +154,12 @@ final class Store {
         for (Jail r : jails.values()) {
             String p = "jails." + r.id + ".";
             y.set(p + "name", r.name); y.set(p + "needed", r.needed); y.set(p + "mined", r.mined);
-            y.set(p + "reason", r.reason); y.set(p + "by", r.by); y.set(p + "since", r.since);
+            y.set(p + "reason", r.reason); y.set(p + "by", r.by); y.set(p + "since", r.since); y.set(p + "until", r.until);
         }
         for (Warn w : warns) {
             String p = "warns." + w.number + ".";
             y.set(p + "id", w.id.toString()); y.set(p + "name", w.name); y.set(p + "reason", w.reason);
-            y.set(p + "by", w.by); y.set(p + "at", w.at);
+            y.set(p + "by", w.by); y.set(p + "at", w.at); y.set(p + "until", w.until);
         }
         for (Appeal a : appeals) {
             String p = "appeals." + a.number + ".";
@@ -117,6 +171,13 @@ final class Store {
             String p = "ban-codes." + c.code + ".";
             y.set(p + "id", c.id.toString()); y.set(p + "name", c.name); y.set(p + "reason", c.reason);
         }
+        savePunishments(y, "bans", bans);
+        savePunishments(y, "mutes", mutes);
+        for (LaterUnban u : laterUnbans.values()) {
+            String p = "later-unbans." + u.key().replace(":", "_") + ".";
+            y.set(p + "type", u.type); y.set(p + "id", u.id.toString()); y.set(p + "name", u.name); y.set(p + "reason", u.reason); y.set(p + "by", u.by); y.set(p + "at", u.at);
+        }
+        for (Map.Entry<UUID, String> n : notes.entrySet()) y.set("notes." + n.getKey(), n.getValue());
         try {
             File tmp = new File(file.getParentFile(), "data.yml.tmp");
             y.save(tmp);
@@ -131,7 +192,8 @@ final class Store {
 
     List<Warn> warnsOf(UUID id) {
         List<Warn> out = new ArrayList<>();
-        for (Warn w : warns) if (w.id.equals(id)) out.add(w);
+        long now = System.currentTimeMillis();
+        for (Warn w : warns) if (w.id.equals(id) && (w.until == 0 || w.until > now)) out.add(w);
         return out;
     }
 

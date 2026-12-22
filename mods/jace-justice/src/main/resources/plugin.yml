@@ -3,16 +3,26 @@ version: '${version}'
 main: com.jace.justice.JaceJustice
 api-version: '26.3'
 author: Claude for Jace Server
-description: Jail (mine coal to get out), warns, appeals, /restart and /stop for games, and the danger commands.
+description: Bans, mutes, jail (mine coal to get out), warns and appeals with menus and times, /restart and /stop for games, and the danger commands.
 depend: [JaceCore, JaceWorlds]
+# Loads after these so its /ban, /mute and /warn are the ones that work.
+softdepend: [JaceAdmin, JaceChat, JaceRanks, Essentials]
 permissions:
   jacejustice.staff:
-    description: Mods and higher. Warn, jail and review appeals.
+    description: Mods and higher. Ban, mute, warn, jail and review appeals, and /punish.
     default: op
     children:
+      jacejustice.ban: true
+      jacejustice.mute: true
       jacejustice.warn: true
       jacejustice.jail: true
       jacejustice.appeals: true
+  jacejustice.ban:
+    description: /ban and /unban.
+    default: op
+  jacejustice.mute:
+    description: /mute and /unmute.
+    default: op
   jacejustice.warn:
     description: /warn, /unwarn and /warns for other players.
     default: op
