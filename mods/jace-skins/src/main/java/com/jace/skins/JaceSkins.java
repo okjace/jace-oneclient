@@ -177,6 +177,7 @@ public final class JaceSkins extends JavaPlugin implements Listener {
     /** Puts the skin of the player called {@code name} on {@code t}. */
     void change(CommandSender by, Player t, String name) {
         name = name.trim();
+        getLogger().info("Changing " + nicks.realName(t) + "'s skin to " + name + "'s.");
         // Someone online: copy the skin they have now (this also works for Bedrock players' skins).
         // Someone nicked as that name isn't really them, so their skin is looked up at Mojang instead.
         Player online = Bukkit.getPlayerExact(name);
@@ -225,6 +226,7 @@ public final class JaceSkins extends JavaPlugin implements Listener {
             Bukkit.getScheduler().runTask(this, () -> {
                 if (result == null) {
                     if (err != null) getLogger().warning("Couldn't get " + lookup + "'s skin from Mojang: " + err);
+                    else getLogger().info("Mojang has no Java player called " + lookup + ".");
                     lastChange.remove(t.getUniqueId());
                     Msg.error(by, "Couldn't find a Java player called <white>" + lookup + "</white>. Check the spelling" + (err != null ? ", or try again in a minute." : "."));
                     return;
@@ -270,6 +272,7 @@ public final class JaceSkins extends JavaPlugin implements Listener {
         long now = System.currentTimeMillis();
         Long last = lastChange.get(t.getUniqueId());
         if (last != null && now - last < wait) {
+            getLogger().info(nicks.realName(t) + " has to wait before changing skins again.");
             Msg.error(by, "Wait " + Math.max(1, (wait - (now - last) + 999) / 1000) + " more seconds before changing skins again.");
             return false;
         }
