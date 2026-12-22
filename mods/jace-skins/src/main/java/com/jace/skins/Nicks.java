@@ -58,7 +58,7 @@ final class Nicks implements Listener {
     }
 
     JCmd command() {
-        cmd = JCmd.of("nick", "Change your name (/nick <name> [rank], /nick off)").aliases("nickname").run(this::command).complete((s, a) -> {
+        cmd = JCmd.of("nick", "Change your name (/nick <name> [rank], /nick off)").aliases("nickname").perm("jaceskins.command.nick").run(this::command).complete((s, a) -> {
             boolean mayOthers = !(s instanceof Player p) || others(p);
             if (a.length == 1) {
                 List<String> l = new ArrayList<>(List.of("off"));

@@ -96,7 +96,7 @@ public final class JaceSkins extends JavaPlugin implements Listener {
         nicks = new Nicks(this);
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(nicks, this);
-        JaceCore.get().registerCommands(this, List.of(nicks.command(), JCmd.of("skin", "Wear any player's skin (/skin help)").aliases("skins")
+        JaceCore.get().registerCommands(this, List.of(nicks.command(), JCmd.of("skin", "Wear any player's skin (/skin help)").aliases("skins").perm("jaceskins.command.skin")
                 .run(this::command).complete((s, a) -> {
                     if (a.length == 1) {
                         List<String> l = new ArrayList<>(List.of("reset", "help"));

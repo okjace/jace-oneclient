@@ -7,6 +7,12 @@ description: /skin to wear any player's skin, and /nick for a new name everywher
 depend: [JaceCore]
 softdepend: [floodgate]
 permissions:
+  jaceskins.command.skin:
+    description: Lets players type /skin at all. Who may wear skins is decided by rank (see config.yml), so leave this on.
+    default: true
+  jaceskins.command.nick:
+    description: Lets players type /nick at all. Who may nick is decided by rank (see config.yml), so leave this on.
+    default: true
   jaceskins.use:
     description: Use /skin (MVP-Jace+ and up get it from their rank, see config.yml).
     default: op
