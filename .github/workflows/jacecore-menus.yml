@@ -147,8 +147,8 @@ jobs:
           export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1
           for i in $(seq 1 30); do glxinfo -B >/dev/null 2>&1 && break; sleep 1; done
           glxinfo -B | grep -i 'renderer\|version' | head -5 || true
-          portablemc start --help | head -60
-          (portablemc start "$CLIENT" -u Probe --server 127.0.0.1 --server-port 25565 --resolution 854x480 > /tmp/client.log 2>&1 &)
+          portablemc start --help | grep -E '^ +-' | head -60
+          (portablemc start "$CLIENT" --username Probe --join-server 127.0.0.1 --join-server-port 25565 > /tmp/client.log 2>&1 &)
           shot() { import -window root /tmp/shots/$1.png 2>/dev/null; }
           opened=""
           for i in $(seq 1 120); do
