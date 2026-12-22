@@ -1,0 +1,6 @@
+name: JaceTrollsTest
+version: '1'
+main: com.jace.trollstest.TrollsTest
+api-version: '26.3'
+depend: [JaceTrolls]
+description: Test only. Runs trolls on the stand-in player and checks that each one ends.

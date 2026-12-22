@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "com.jace"
-version = "1.0.0"
+version = "1.1.0"
 
 repositories {
     mavenCentral()
@@ -13,8 +13,12 @@ repositories {
 
 dependencies {
     compileOnly("io.papermc.paper:paper-api:26.3.build.273-stable")
-    compileOnly(files("../JaceCore/build/libs/JaceCore-2.0.0.jar"))
-    compileOnly(files("../JaceTeleport/build/libs/JaceTeleport-1.0.0.jar"))
+    // Built next to this folder (Jace's computer), else the copies in ../libs (GitHub).
+    for (jar in listOf("JaceCore/build/libs/JaceCore-2.0.0.jar", "JaceTeleport/build/libs/JaceTeleport-1.0.0.jar")) {
+        val name = jar.substringAfterLast('/')
+        val local = file("../$jar")
+        compileOnly(files(if (local.exists()) local else file("../libs/$name")))
+    }
 }
 
 java {

@@ -1,0 +1,101 @@
+# Builds Jace Worlds, Jace Bedwars, Jace Games and Jace Trolls, then tests them on a real Purpur 26.3 server
+# with a stand-in player (mods/jace-trolls/test/fake_player.py) and a test plugin (mods/bedwars-test).
+name: Bedwars and lobby test
+
+on:
+  push:
+    branches: ["claude/project-thread-4xvqhj"]
+    paths: [".github/workflows/bedwars-test.yml", "mods/**"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      MC: "26.3"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          java-version: "25"
+          distribution: microsoft
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: current
+      - name: Build
+        timeout-minutes: 12
+        run: |
+          set -o pipefail
+          gradle -q -p mods/libs/teleport-stub build --no-daemon
+          cp mods/libs/teleport-stub/build/libs/JaceTeleport-1.0.0.jar mods/libs/
+          for m in JaceWorlds JaceBedwars JaceGames jace-trolls; do
+            echo "== $m"; gradle -q -p mods/$m build --no-daemon 2>&1 | tee -a /tmp/build.log
+          done
+          if [ -d mods/bedwars-test ]; then gradle -q -p mods/bedwars-test build --no-daemon 2>&1 | tee -a /tmp/build.log; fi
+          ls -l mods/*/build/libs
+      - name: Build errors
+        if: failure()
+        run: grep -E "error:|warning: \[|\.java:[0-9]+" /tmp/build.log | head -150 || true
+      - name: The server and the vanilla packet list
+        if: hashFiles('mods/bedwars-test/build.gradle.kts') != ''
+        timeout-minutes: 6
+        run: |
+          mkdir -p /tmp/srv/plugins /tmp/gen && cd /tmp/srv
+          if curl -sfL "https://api.purpurmc.org/v2/purpur/$MC/latest/download" -o server.jar && unzip -tq server.jar > /dev/null; then
+            echo "Using Purpur $MC"
+          else
+            echo "Purpur $MC isn't downloadable here, using Paper $MC"
+            build=$(curl -sf https://fill.papermc.io/v3/projects/paper/versions/$MC/builds | jq -c '.[0]')
+            curl -sfL "$(echo "$build" | jq -r '.downloads["server:default"].url')" -o server.jar
+          fi
+          meta=$(curl -sf https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r --arg v "$MC" '.versions[] | select(.id==$v) | .url')
+          srv=$(curl -sf "$meta" | jq -c .downloads.server)
+          curl -sfL "$(echo "$srv" | jq -r .url)" -o /tmp/gen/vanilla.jar
+          echo "PROTOCOL=$(unzip -p /tmp/gen/vanilla.jar version.json | jq .protocol_version)" >> $GITHUB_ENV
+          cd /tmp/gen && java -DbundlerMainClass=net.minecraft.data.Main -jar vanilla.jar --reports --output /tmp/gen/out > /dev/null
+      - name: Set up and start the server
+        if: hashFiles('mods/bedwars-test/build.gradle.kts') != ''
+        timeout-minutes: 5
+        run: |
+          cd /tmp/srv
+          cp $GITHUB_WORKSPACE/mods/libs/JaceCore-2.0.0.jar plugins/
+          for m in JaceWorlds JaceBedwars JaceGames jace-trolls bedwars-test; do cp $GITHUB_WORKSPACE/mods/$m/build/libs/*.jar plugins/; done
+          ls -l plugins
+          echo "eula=true" > eula.txt
+          cat > server.properties <<P
+          online-mode=false
+          level-type=minecraft\:flat
+          generate-structures=false
+          view-distance=4
+          simulation-distance=4
+          allow-flight=true
+          spawn-protection=0
+          P
+          (java -Xmx3G -jar server.jar --nogui > /tmp/server.log 2>&1 &)
+          for i in $(seq 1 150); do grep -q 'Done (' /tmp/server.log && break; sleep 2; done
+          grep -iE 'jace|error' /tmp/server.log | head -60 || true
+          grep -q 'Done (' /tmp/server.log
+      - name: Join with the stand-in player and run the tests
+        if: hashFiles('mods/bedwars-test/build.gradle.kts') != ''
+        timeout-minutes: 16
+        run: |
+          python3 mods/jace-trolls/test/fake_player.py --packets /tmp/gen/out/reports/packets.json \
+            --protocol $PROTOCOL --seconds ${TEST_SECONDS:-600} --out /tmp/packets.json > /tmp/player.log 2>&1 || true
+          tail -20 /tmp/player.log
+      - name: Results
+        if: always() && hashFiles('mods/bedwars-test/build.gradle.kts') != ''
+        run: |
+          grep 'BWTEST' /tmp/server.log || echo "no test lines"
+          grep -iE 'exception|error|Could not pass|Task #[0-9]+' /tmp/server.log | grep -v BWTEST | sort | uniq -c | sort -rn | head -40 || true
+          grep -n -B2 -A12 'Exception' /tmp/server.log | head -200 || true
+          grep -q 'BWTEST DONE [0-9]* passed, 0 failed' /tmp/server.log
+      - name: The jars, as text (for copying them out of the log)
+        if: success() && hashFiles('mods/bedwars-test/build.gradle.kts') != ''
+        run: |
+          for m in JaceWorlds JaceBedwars JaceGames jace-trolls; do
+            for j in mods/$m/build/libs/*.jar; do
+              echo "JAR $(basename $j) $(sha256sum $j | cut -c1-64)"
+              echo "JAR-BASE64-START"; base64 -w0 $j; echo; echo "JAR-BASE64-END"
+            done
+          done
