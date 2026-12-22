@@ -7,8 +7,8 @@ version = "1.0.0"
 
 repositories {
     maven("https://repo.papermc.io/repository/maven-public/")
-    mavenCentral()
     maven("https://repo.opencollab.dev/main/")
+    mavenCentral()
 }
 
 dependencies {
