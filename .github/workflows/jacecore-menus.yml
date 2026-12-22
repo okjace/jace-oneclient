@@ -159,7 +159,7 @@ jobs:
               xdotool search --name 'Minecraft' windowactivate --sync key Tab key Return 2>/dev/null || true
             fi
             if grep -q '\[probe\] opened settings' /tmp/server.log; then opened=1; break; fi
-            pgrep -f 'net.minecraft\|minecraft' >/dev/null || { echo "the game stopped"; break; }
+            pgrep -f 'portablemc|java .*minecraft|net.minecraft' >/dev/null || { echo "the game stopped"; break; }
           done
           sleep 5; shot "menu"
           xdotool mousemove 640 300 2>/dev/null; sleep 2; shot "menu-hover"
