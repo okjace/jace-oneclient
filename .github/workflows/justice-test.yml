@@ -54,6 +54,7 @@ jobs:
           cp $GITHUB_WORKSPACE/mods/jace-trolls/libs/JaceCore-2.0.0.jar $GITHUB_WORKSPACE/mods/jace-trolls/libs/JaceWorlds-1.0.0.jar plugins/
           cp $GITHUB_WORKSPACE/mods/jace-justice/build/libs/JaceJustice-*.jar plugins/
           cp $GITHUB_WORKSPACE/mods/jace-justice/test/plugin/build/libs/*.jar plugins/
+          cp $GITHUB_WORKSPACE/mods/jace-justice/test/libs/JaceSkins-*.jar plugins/
           # Jace Core's website on, so banned players can appeal there.
           unzip -p plugins/JaceCore-2.0.0.jar config.yml | sed 's/^  port: 0$/  port: 8123/; s/^  address: mcplay.jace.company$/  address: 127.0.0.1/' > plugins/JaceCore/config.yml
           grep -n 'port:\|address:' plugins/JaceCore/config.yml | head
@@ -78,10 +79,12 @@ jobs:
           grep -i 'jacejustice\|jacecore\|jaceworlds\|justicetest' /tmp/server.log | head -40 || true
           grep -q 'Done (' /tmp/server.log
       - name: 1. Play, warn, jail, mine, appeal (ends with a ban)
-        timeout-minutes: 5
+        timeout-minutes: 7
         run: |
           python3 mods/jace-justice/test/fake_player.py --packets /tmp/gen/out/reports/packets.json \
-            --protocol $PROTOCOL --seconds 180 | tee /tmp/player1.log || true
+            --protocol $PROTOCOL --seconds 260 | tee /tmp/player1.log || true
+          # The kick line can reach the log a moment after the player is cut off.
+          for i in $(seq 1 15); do grep -q 'removed from the server because you are banned' /tmp/server.log && break; sleep 1; done
           grep 'JUSTEST' /tmp/server.log || true
           grep -A5 'lost connection' /tmp/server.log | tail -8
           grep -q 'removed from the server because you are banned' /tmp/server.log

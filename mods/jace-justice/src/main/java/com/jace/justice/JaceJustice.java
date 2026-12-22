@@ -20,6 +20,7 @@ import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.math.BigInteger;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -63,17 +64,16 @@ public final class JaceJustice extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(appeals, this);
         getServer().getPluginManager().registerEvents(games, this);
         getServer().getPluginManager().registerEvents(punish, this);
+        punish.hookSkins();
         appeals.startWebsite();
         List<JCmd> cmds = new ArrayList<>();
         cmds.add(jailCommand());
-        cmds.add(JCmd.of("unjail", "Let a player out of jail").usage("/unjail <player>").perm("jacejustice.jail").min(1)
-                .run(this::unjail).complete((s, a) -> a.length == 1 ? jailedNames(a[0]) : List.of()));
+        cmds.add(JCmd.of("jailworld", "Look around the jail without being jailed. Again to leave").usage("/jailworld").perm("jacejustice.admin").players()
+                .run((s, a) -> jail.visit((Player) s)));
         cmds.add(JCmd.of("warn", "Warn a player. Add a time like 7d to make it go away later").usage("/warn [player] [time] [reason]").perm("jacejustice.warn")
                 .run(this::warn).complete((s, a) -> a.length == 1 ? JCmd.filter(JCmd.onlineNames(s), a[0]) : List.of()));
         cmds.add(JCmd.of("warns", "See warns").aliases("warnings").usage("/warns [player]").perm(null)
                 .run(this::warns).complete((s, a) -> a.length == 1 && s.hasPermission("jacejustice.warn") ? JCmd.filter(JCmd.onlineNames(s), a[0]) : List.of()));
-        cmds.add(JCmd.of("unwarn", "Take back a warn").aliases("delwarn").usage("/unwarn <player> <number|all>").perm("jacejustice.warn").min(2)
-                .run(this::unwarn).complete((s, a) -> a.length == 1 ? JCmd.filter(JCmd.onlineNames(s), a[0]) : List.of()));
         cmds.add(appeals.appealCommand());
         cmds.add(appeals.appealsCommand());
         cmds.addAll(games.dangerCommands());
@@ -183,15 +183,12 @@ public final class JaceJustice extends JavaPlugin implements Listener {
             punish.playerMenuFor(p, t, "jail");
             return;
         }
-        int coal = getConfig().getInt("jail.default-coal", 32);
+        BigInteger coal = defaultCoal();
         int i = 1;
         if (a.length > i) {
-            try {
-                coal = Integer.parseInt(a[i]);
-                i++;
-            } catch (NumberFormatException notANumber) {
-                // no amount given
-            }
+            BigInteger n = Coal.parse(a[i]);
+            if (n != null) { coal = n; i++; }
+            else if (a[i].matches("[-+]?[0-9,_]+")) { Msg.error(s, "The coal has to be 1 or more."); return; }
         }
         long ms = 0;
         if (a.length > i) {
@@ -202,37 +199,18 @@ public final class JaceJustice extends JavaPlugin implements Listener {
     }
 
     /** ms: let out after this long even without the coal (0 = only by mining). */
-    void doJail(CommandSender s, Target t, int coal, long ms, String reason) {
-        int max = getConfig().getInt("jail.max-coal", 1000);
-        if (coal < 1 || coal > max) { Msg.error(s, "Pick between 1 and " + max + " coal."); return; }
+    BigInteger defaultCoal() {
+        return Coal.parse(getConfig().getString("jail.default-coal", "32"), BigInteger.valueOf(32));
+    }
+
+    void doJail(CommandSender s, Target t, BigInteger coal, long ms, String reason) {
+        if (coal == null || coal.signum() <= 0) { Msg.error(s, "The coal has to be 1 or more."); return; }
         boolean again = store.jails.containsKey(t.id());
         jail.jail(t.id(), t.name(), coal, reason, by(s), ms > 0 ? System.currentTimeMillis() + ms : 0);
-        toStaff("jacejustice.jail", "<white><n></white> " + (again ? "is jailed again" : "was jailed") + " by <white><by></white>: mine <white>" + coal
+        toStaff("jacejustice.jail", "<white><n></white> " + (again ? "is jailed again" : "was jailed") + " by <white><by></white>: mine <white>" + Coal.text(coal)
                 + "</white> coal" + (ms > 0 ? " (or wait " + Punish.timeText(ms) + ")" : "") + (reason.isEmpty() ? "." : ". <gray>(<r>)"),
                 Msg.p("n", t.name()), Msg.p("by", by(s)), Msg.p("r", reason));
         if (t.online() == null && online(t.id()) == null) Msg.send(s, "<gray><n> isn't online. They go to jail when they join.", Msg.p("n", t.name()));
-    }
-
-    private void unjail(CommandSender s, String[] a) {
-        Store.Jail found = null;
-        for (Store.Jail j : store.jails.values()) if (a[0].equalsIgnoreCase(j.name)) found = j;
-        if (found == null) {
-            Target t = target(s, a[0]);
-            if (t == null) return;
-            found = store.jails.get(t.id());
-        }
-        if (found == null) { Msg.error(s, "<n> isn't in jail.", Msg.p("n", a[0])); return; }
-        Player in = online(found.id);
-        PlayerData fd = JaceCore.get().data().find(found.id);
-        if (!outranks(s, new Target(found.id, found.name, in, in != null ? JaceCore.get().data().get(in) : fd))) return;
-        jail.release(found.id, "let out by " + by(s));
-        toStaff("jacejustice.jail", "<white><n></white> was let out of jail by <white><by></white>.", Msg.p("n", found.name), Msg.p("by", by(s)));
-    }
-
-    private List<String> jailedNames(String start) {
-        List<String> l = new ArrayList<>();
-        for (Store.Jail j : store.jails.values()) if (j.name != null) l.add(j.name);
-        return JCmd.filter(l, start);
     }
 
     // ---- warns --------------------------------------------------------------------------------
@@ -310,22 +288,6 @@ public final class JaceJustice extends JavaPlugin implements Listener {
         }
     }
 
-    private void unwarn(CommandSender s, String[] a) {
-        Target t = target(s, a[0]);
-        if (t == null || !outranks(s, t)) return;
-        List<Store.Warn> list = store.warnsOf(t.id());
-        int removed = 0;
-        for (Store.Warn w : list) {
-            if (a[1].equalsIgnoreCase("all") || a[1].replace("#", "").equals(String.valueOf(w.number))) {
-                store.warns.remove(w);
-                removed++;
-            }
-        }
-        if (removed == 0) { Msg.error(s, "<n> has no warn " + a[1] + ". See /warns <n>.", Msg.p("n", t.name())); return; }
-        store.save();
-        Msg.ok(s, "Took back " + removed + " warn" + (removed == 1 ? "" : "s") + " from <n>.", Msg.p("n", t.name()));
-    }
-
     static String ago(long at) {
         return Msg.formatDuration(Math.max(1000, System.currentTimeMillis() - at));
     }
@@ -340,11 +302,12 @@ public final class JaceJustice extends JavaPlugin implements Listener {
         String label = msg.substring(1).split(" ", 2)[0].toLowerCase(Locale.ROOT);
         int colon = label.indexOf(':');
         if (colon >= 0) label = label.substring(colon + 1);
-        if (jail.jailed(p) && jail.isJail(p.getWorld())) {
-            if (!getConfig().getStringList("jail.allowed-commands").contains(label)) {
+        if (jail.jailed(p)) {
+            // No commands at all in jail, unless jail.commands-allowed lists some.
+            if (!jail.allowedCommands().contains(label)) {
                 e.setCancelled(true);
                 Store.Jail j = jail.of(p);
-                Msg.error(p, "You're in jail. Mine " + Math.max(0, j.needed - j.mined) + " more coal to get out, or /appeal.");
+                Msg.error(p, "You can't use commands in jail. Mine " + Coal.text(j.left()) + " more coal to get out" + jail.appealHint() + ".");
             }
             return;
         }

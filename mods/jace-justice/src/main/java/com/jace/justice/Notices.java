@@ -105,6 +105,8 @@ final class Notices {
             case "warn" -> "Warning";
             case "unban" -> "Unbanned";
             case "unmute" -> "Unmuted";
+            case "unjail" -> "Unjailed";
+            case "unwarn" -> "Warn Removed";
             default -> kind;
         };
     }
@@ -118,6 +120,8 @@ final class Notices {
             case "warn" -> "<gray>Hello <white>{player}</white>, you have been <gold>warned</gold> by <white>{by}</white>.</gray>";
             case "unban" -> "<gray>Welcome back <white>{player}</white>, you have been <green>unbanned</green> by <white>{by}</white>.</gray>";
             case "unmute" -> "<gray>Hello <white>{player}</white>, you have been <green>unmuted</green> by <white>{by}</white>.</gray>";
+            case "unjail" -> "<gray>Hello <white>{player}</white>, you have been <green>let out of jail</green> by <white>{by}</white>. Your rank and permissions are back.</gray>";
+            case "unwarn" -> "<gray>Hello <white>{player}</white>, a warn was <green>taken back</green> by <white>{by}</white>.</gray>";
             default -> "<gray>Hello <white>{player}</white>.</gray>";
         };
     }
@@ -165,8 +169,9 @@ final class Notices {
     }
 
     Component jail(Store.Jail j, String player) {
-        String exp = j.until > 0 ? expires(j.until) + ", or when you mine your coal" : "when you mine " + Math.max(0, j.needed - j.mined) + " more coal";
-        return build("jail", "jail", player, j.reason, exp, gameAppeal("/appeal jail"), Msg.p("coal", Math.max(0, j.needed - j.mined)), Msg.p("by", j.by));
+        String exp = j.until > 0 ? expires(j.until) + ", or when you mine your coal" : "when you mine " + Coal.text(j.left()) + " more coal";
+        Component appeal = plugin.jail() != null && plugin.jail().canAppeal() ? gameAppeal("/appeal jail") : null;
+        return build("jail", "jail", player, j.reason, exp, appeal, Msg.p("coal", Coal.text(j.left())), Msg.p("by", j.by));
     }
 
     Component warn(Store.Warn w, String player) {

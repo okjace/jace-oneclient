@@ -91,7 +91,7 @@ final class Appeals implements Listener {
                 return;
             }
             Msg.send(p, "<gold>What you can appeal:");
-            if (j != null) Msg.raw(p, " <click:suggest_command:'/appeal jail '><white>Jail</white> <gray>(mine " + Math.max(0, j.needed - j.mined)
+            if (j != null) Msg.raw(p, " <click:suggest_command:'/appeal jail '><white>Jail</white> <gray>(mine " + Coal.text(j.left())
                     + " more coal)</gray> <aqua>[Appeal]</aqua></click>");
             if (muted) Msg.raw(p, " <click:suggest_command:'/appeal mute '><white>Mute</white> <gray>(<r>)</gray> <aqua>[Appeal]</aqua></click>",
                     Msg.p("r", plugin.notices().reasonText(mute.reason)));
@@ -189,7 +189,7 @@ final class Appeals implements Listener {
         return switch (ap.type) {
             case "jail" -> {
                 Store.Jail j = store().jails.get(ap.id);
-                yield j == null ? "no longer in jail" : "jailed by " + j.by + (j.reason.isEmpty() ? "" : " for " + j.reason) + ", mined " + j.mined + "/" + j.needed;
+                yield j == null ? "no longer in jail" : "jailed by " + j.by + (j.reason.isEmpty() ? "" : " for " + j.reason) + ", mined " + Coal.text(j.mined) + "/" + Coal.text(j.needed);
             }
             case "warn" -> {
                 Store.Warn w = store().warn(ap.ref);

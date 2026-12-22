@@ -183,7 +183,7 @@ final class Punish implements Listener {
             store().save();
             return false;
         }
-        if (note) store().notes.put(id, "unban\n" + by + "\n" + (reason == null ? "" : reason));
+        if (note) store().addNote(id, "unban", by, reason);
         store().save();
         return true;
     }
@@ -247,7 +247,7 @@ final class Punish implements Listener {
         if (p != null && note) {
             p.sendMessage(notices().lifted("unmute", p.getName(), by, reason));
         } else if (note) {
-            store().notes.put(id, "unmute\n" + by + "\n" + (reason == null ? "" : reason));
+            store().addNote(id, "unmute", by, reason);
         }
         store().save();
         return true;
@@ -297,6 +297,12 @@ final class Punish implements Listener {
         l.add(JCmd.of("unmute", "Unmute a player now or later").usage("/unmute [player] [time] [reason]").perm("jacejustice.mute")
                 .run((s, a) -> liftCmd(s, a, "unmute"))
                 .complete((s, a) -> a.length == 1 ? JCmd.filter(names(store().mutes), a[0]) : List.of()));
+        l.add(JCmd.of("unjail", "Let a player out of jail now or later, with a reason they see").usage("/unjail [player] [time] [reason]").perm("jacejustice.jail")
+                .run((s, a) -> liftCmd(s, a, "unjail"))
+                .complete((s, a) -> a.length == 1 ? JCmd.filter(jailedNames(), a[0]) : a.length == 2 ? JCmd.filter(List.of("1h", "1d", "7d"), a[1]) : List.of()));
+        l.add(JCmd.of("unwarn", "Take back a warn now or later, with a reason they see").aliases("delwarn").usage("/unwarn [player] [number|all] [time] [reason]")
+                .perm("jacejustice.warn").run(this::unwarnCmd)
+                .complete((s, a) -> a.length == 1 ? JCmd.filter(warnedNames(), a[0]) : a.length == 2 ? JCmd.filter(warnNumbers(a[0]), a[1]) : List.of()));
         l.add(JCmd.of("punish", "Open the punish menu").aliases("punishments").usage("/punish [player]").perm("jacejustice.staff").players()
                 .run((s, a) -> {
                     Player p = (Player) s;
@@ -311,6 +317,26 @@ final class Punish implements Listener {
         if (a.length == 1) return JCmd.filter(JCmd.onlineNames(s), a[0]);
         if (a.length == 2) return JCmd.filter(List.of("1h", "1d", "3d", "7d", "30d", "perm"), a[1]);
         return List.of();
+    }
+
+    private List<String> jailedNames() {
+        List<String> l = new ArrayList<>();
+        for (Store.Jail j : store().jails.values()) if (j.name != null) l.add(j.name);
+        return l;
+    }
+
+    private List<String> warnedNames() {
+        java.util.Set<String> l = new java.util.LinkedHashSet<>();
+        long now = System.currentTimeMillis();
+        for (Store.Warn w : store().warns) if (w.name != null && (w.until == 0 || w.until > now)) l.add(w.name);
+        return new ArrayList<>(l);
+    }
+
+    private List<String> warnNumbers(String name) {
+        List<String> l = new ArrayList<>(List.of("all"));
+        long now = System.currentTimeMillis();
+        for (Store.Warn w : store().warns) if (name.equalsIgnoreCase(w.name) && (w.until == 0 || w.until > now)) l.add(String.valueOf(w.number));
+        return l;
     }
 
     private static List<String> names(Map<UUID, Store.Punishment> map) {
@@ -342,15 +368,14 @@ final class Punish implements Listener {
         else apply(s, d);
     }
 
-    /** /unban and /unmute: [player] [time] [reason]. */
+    /** /unban, /unmute and /unjail: [player] [time] [reason]. */
     private void liftCmd(CommandSender s, String[] a, String type) {
-        boolean ban = type.equals("unban");
         if (a.length == 0) {
             if (s instanceof Player p) liftList(p, type, 0);
             else Msg.error(s, "Usage: /" + type + " <player> [time] [reason]");
             return;
         }
-        JaceJustice.Target t = liftTarget(s, a[0], ban ? store().bans : store().mutes);
+        JaceJustice.Target t = type.equals("unjail") ? jailTarget(s, a[0]) : liftTarget(s, a[0], type.equals("unban") ? store().bans : store().mutes);
         if (t == null || !allowed(s, t)) return;
         if (a.length == 1 && s instanceof Player p) {
             timeMenu(p, new Draft(t, type));
@@ -361,6 +386,59 @@ final class Punish implements Listener {
         d.ms = tm[0];
         d.reason = JaceJustice.join(a, (int) tm[1]);
         apply(s, d);
+    }
+
+    /** /unwarn [player] [number|all] [time] [reason]. A player alone opens their warns. */
+    private void unwarnCmd(CommandSender s, String[] a) {
+        if (a.length == 0) {
+            if (s instanceof Player p) liftList(p, "unwarn", 0);
+            else Msg.error(s, "Usage: /unwarn <player> <number|all> [time] [reason]");
+            return;
+        }
+        JaceJustice.Target t = warnTarget(s, a[0]);
+        if (t == null || !allowed(s, t)) return;
+        if (a.length == 1) {
+            if (s instanceof Player p) warnMenu(p, t);
+            else Msg.error(s, "Usage: /unwarn <player> <number|all> [time] [reason]");
+            return;
+        }
+        int ref;
+        if (a[1].equalsIgnoreCase("all")) ref = 0;
+        else {
+            try {
+                ref = Integer.parseInt(a[1].replace("#", ""));
+            } catch (NumberFormatException bad) {
+                Msg.error(s, "Which warn? Give its number from /warns <n>, or all.", Msg.p("n", t.name()));
+                return;
+            }
+            Store.Warn w = store().warn(ref);
+            if (w == null || !w.id.equals(t.id())) { Msg.error(s, "<n> has no warn " + a[1] + ". See /warns <n>.", Msg.p("n", t.name())); return; }
+        }
+        Draft d = new Draft(t, "unwarn");
+        d.ref = ref;
+        if (a.length == 2 && s instanceof Player p) { timeMenu(p, d); return; }
+        long[] tm = time(a, 2);
+        d.ms = tm[0];
+        d.reason = JaceJustice.join(a, (int) tm[1]);
+        apply(s, d);
+    }
+
+    private JaceJustice.Target jailTarget(CommandSender s, String name) {
+        for (Store.Jail j : store().jails.values()) {
+            if (name.equalsIgnoreCase(j.name)) {
+                Player in = plugin.online(j.id);
+                return new JaceJustice.Target(j.id, j.name, in, in != null ? JaceCore.get().data().get(in) : JaceCore.get().data().find(j.holder != null ? j.holder : j.id));
+            }
+        }
+        return plugin.target(s, name);
+    }
+
+    private JaceJustice.Target warnTarget(CommandSender s, String name) {
+        Player online = Bukkit.getPlayerExact(name);
+        if (online == null) {
+            for (Store.Warn w : store().warns) if (name.equalsIgnoreCase(w.name)) return new JaceJustice.Target(w.id, w.name, null, JaceCore.get().data().find(w.id));
+        }
+        return plugin.target(s, name);
     }
 
     private JaceJustice.Target liftTarget(CommandSender s, String name, Map<UUID, Store.Punishment> map) {
@@ -377,7 +455,9 @@ final class Punish implements Listener {
         final JaceJustice.Target t;
         final String type;
         long ms = -1;
-        int coal;
+        java.math.BigInteger coal;
+        /** For /unwarn: the warn's number (0 = all). */
+        int ref;
         String reason;
         Draft(JaceJustice.Target t, String type) { this.t = t; this.type = type; }
     }
@@ -389,37 +469,112 @@ final class Punish implements Listener {
         switch (d.type) {
             case "ban" -> ban(s, d.t, ms, reason);
             case "mute" -> mute(s, d.t, ms, reason);
-            case "jail" -> plugin.doJail(s, d.t, d.coal > 0 ? d.coal : plugin.getConfig().getInt("jail.default-coal", 32), ms, reason);
+            case "jail" -> plugin.doJail(s, d.t, d.coal != null ? d.coal : plugin.defaultCoal(), ms, reason);
             case "warn" -> plugin.doWarn(s, d.t, ms, reason);
-            case "unban", "unmute" -> lift(s, d, reason, ms);
+            case "unban", "unmute", "unjail", "unwarn" -> lift(s, d, reason, ms);
             default -> { }
         }
     }
 
+    /** What each lift is called: the LaterUnban type and the words for staff. */
+    private static String laterType(String type) {
+        return switch (type) {
+            case "unban" -> "ban";
+            case "unmute" -> "mute";
+            case "unjail" -> "jail";
+            default -> "warn";
+        };
+    }
+
+    private static String perm(String laterType) {
+        return switch (laterType) {
+            case "ban" -> "jacejustice.ban";
+            case "mute" -> "jacejustice.mute";
+            case "jail" -> "jacejustice.jail";
+            default -> "jacejustice.warn";
+        };
+    }
+
+    private static String done(String laterType, int ref) {
+        return switch (laterType) {
+            case "ban" -> "unbanned";
+            case "mute" -> "unmuted";
+            case "jail" -> "let out of jail";
+            default -> ref == 0 ? "given back all their warns" : "given back warn #" + ref;
+        };
+    }
+
+    /** Is there anything to lift? */
+    private boolean has(String laterType, UUID id, int ref) {
+        return switch (laterType) {
+            case "ban" -> banned(id);
+            case "mute" -> muteOf(id, id) != null || store().mutes.containsKey(id);
+            case "jail" -> store().jails.containsKey(id);
+            default -> ref == 0 ? !store().warnsOf(id).isEmpty() : store().warn(ref) != null;
+        };
+    }
+
     private void lift(CommandSender s, Draft d, String reason, long later) {
-        boolean ban = d.type.equals("unban");
-        String what = ban ? "unbanned" : "unmuted";
+        String lt = laterType(d.type);
+        String by = JaceJustice.by(s);
+        if (!has(lt, d.t.id(), d.ref)) {
+            Msg.error(s, "<n> " + switch (lt) {
+                case "ban" -> "isn't banned.";
+                case "mute" -> "isn't muted.";
+                case "jail" -> "isn't in jail.";
+                default -> d.ref == 0 ? "has no warns." : "has no warn #" + d.ref + ".";
+            }, Msg.p("n", d.t.name()));
+            return;
+        }
         if (later > 0) {
-            if (ban ? !banned(d.t.id()) : muteOf(d.t.id(), d.t.id()) == null && !store().mutes.containsKey(d.t.id())) {
-                Msg.error(s, "<n> isn't " + (ban ? "banned." : "muted."), Msg.p("n", d.t.name()));
-                return;
-            }
             Store.LaterUnban u = new Store.LaterUnban();
-            u.type = ban ? "ban" : "mute"; u.id = d.t.id(); u.name = d.t.name(); u.reason = reason; u.by = JaceJustice.by(s);
+            u.type = lt; u.id = d.t.id(); u.name = d.t.name(); u.reason = reason; u.by = by; u.ref = d.ref;
             u.at = System.currentTimeMillis() + later;
             store().laterUnbans.put(u.key(), u);
             store().save();
-            plugin.toStaff(ban ? "jacejustice.ban" : "jacejustice.mute", "<white><n></white> will be " + what + " in <white>" + timeText(later)
-                    + "</white> <gray>(by <by>)</gray>" + (reason.isEmpty() ? "" : ": <gray><r>"), Msg.p("n", d.t.name()), Msg.p("by", u.by), Msg.p("r", reason));
+            plugin.toStaff(perm(lt), "<white><n></white> will be " + done(lt, d.ref) + " in <white>" + timeText(later)
+                    + "</white> <gray>(by <by>)</gray>" + (reason.isEmpty() ? "" : ": <gray><r>"), Msg.p("n", d.t.name()), Msg.p("by", by), Msg.p("r", reason));
             return;
         }
-        boolean done = ban ? unban(d.t.id(), d.t.name(), JaceJustice.by(s), reason, true) : unmute(d.t.id(), JaceJustice.by(s), reason, true);
-        if (!done) {
-            Msg.error(s, "<n> isn't " + (ban ? "banned." : "muted."), Msg.p("n", d.t.name()));
+        if (!liftNow(lt, d.t.id(), d.t.name(), by, reason, d.ref)) {
+            Msg.error(s, "Nothing to lift for <n>.", Msg.p("n", d.t.name()));
             return;
         }
-        plugin.toStaff(ban ? "jacejustice.ban" : "jacejustice.mute", "<white><n></white> was " + what + " by <white><by></white>"
-                + (reason.isEmpty() ? "." : ": <gray><r>"), Msg.p("n", d.t.name()), Msg.p("by", JaceJustice.by(s)), Msg.p("r", reason));
+        plugin.toStaff(perm(lt), "<white><n></white> was " + done(lt, d.ref) + " by <white><by></white>"
+                + (reason.isEmpty() ? "." : ": <gray><r>"), Msg.p("n", d.t.name()), Msg.p("by", by), Msg.p("r", reason));
+    }
+
+    /** Lifts it now and tells them why (in chat now, or when they next join). */
+    boolean liftNow(String laterType, UUID id, String name, String by, String reason, int ref) {
+        return switch (laterType) {
+            case "ban" -> unban(id, name, by, reason, true);
+            case "mute" -> unmute(id, by, reason, true);
+            case "jail" -> unjail(id, name, by, reason);
+            default -> unwarn(id, name, by, reason, ref);
+        };
+    }
+
+    boolean unjail(UUID id, String name, String by, String reason) {
+        Player p = plugin.online(id);
+        Component notice = p == null ? null : notices().lifted("unjail", p.getName(), by, reason);
+        store().laterUnbans.remove(Store.LaterUnban.key("jail", id, 0));
+        if (!plugin.jail().release(id, "let out by " + by, notice)) return false;
+        if (p == null) { store().addNote(id, "unjail", by, reason); store().save(); }
+        return true;
+    }
+
+    boolean unwarn(UUID id, String name, String by, String reason, int ref) {
+        int removed = 0;
+        for (Store.Warn w : store().warnsOf(id)) {
+            if (ref == 0 || w.number == ref) { store().warns.remove(w); removed++; }
+        }
+        store().laterUnbans.remove(Store.LaterUnban.key("warn", id, ref));
+        if (removed == 0) return false;
+        Player p = plugin.online(id);
+        if (p != null) p.sendMessage(notices().lifted("unwarn", p.getName(), by, reason));
+        else store().addNote(id, "unwarn", by, reason);
+        store().save();
+        return true;
     }
 
     // ---- menus --------------------------------------------------------------------------------
@@ -481,6 +636,8 @@ final class Punish implements Listener {
             case "warn" -> "Warn";
             case "unban" -> "Unban";
             case "unmute" -> "Unmute";
+            case "unjail" -> "Unjail";
+            case "unwarn" -> "Unwarn";
             default -> "Punish";
         };
     }
@@ -489,8 +646,8 @@ final class Punish implements Listener {
         return switch (type) {
             case "ban", "unban" -> p.hasPermission("jacejustice.ban");
             case "mute", "unmute" -> p.hasPermission("jacejustice.mute");
-            case "jail" -> p.hasPermission("jacejustice.jail");
-            case "warn" -> p.hasPermission("jacejustice.warn");
+            case "jail", "unjail" -> p.hasPermission("jacejustice.jail");
+            case "warn", "unwarn" -> p.hasPermission("jacejustice.warn");
             default -> false;
         };
     }
@@ -540,7 +697,7 @@ final class Punish implements Listener {
         Store.Punishment mu = muteOf(t.id(), t.online() != null ? t.online().getUniqueId() : t.id());
         if (mu != null) l.add("<red>Muted</red> " + (mu.until == 0 ? "forever" : "for " + Msg.formatDuration(Math.max(1000, mu.until - System.currentTimeMillis()))));
         Store.Jail j = store().jails.get(t.id());
-        if (j != null) l.add("<red>Jailed</red>: " + j.mined + "/" + j.needed + " coal");
+        if (j != null) l.add("<red>Jailed</red>: " + Coal.text(j.mined) + "/" + Coal.text(j.needed) + " coal");
         int warns = store().warnsOf(t.id()).size();
         l.add(warns == 0 ? "No warns" : "<gold>" + warns + " warn" + (warns == 1 ? "" : "s"));
         return l;
@@ -561,11 +718,10 @@ final class Punish implements Listener {
         if (banned(t.id()) && can(staff, "unban")) m.put(20, item(Material.LIME_DYE, "<green>Unban"), p -> timeMenu(p, new Draft(t, "unban")));
         if ((store().mutes.containsKey(t.id()) || muteOf(t.id(), t.id()) != null) && can(staff, "unmute"))
             m.put(22, item(Material.LIME_DYE, "<green>Unmute"), p -> timeMenu(p, new Draft(t, "unmute")));
-        if (store().jails.containsKey(t.id()) && can(staff, "jail")) m.put(24, item(Material.LIME_DYE, "<green>Let out of jail"), p -> {
-            p.closeInventory();
-            plugin.jail().release(t.id(), "let out by " + p.getName());
-            plugin.toStaff("jacejustice.jail", "<white><n></white> was let out of jail by <white><by></white>.", Msg.p("n", t.name()), Msg.p("by", p.getName()));
-        });
+        if (store().jails.containsKey(t.id()) && can(staff, "unjail"))
+            m.put(24, item(Material.LIME_DYE, "<green>Let out of jail"), p -> timeMenu(p, new Draft(t, "unjail")));
+        if (!store().warnsOf(t.id()).isEmpty() && can(staff, "unwarn"))
+            m.put(33, item(Material.LIME_DYE, "<green>Take back a warn"), p -> warnMenu(p, t));
         if (can(staff, "warn")) m.put(31, item(Material.BOOK, "<white>See warns", "Shows them in chat"), p -> {
             p.closeInventory();
             p.performCommand("warns " + t.name());
@@ -573,23 +729,60 @@ final class Punish implements Listener {
         open(staff, m);
     }
 
-    /** Banned or muted players, for /unban and /unmute with no name. */
+    /** Who can be lifted, for /unban, /unmute, /unjail and /unwarn with no name. */
     private void liftList(Player staff, String type, int page) {
-        boolean ban = type.equals("unban");
-        List<Store.Punishment> list = new ArrayList<>();
-        for (Store.Punishment p : (ban ? store().bans : store().mutes).values()) if (p.active()) list.add(p);
-        list.sort(Comparator.comparing(p -> p.name == null ? "" : p.name.toLowerCase(Locale.ROOT)));
-        if (list.isEmpty()) { Msg.send(staff, "<green>Nobody is " + (ban ? "banned" : "muted") + " with Jace Justice. <gray>/" + type + " <player> works for others."); return; }
+        record Row(JaceJustice.Target t, String[] lore) {}
+        List<Row> list = new ArrayList<>();
+        switch (type) {
+            case "unban", "unmute" -> {
+                for (Store.Punishment b : (type.equals("unban") ? store().bans : store().mutes).values()) {
+                    if (!b.active()) continue;
+                    list.add(new Row(new JaceJustice.Target(b.id, b.name, null, JaceCore.get().data().find(b.id)),
+                            new String[]{"By " + safe(b.by), "Reason: " + safe(notices().reasonText(b.reason)), b.until == 0 ? "Forever" : "Ends " + safe(notices().expires(b.until))}));
+                }
+            }
+            case "unjail" -> {
+                for (Store.Jail j : store().jails.values()) {
+                    list.add(new Row(jailTarget(staff, j.name == null ? j.id.toString() : j.name),
+                            new String[]{"By " + safe(j.by), "Reason: " + safe(notices().reasonText(j.reason)), "Mined " + Coal.text(j.mined) + " of " + Coal.text(j.needed) + " coal"}));
+                }
+            }
+            default -> {
+                java.util.Map<UUID, Integer> counts = new java.util.LinkedHashMap<>();
+                java.util.Map<UUID, String> who = new HashMap<>();
+                long now = System.currentTimeMillis();
+                for (Store.Warn w : store().warns) {
+                    if (w.until != 0 && w.until <= now) continue;
+                    counts.merge(w.id, 1, Integer::sum);
+                    who.put(w.id, w.name);
+                }
+                for (Map.Entry<UUID, Integer> e : counts.entrySet()) {
+                    list.add(new Row(new JaceJustice.Target(e.getKey(), who.get(e.getKey()), null, JaceCore.get().data().find(e.getKey())),
+                            new String[]{e.getValue() + " warn" + (e.getValue() == 1 ? "" : "s")}));
+                }
+            }
+        }
+        list.removeIf(r -> r.t() == null || r.t().name() == null);
+        list.sort(Comparator.comparing(r -> r.t().name().toLowerCase(Locale.ROOT)));
+        if (list.isEmpty()) {
+            Msg.send(staff, "<green>" + switch (type) {
+                case "unban" -> "Nobody is banned with Jace Justice.";
+                case "unmute" -> "Nobody is muted with Jace Justice.";
+                case "unjail" -> "Nobody is in jail.";
+                default -> "Nobody has a warn.";
+            } + (type.equals("unban") || type.equals("unmute") ? " <gray>/" + type + " <player> works for others." : ""));
+            return;
+        }
         int pages = Math.max(1, (list.size() + 44) / 45);
         int pg = Math.max(0, Math.min(page, pages - 1));
         Menu m = new Menu(6, "<dark_gray>" + title(type) + ": pick a player");
         for (int i = 0; i < 45 && pg * 45 + i < list.size(); i++) {
-            Store.Punishment b = list.get(pg * 45 + i);
-            JaceJustice.Target t = new JaceJustice.Target(b.id, b.name, null, JaceCore.get().data().find(b.id));
-            m.put(i, head(b.id, b.name, "By " + safe(b.by), "Reason: " + safe(notices().reasonText(b.reason)),
-                    b.until == 0 ? "Forever" : "Ends " + safe(notices().expires(b.until))), p -> {
-                if (allowed(p, t)) timeMenu(p, new Draft(t, type));
-                else p.closeInventory();
+            Row r = list.get(pg * 45 + i);
+            JaceJustice.Target t = r.t();
+            m.put(i, head(t.id(), t.name(), r.lore()), p -> {
+                if (!allowed(p, t)) { p.closeInventory(); return; }
+                if (type.equals("unwarn")) warnMenu(p, t);
+                else timeMenu(p, new Draft(t, type));
             });
         }
         if (pg > 0) m.put(45, item(Material.ARROW, "<white>Back a page"), p -> liftList(p, type, pg - 1));
@@ -597,24 +790,38 @@ final class Punish implements Listener {
         open(staff, m);
     }
 
+    /** One player's warns: pick one to take back, or all of them. */
+    void warnMenu(Player staff, JaceJustice.Target t) {
+        if (!allowed(staff, t)) { staff.closeInventory(); return; }
+        List<Store.Warn> warns = store().warnsOf(t.id());
+        if (warns.isEmpty()) { staff.closeInventory(); Msg.send(staff, "<green><n> has no warns.", Msg.p("n", t.name())); return; }
+        Menu m = new Menu(6, "<dark_gray>Unwarn " + safe(t.name()) + ": which warn?");
+        for (int i = 0; i < 45 && i < warns.size(); i++) {
+            Store.Warn w = warns.get(i);
+            m.put(i, item(Material.PAPER, "<gold>Warn #" + w.number, "Reason: " + safe(notices().reasonText(w.reason)), "By " + safe(w.by),
+                    JaceJustice.ago(w.at) + " ago"), p -> {
+                Draft d = new Draft(t, "unwarn");
+                d.ref = w.number;
+                timeMenu(p, d);
+            });
+        }
+        m.put(49, item(Material.LIME_DYE, "<green>All of them", warns.size() + " warn" + (warns.size() == 1 ? "" : "s")), p -> timeMenu(p, new Draft(t, "unwarn")));
+        open(staff, m);
+    }
+
     private void coalMenu(Player staff, Draft d) {
         Menu m = new Menu(3, "<dark_gray>Jail " + safe(d.t.name()) + ": how much coal?");
         int[] amounts = {8, 16, 32, 64, 128, 256};
-        int max = plugin.getConfig().getInt("jail.max-coal", 1000);
         for (int i = 0; i < amounts.length; i++) {
             int n = amounts[i];
-            if (n > max) continue;
-            m.put(10 + i, item(new ItemStack(Material.COAL, Math.min(64, n)), "<white>" + n + " coal"), p -> { d.coal = n; timeMenu(p, d); });
+            m.put(10 + i, item(new ItemStack(Material.COAL, Math.min(64, n)), "<white>" + n + " coal"),
+                    p -> { d.coal = java.math.BigInteger.valueOf(n); timeMenu(p, d); });
         }
-        m.put(16, item(Material.OAK_SIGN, "<white>Type an amount", "1 to " + max), p -> ask(p, "Type how much coal (1 to " + max + ").", text -> {
-            try {
-                int n = Integer.parseInt(text.trim());
-                if (n < 1 || n > max) throw new NumberFormatException();
-                d.coal = n;
-                timeMenu(p, d);
-            } catch (NumberFormatException bad) {
-                Msg.error(p, "That isn't a number from 1 to " + max + ".");
-            }
+        m.put(16, item(Material.OAK_SIGN, "<white>Type an amount", "Any number, as big as you want"), p -> ask(p, "Type how much coal. Any number works, as big as you want.", text -> {
+            java.math.BigInteger n = Coal.parse(text);
+            if (n == null) { Msg.error(p, "That isn't a number of 1 or more."); return; }
+            d.coal = n;
+            timeMenu(p, d);
         }));
         open(staff, m);
     }
@@ -628,7 +835,7 @@ final class Punish implements Listener {
         switch (d.type) {
             case "warn" -> { labels = new String[]{"Never ends", "1 day", "7 days", "30 days"}; times = new long[]{0, day, 7 * day, 30 * day}; }
             case "jail" -> { labels = new String[]{"Until they mine it", "1 hour", "1 day", "3 days", "7 days"}; times = new long[]{0, h, day, 3 * day, 7 * day}; }
-            case "unban", "unmute" -> { labels = new String[]{"Now", "In 1 hour", "In 1 day", "In 3 days", "In 7 days"}; times = new long[]{0, h, day, 3 * day, 7 * day}; }
+            case "unban", "unmute", "unjail", "unwarn" -> { labels = new String[]{"Now", "In 1 hour", "In 1 day", "In 3 days", "In 7 days"}; times = new long[]{0, h, day, 3 * day, 7 * day}; }
             default -> {
                 labels = new String[]{"1 hour", "6 hours", "1 day", "3 days", "7 days", "14 days", "30 days", "Forever"};
                 times = new long[]{h, 6 * h, day, 3 * day, 7 * day, 14 * day, 30 * day, 0};
@@ -747,13 +954,15 @@ final class Punish implements Listener {
             check(p);
             if (!p.isOnline()) return;
             for (UUID id : new java.util.LinkedHashSet<>(List.of(p.getUniqueId(), JusticeApi.identity(p)))) {
-                String note = store().notes.remove(id);
-                if (note == null) continue;
-                String[] parts = note.split("\n", 3);
-                String kind = parts[0];
-                String by = parts.length > 1 ? parts[1] : "staff";
-                String reason = parts.length > 2 ? parts[2] : "";
-                p.sendMessage(notices().lifted(kind, p.getName(), by, reason));
+                List<String> notes = store().notes.remove(id);
+                if (notes == null) continue;
+                for (String note : notes) {
+                    String[] parts = note.split("\n", 3);
+                    String kind = parts[0];
+                    String by = parts.length > 1 ? parts[1] : "staff";
+                    String reason = parts.length > 2 ? parts[2] : "";
+                    p.sendMessage(notices().lifted(kind, p.getName(), by, reason));
+                }
                 store().save();
             }
         }, 30L);
@@ -807,15 +1016,66 @@ final class Punish implements Listener {
         for (Store.LaterUnban u : new ArrayList<>(store().laterUnbans.values())) {
             if (u.at > now) continue;
             store().laterUnbans.remove(u.key());
-            boolean ban = u.type.equals("ban");
-            boolean done = ban ? unban(u.id, u.name, u.by, u.reason, true) : unmute(u.id, u.by, u.reason, true);
-            if (done) plugin.toStaff(ban ? "jacejustice.ban" : "jacejustice.mute", "<white><n></white> was " + (ban ? "unbanned" : "unmuted")
+            boolean done = liftNow(u.type, u.id, u.name, u.by, u.reason, u.ref);
+            if (done) plugin.toStaff(perm(u.type), "<white><n></white> was " + done(u.type, u.ref)
                     + " as <white><by></white> set up earlier.", Msg.p("n", u.name), Msg.p("by", u.by));
             changed = true;
         }
         changed |= store().bans.values().removeIf(b -> !b.active());
         changed |= store().mutes.values().removeIf(m -> !m.active());
         if (changed) store().save();
+    }
+
+    // ---- Jace Skins: /nick off lifts what was given during the nick ------------------------------
+
+    /** Listens for Jace Skins' NickRemovedEvent, if Jace Skins is on the server. */
+    @SuppressWarnings("unchecked")
+    void hookSkins() {
+        org.bukkit.plugin.Plugin skins = Bukkit.getPluginManager().getPlugin("JaceSkins");
+        if (skins == null || !skins.isEnabled()) return;
+        try {
+            Class<? extends org.bukkit.event.Event> cls = (Class<? extends org.bukkit.event.Event>)
+                    Class.forName("com.jace.skins.NickRemovedEvent", true, skins.getClass().getClassLoader());
+            java.lang.reflect.Method id = cls.getMethod("getPlayerId"), since = cls.getMethod("getSince"),
+                    account = cls.getMethod("isSecondAccount"), nick = cls.getMethod("getNick");
+            Bukkit.getPluginManager().registerEvent(cls, this, EventPriority.MONITOR, (l, e) -> {
+                if (!cls.isInstance(e)) return;
+                try {
+                    if (!(boolean) account.invoke(e)) return;
+                    nickOff((UUID) id.invoke(e), (long) since.invoke(e), String.valueOf(nick.invoke(e)));
+                } catch (ReflectiveOperationException ex) {
+                    plugin.getLogger().warning("Couldn't read a nick coming off: " + ex);
+                }
+            }, plugin);
+            plugin.getLogger().info("Jace Skins found: /nick off lifts bans, mutes and jails given during a Mod+ nick.");
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            plugin.getLogger().warning("Jace Skins is here but its nick event couldn't be found: " + e);
+        }
+    }
+
+    /** A Mod+ nick came off: lift the ban, mute and jail they got while nicked. */
+    void nickOff(UUID id, long since, String nick) {
+        long from = since - 2000;
+        List<String> lifted = new ArrayList<>();
+        Store.Punishment b = store().bans.get(id);
+        if (b != null && b.since >= from) {
+            unban(id, b.name, "nick off", "", false);
+            lifted.add("ban");
+        }
+        Store.Punishment m = store().mutes.get(id);
+        if (m != null && m.since >= from) {
+            unmute(id, "nick off", "", false);
+            lifted.add("mute");
+        }
+        Store.Jail j = store().jails.get(id);
+        if (j != null && j.since >= from) {
+            plugin.jail().release(id, "your nick came off");
+            lifted.add("jail");
+        }
+        if (lifted.isEmpty()) return;
+        String name = b != null ? b.name : m != null ? m.name : j.name;
+        plugin.toStaff("jacejustice.staff", "<white><n></white>'s nick <white><k></white> came off, so the " + String.join(" and ", lifted)
+                + " from while they were nicked " + (lifted.size() == 1 ? "was" : "were") + " lifted.", Msg.p("n", name == null ? "?" : name), Msg.p("k", nick));
     }
 
     /** Ban of another plugin or the vanilla list, laid out the same way. Main thread. */

@@ -167,6 +167,13 @@ public final class JusticeTest extends JavaPlugin implements Listener {
             check("/spawn goes to the lobby (" + where(p) + ")", inLobby(p));
             cmd("warn JaceTester Spamming chat");
             check("warn is saved (" + JusticeApi.warns(id) + ")", JusticeApi.warns(id) == 1);
+            // Give them a rank, a permission in their data and one from another plugin, to see jail take them and give them back.
+            PlayerData d = JaceCore.get().data().get(p);
+            d.rank = "mod";
+            d.permissions.add("jacetest.saved");
+            d.changed();
+            secret = p.addAttachment(this, "jacetest.secret", true);
+            check("before jail they're op and have the other plugin's permission", p.isOp() && p.hasPermission("jacetest.secret"));
             cmd("jail JaceTester 3 Griefing");
         });
         step(4, () -> {
@@ -175,6 +182,17 @@ public final class JusticeTest extends JavaPlugin implements Listener {
             check("jailed player holds the jail pickaxe (" + p.getInventory().getItemInMainHand().getType() + ")",
                     p.getInventory().getItemInMainHand().getType() == Material.STONE_PICKAXE);
             check("jail has coal ore", countCoal(p.getWorld()) > 10);
+            PlayerData d = JaceCore.get().data().get(p);
+            check("jail takes their rank and saved permissions (rank '" + d.rank + "', " + d.permissions + ")", d.rank.isEmpty() && d.permissions.isEmpty());
+            check("jail takes op", !p.isOp());
+            check("jail takes permissions from other plugins too", !p.hasPermission("jacetest.secret"));
+            check("what jail took is saved for later", "mod".equals(data().getString("jails." + id + ".old-rank")) && data().getBoolean("jails." + id + ".old-op"));
+            p.setGameMode(GameMode.CREATIVE);
+            check("can't go into creative in jail (" + p.getGameMode() + ")", p.getGameMode() == GameMode.SURVIVAL);
+            blocked.clear();
+            p.chat("/warns");
+            p.chat("/msg Victim hi");
+            check("jail blocks every command (" + blocked + ")", blocked.equals(List.of("/warns", "/msg Victim hi")));
             p.chat("/spawn");
             p.chat("/lobby");
             p.chat("/stop");
@@ -193,6 +211,20 @@ public final class JusticeTest extends JavaPlugin implements Listener {
         step(4, () -> {
             check("mining all the coal lets them out (" + where(p) + ")", !JusticeApi.jailed(id) && inLobby(p));
             check("the jail pickaxe is gone", !p.getInventory().contains(Material.STONE_PICKAXE));
+            PlayerData d = JaceCore.get().data().get(p);
+            check("getting out gives back their rank and saved permissions (rank '" + d.rank + "', " + d.permissions + ")",
+                    d.rank.equals("mod") && d.permissions.contains("jacetest.saved"));
+            check("getting out gives back op", p.isOp());
+            check("getting out gives back the other plugin's permission", p.hasPermission("jacetest.secret"));
+            p.chat("/jailworld");
+        });
+        step(2, () -> {
+            check("/jailworld takes an admin to the jail as a spectator, not jailed (" + where(p) + ", " + p.getGameMode() + ")",
+                    where(p).equals("jace_jail") && p.getGameMode() == GameMode.SPECTATOR && !JusticeApi.jailed(id));
+            p.chat("/jailworld");
+        });
+        step(3, () -> {
+            check("/jailworld again goes back (" + where(p) + ", " + p.getGameMode() + ")", inLobby(p) && p.getGameMode() != GameMode.SPECTATOR);
             p.chat("/appeal warn 1 I was not spamming at all");
         });
         step(2, () -> {
@@ -205,7 +237,14 @@ public final class JusticeTest extends JavaPlugin implements Listener {
         });
         step(4, () -> {
             check("jailed again", where(p).equals("jace_jail"));
+            p.chat("/appeal jail This should be blocked");
+        });
+        step(2, () -> {
+            check("no /appeal in jail by default (" + appealType(2) + ")", appealType(2).equals("none"));
+            org.bukkit.plugin.Plugin jj = Bukkit.getPluginManager().getPlugin("JaceJustice");
+            jj.getConfig().set("jail.commands-allowed", List.of("appeal"));
             p.chat("/appeal jail I am sorry please let me out");
+            jj.getConfig().set("jail.commands-allowed", List.of());
         });
         step(2, () -> {
             check("jail appeal filed", appealType(2).equals("jail"));
@@ -513,7 +552,54 @@ public final class JusticeTest extends JavaPlugin implements Listener {
         step(1, () -> {
             check("the console can still punish anyone", data().isConfigurationSection("mutes." + boss));
             cmd("unmute Boss");
+            check("Jace Skins is on the test server", Bukkit.getPluginManager().isPluginEnabled("JaceSkins"));
+            cmd("mute JaceTester 1h Mute while nicked");
+            cmd("jail JaceTester 500 Jail while nicked");
+            cmd("ban Victim 1h Ban while nicked");
         });
+        step(3, r(() -> {
+            // A nick that started after these: /nick off lifts them.
+            nickOff(victim, now() - 60_000);
+            nickOff(id, now() - 60_000);
+        }));
+        step(3, () -> {
+            check("/nick off lifts a ban given during the nick", !hasBan(victim) && !listed(victim));
+            check("/nick off lifts a mute given during the nick", !data().isConfigurationSection("mutes." + id) && JaceCore.get().data().get(p).muteUntil == 0);
+            check("/nick off lifts a jail given during the nick (" + where(p) + ")", !JusticeApi.jailed(id) && inLobby(p));
+            cmd("mute JaceTester 1h Mute before the nick");
+        });
+        step(1, r(() -> nickOff(id, now() + 60_000)));
+        step(1, () -> {
+            check("/nick off keeps a mute from before the nick", data().isConfigurationSection("mutes." + id));
+            cmd("unmute JaceTester");
+            cmd("jail Victim 9999999999999999999999999999 Huge");
+            cmd("jail JaceTester 500 Later test");
+            cmd("unjail JaceTester 8s Later reason");
+            cmd("warn JaceTester Later warn");
+            cmd("unwarn JaceTester all 8s Taken back");
+        });
+        step(3, () -> {
+            check("a huge amount of coal is kept exactly (" + data().getString("jails." + victim + ".needed") + ")",
+                    "9999999999999999999999999999".equals(data().getString("jails." + victim + ".needed")) && JusticeApi.coalLeft(victim) == Integer.MAX_VALUE
+                    && JusticeApi.coalLeftExact(victim).toString().equals("9999999999999999999999999999"));
+            check("a timed /unjail waits", JusticeApi.jailed(id) && where(p).equals("jace_jail"));
+            check("a timed /unwarn waits", JusticeApi.warns(id) == 1);
+            cmd("unjail Victim");
+        });
+        step(16, () -> {
+            check("a timed /unjail lets them out later (" + where(p) + ")", !JusticeApi.jailed(id) && inLobby(p));
+            check("a timed /unwarn takes the warn back later", JusticeApi.warns(id) == 0);
+            check("the huge jail is gone after /unjail", !JusticeApi.jailed(victim));
+            check("rank is back after a timed /unjail", JaceCore.get().data().get(p).rank.equals("mod") && p.isOp());
+        });
+    }
+
+    /** Fires Jace Skins' own NickRemovedEvent, as /nick off does for a Mod+ nick. */
+    void nickOff(UUID who, long since) throws Exception {
+        org.bukkit.plugin.Plugin skins = Bukkit.getPluginManager().getPlugin("JaceSkins");
+        Class<?> cls = Class.forName("com.jace.skins.NickRemovedEvent", true, skins.getClass().getClassLoader());
+        Object ev = cls.getConstructor(UUID.class, String.class, long.class, boolean.class).newInstance(who, "Nicky", since, true);
+        Bukkit.getPluginManager().callEvent((org.bukkit.event.Event) ev);
     }
 
     void third(Player p) {
@@ -525,6 +611,7 @@ public final class JusticeTest extends JavaPlugin implements Listener {
         });
         step(3, () -> {
             check("/unjail lets them out (" + where(p) + ")", inLobby(p));
+            check("a jail given while offline still gives back rank and op", JaceCore.get().data().get(p).rank.equals("mod") && p.isOp());
             p.chat("/dangerstop");
         });
         step(3, () -> {
@@ -560,11 +647,18 @@ public final class JusticeTest extends JavaPlugin implements Listener {
         } else if (stage.equals("waiting")) {
             if (hasBan(tester)) return;
             check("the timed unban lifted their ban", !Bukkit.getBanList(BanListType.PROFILE).isBanned((org.bukkit.profile.PlayerProfile) Bukkit.createProfile(tester, "JaceTester")));
-            check("the unban reason is waiting for them", String.valueOf(data().getString("notes." + tester)).endsWith("Your ban was a mistake"));
+            check("the unban reason is waiting for them", String.valueOf(data().getStringList("notes." + tester)).endsWith("Your ban was a mistake]"));
             cmd("jail JaceTester 2 Offline jail");
             stage("unbanned");
         }
     }
 
     UUID tester;
+    org.bukkit.permissions.PermissionAttachment secret;
+    final List<String> blocked = new java.util.ArrayList<>();
+
+    @EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
+    public void onCommandTry(org.bukkit.event.player.PlayerCommandPreprocessEvent e) {
+        if (e.isCancelled()) blocked.add(e.getMessage());
+    }
 }

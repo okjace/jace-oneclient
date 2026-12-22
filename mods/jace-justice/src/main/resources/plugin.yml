@@ -6,7 +6,7 @@ author: Claude for Jace Server
 description: Bans, mutes, jail (mine coal to get out), warns and appeals with menus and times, /restart and /stop for games, and the danger commands.
 depend: [JaceCore, JaceWorlds]
 # Loads after these so its /ban, /mute and /warn are the ones that work.
-softdepend: [JaceAdmin, JaceChat, JaceRanks, Essentials]
+softdepend: [JaceAdmin, JaceChat, JaceRanks, JaceSkins, Essentials]
 permissions:
   jacejustice.staff:
     description: Mods and higher. Ban, mute, warn, jail and review appeals, and /punish.
@@ -36,5 +36,5 @@ permissions:
     description: /dangerrestart and /dangerstop restart or stop the whole server.
     default: op
   jacejustice.admin:
-    description: Build in the jail in creative and rebuild it (/jail rebuild).
+    description: Build in the jail in creative, rebuild it (/jail rebuild) and look around it with /jailworld.
     default: op

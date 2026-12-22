@@ -3,14 +3,15 @@
 jail:
   # The jail is its own world, made for you the first time (a room with a coal mine in it).
   world: jace_jail
-  # Coal to mine when /jail doesn't say how much, and the most staff can ask for.
+  # Coal to mine when /jail doesn't say how much. Staff can ask for any amount, as big as they like.
   default-coal: 32
-  max-coal: 1000
   # How much of the mine is coal ore (0.0 to 1.0) and how many seconds a mined block takes to grow back.
   coal-chance: 0.35
   regrow-seconds: 20
-  # Commands a jailed player can still use.
-  allowed-commands: [jail, appeal, msg, tell, w, r, reply, rules, help]
+  # A jailed player loses their rank, permissions and op (all given back when they're let out),
+  # stays in survival, and can't use any commands. List commands here to let them use some,
+  # like [appeal] so they can /appeal from jail.
+  commands-allowed: []
 
 warns:
   # Console commands to run when someone reaches a number of warns. {player} is their name.
@@ -56,6 +57,8 @@ punish:
     warn: [Spamming, Being toxic, Breaking the rules, Swearing]
     unban: [Appeal accepted, The ban was a mistake, Time served]
     unmute: [Appeal accepted, The mute was a mistake]
+    unjail: [Appeal accepted, The jail was a mistake, Time served]
+    unwarn: [Appeal accepted, The warn was a mistake]
   # Commands a muted player can't use either.
   muted-blocked-commands: [msg, tell, w, r, reply, whisper, m, me, say]
 
@@ -72,6 +75,8 @@ messages:
     warn: Warning
     unban: Unbanned
     unmute: Unmuted
+    unjail: Unjailed
+    unwarn: Warn Removed
   hello:
     ban-join: "<gray>Hello <white>{player}</white>, your join request has been denied because you are <red>banned</red>.</gray>"
     ban-kick: "<gray>Hello <white>{player}</white>, you have been removed from the server because you are <red>banned</red>.</gray>"
@@ -80,6 +85,8 @@ messages:
     warn: "<gray>Hello <white>{player}</white>, you have been <gold>warned</gold> by <white>{by}</white>.</gray>"
     unban: "<gray>Welcome back <white>{player}</white>, you have been <green>unbanned</green> by <white>{by}</white>.</gray>"
     unmute: "<gray>Hello <white>{player}</white>, you have been <green>unmuted</green> by <white>{by}</white>.</gray>"
+    unjail: "<gray>Hello <white>{player}</white>, you have been <green>let out of jail</green> by <white>{by}</white>. Your rank and permissions are back.</gray>"
+    unwarn: "<gray>Hello <white>{player}</white>, a warn was <green>taken back</green> by <white>{by}</white>.</gray>"
   # The appeal line. {appeal} is one of the three below.
   appeal: "<gray>{appeal}</gray>"
   appeal-web: "You can appeal at <white><u>{link}</u></white> with the code <yellow><b>{code}</b></yellow>"

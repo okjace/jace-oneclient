@@ -62,10 +62,16 @@ public final class JusticeApi {
         return JaceJustice.get().store().jails.containsKey(id);
     }
 
-    /** Coal still to mine, or 0 when not jailed. */
+    /** Coal still to mine, or 0 when not jailed. Huge amounts read as Integer.MAX_VALUE: see {@link #coalLeftExact(UUID)}. */
     public static int coalLeft(UUID id) {
+        java.math.BigInteger left = coalLeftExact(id);
+        return left.min(java.math.BigInteger.valueOf(Integer.MAX_VALUE)).intValue();
+    }
+
+    /** Coal still to mine, any size, or 0 when not jailed. */
+    public static java.math.BigInteger coalLeftExact(UUID id) {
         Store.Jail j = JaceJustice.get().store().jails.get(id);
-        return j == null ? 0 : Math.max(0, j.needed - j.mined);
+        return j == null ? java.math.BigInteger.ZERO : j.left();
     }
 
     public static void jail(UUID id, String name, int coal, String reason, String by) {
