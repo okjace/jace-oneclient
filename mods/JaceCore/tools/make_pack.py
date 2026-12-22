@@ -101,9 +101,16 @@ def main():
         files[hl + part + ".png"] = png(24, 24, [(0, 0, 0, 0)] * (24 * 24))
         files[hl + part + ".png.mcmeta"] = meta
     files["assets/jace/items/blank.json"] = json.dumps({"model": {"type": "minecraft:empty"}}).encode()
+    # 1.21.2 and 1.21.3 read the item_model jace:blank as the model jace:item/blank (no items/ folder yet):
+    # an item drawn from a see-through picture, which draws nothing. (1.21.1 has no item_model at all: there the
+    # blank slots are structure voids, which the copy of this pack for 1.21.1 makes see-through, see Pack.java.)
+    files["assets/jace/textures/item/empty.png"] = png(16, 16, [(0, 0, 0, 0)] * 256)
+    files["assets/jace/models/item/blank.json"] = json.dumps(
+        {"parent": "minecraft:item/generated", "textures": {"layer0": "jace:item/empty"}}).encode()
     # No "Inventory" label: the player's items are put away while a Jace menu is open.
     for lang in ("en_us", "en_gb", "en_ca", "en_au", "en_nz"):
         files[f"assets/minecraft/lang/{lang}.json"] = json.dumps({"container.inventory": ""}).encode()
+    # For 26.3 and newer. Older game versions (back to 1.21.1) get a copy with their own pack format (Pack.forFormat).
     files["pack.mcmeta"] = json.dumps({"pack": {"description": "§bJace Server §7menus",
                                                  "min_format": 97, "max_format": 120}}, indent=1).encode()
     files["pack.png"] = icon()

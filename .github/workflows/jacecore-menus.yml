@@ -1,0 +1,174 @@
+# In-game test of JaceCore's menu screens on every game version from 1.21.1 to 26.4: a Purpur 26.3 server (what
+# Jace's server runs) with ViaVersion, ViaBackwards and JaceCore, and a plain Minecraft client of each version
+# (no mods) that joins it. JaceCore sends its resource pack (the copy for that version), the client takes it
+# (the server is set to "Server Resource Packs: Enabled" in its server list), and a small probe plugin opens
+# /settings games once the pack has loaded. Screenshots go in the log between SHOT-BEGIN and SHOT-END.
+name: JaceCore menus on every version
+
+on:
+  push:
+    branches: ["claude/server-requested-mods-pr7p7p"]
+    paths: [".github/workflows/jacecore-menus.yml", "mods/JaceCore/**"]
+  workflow_dispatch:
+
+jobs:
+  game:
+    name: client ${{ matrix.client }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        client: ["1.21.1", "1.21.3", "1.21.11", "26.3", "26.4"]
+    env:
+      CLIENT: ${{ matrix.client }}
+      SERVER_MC: "26.3"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          java-version: "25"
+          distribution: microsoft
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: false
+      - name: Packages for a screen without a monitor, and a launcher for plain Minecraft
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb imagemagick libgl1-mesa-dri libglx-mesa0 mesa-utils x11-utils xdotool >/dev/null
+          pip install -q portablemc
+          portablemc --version || true
+      - name: Build JaceCore and the probe plugin
+        run: |
+          cp -r mods/jace-server-mods/gradle mods/jace-server-mods/gradlew mods/JaceCore/
+          chmod +x mods/JaceCore/gradlew
+          mkdir -p /tmp/probe/src/main/java/probe /tmp/probe/src/main/resources
+          cp mods/JaceCore/settings.gradle.kts /tmp/probe/ && sed -i 's/"[^"]*"/"probe"/' /tmp/probe/settings.gradle.kts
+          sed 's/version = "2.0.0"/version = "1"/' mods/JaceCore/build.gradle.kts > /tmp/probe/build.gradle.kts
+          cat > /tmp/probe/src/main/resources/plugin.yml <<'EOF'
+          name: MenuProbe
+          version: '1'
+          main: probe.Probe
+          api-version: '26.3'
+          depend: [JaceCore]
+          EOF
+          cat > /tmp/probe/src/main/java/probe/Probe.java <<'EOF'
+          package probe;
+
+          import org.bukkit.Bukkit;
+          import org.bukkit.event.EventHandler;
+          import org.bukkit.event.Listener;
+          import org.bukkit.event.player.PlayerJoinEvent;
+          import org.bukkit.event.player.PlayerResourcePackStatusEvent;
+          import org.bukkit.plugin.java.JavaPlugin;
+
+          /** Test only: logs each resource pack answer, and opens /settings games once the Jace pack loaded. */
+          public final class Probe extends JavaPlugin implements Listener {
+              @Override
+              public void onEnable() {
+                  getServer().getPluginManager().registerEvents(this, this);
+              }
+
+              @EventHandler
+              public void onJoin(PlayerJoinEvent e) {
+                  getLogger().info("[probe] " + e.getPlayer().getName() + " joined");
+              }
+
+              @EventHandler
+              public void onStatus(PlayerResourcePackStatusEvent e) {
+                  getLogger().info("[probe] " + e.getPlayer().getName() + " pack " + e.getID() + " " + e.getStatus());
+                  if (e.getStatus() != PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED) return;
+                  Bukkit.getScheduler().runTaskLater(this, () -> {
+                      e.getPlayer().performCommand("settings games");
+                      getLogger().info("[probe] opened settings games, now "
+                              + e.getPlayer().getOpenInventory().getTopInventory().getSize() + " slots");
+                  }, 60L);
+              }
+          }
+          EOF
+          for attempt in 1 2 3; do
+            mods/JaceCore/gradlew -p mods/JaceCore build --no-daemon && mods/JaceCore/gradlew -p /tmp/probe build --no-daemon && exit 0
+            sleep $((attempt * 30))
+          done
+          exit 1
+      - name: The JaceCore jar, readable from the log
+        if: matrix.client == '26.3'
+        run: |
+          jar=$(ls mods/JaceCore/build/libs/*.jar | grep -v sources | head -1)
+          sha256sum "$jar"
+          echo "JAR-BEGIN $(basename "$jar")"; base64 -w 76 "$jar"; echo "JAR-END"
+      - name: Purpur, ViaVersion and ViaBackwards
+        run: |
+          mkdir -p /tmp/srv/plugins/JaceCore
+          cd /tmp/srv
+          build=$(curl -sf https://api.purpurmc.org/v2/purpur/$SERVER_MC/latest)
+          echo "Purpur $SERVER_MC build $(echo "$build" | jq -r .build)"
+          curl -sfL https://api.purpurmc.org/v2/purpur/$SERVER_MC/latest/download -o paper.jar
+          echo "$(echo "$build" | jq -r .md5)  paper.jar" | md5sum -c
+          for p in viaversion viabackwards; do
+            v=$(curl -sf "https://api.modrinth.com/v2/project/$p/version?loaders=%5B%22paper%22%5D" | jq -c '.[0]')
+            echo "$p $(echo "$v" | jq -r .version_number) $(echo "$v" | jq -r '.game_versions[-3:]|join(",")')"
+            curl -sfL "$(echo "$v" | jq -r '.files[0].url')" -o plugins/$p.jar
+            echo "$(echo "$v" | jq -r '.files[0].hashes.sha512')  plugins/$p.jar" | sha512sum -c
+          done
+          cp $(ls $GITHUB_WORKSPACE/mods/JaceCore/build/libs/*.jar | grep -v sources | head -1) plugins/
+          cp /tmp/probe/build/libs/*.jar plugins/
+          cat > plugins/JaceCore/config.yml <<'EOF'
+          web-editor:
+            enabled: true
+            port: 25568
+            address: 127.0.0.1
+          site:
+            enabled: false
+          EOF
+          echo "eula=true" > eula.txt
+          printf 'online-mode=false\nserver-port=25565\nlevel-type=minecraft\\:flat\ngenerate-structures=false\nview-distance=4\nsimulation-distance=4\nspawn-protection=0\nmotd=Jace Test Server\n' > server.properties
+          (java -Xmx2G -jar paper.jar --nogui > /tmp/server.log 2>&1 &)
+          for i in $(seq 1 180); do grep -q 'Done (' /tmp/server.log && break; sleep 2; done
+          grep -i 'jacecore\|jace core\|resource pack\|viaversion\|viabackwards\|error\|exception' /tmp/server.log | head -40
+          grep -q 'Done (' /tmp/server.log
+      - name: Join with plain Minecraft ${{ matrix.client }}
+        run: |
+          mkdir -p ~/.minecraft /tmp/shots
+          # the server list says "Server Resource Packs: Enabled" for the test server, so the pack is taken
+          # without the question (Quick Play looks the server up in this list)
+          python3 - <<'PY'
+          import os, struct
+          def s(t): b = t.encode(); return struct.pack('>H', len(b)) + b
+          def entry(ip):
+              return (b'\x08' + s('ip') + s(ip) + b'\x08' + s('name') + s('Jace Test Server')
+                      + b'\x01' + s('acceptTextures') + b'\x01' + b'\x00')
+          ips = ['127.0.0.1', '127.0.0.1:25565', 'localhost', 'localhost:25565']
+          data = b'\x0a' + s('') + b'\x09' + s('servers') + b'\x0a' + struct.pack('>i', len(ips)) + b''.join(entry(i) for i in ips) + b'\x00'
+          open(os.path.expanduser('~/.minecraft/servers.dat'), 'wb').write(data)
+          PY
+          printf 'guiScale:2\nonboardAccessibility:false\nskipMultiplayerWarning:true\njoinedFirstServer:true\ntutorialStep:none\npauseOnLostFocus:false\nnarrator:0\n' > ~/.minecraft/options.txt
+          Xvfb :99 -screen 0 1280x720x24 +extension GLX +extension COMPOSITE +render -noreset >/tmp/xvfb.log 2>&1 &
+          export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1
+          for i in $(seq 1 30); do glxinfo -B >/dev/null 2>&1 && break; sleep 1; done
+          glxinfo -B | grep -i 'renderer\|version' | head -5 || true
+          portablemc start --help | head -60
+          (portablemc start "$CLIENT" -u Probe --server 127.0.0.1 --server-port 25565 --resolution 854x480 > /tmp/client.log 2>&1 &)
+          shot() { import -window root /tmp/shots/$1.png 2>/dev/null; }
+          opened=""
+          for i in $(seq 1 120); do
+            sleep 5
+            if [ $((i % 6)) = 0 ]; then shot "wait-$i"; fi
+            # a pack question that still shows (if the server list didn't count): answer Yes
+            if [ $i = 24 ] && ! grep -q 'SUCCESSFULLY_LOADED' /tmp/server.log; then
+              xdotool search --name 'Minecraft' windowactivate --sync key Tab key Return 2>/dev/null || true
+            fi
+            if grep -q '\[probe\] opened settings' /tmp/server.log; then opened=1; break; fi
+            pgrep -f 'net.minecraft\|minecraft' >/dev/null || { echo "the game stopped"; break; }
+          done
+          sleep 5; shot "menu"
+          xdotool mousemove 640 300 2>/dev/null; sleep 2; shot "menu-hover"
+          echo "---- server"; grep '\[probe\]\|JaceCore\|ViaVersion\|logged in\|lost connection\|Exception' /tmp/server.log | tail -40
+          echo "---- client"; tail -n 60 /tmp/client.log
+          log=$(ls ~/.minecraft/logs/latest.log 2>/dev/null)
+          [ -n "$log" ] && { echo "---- game log (packs, fonts, models)"; grep -i 'pack\|font\|model\|missing\|unable\|error' "$log" | grep -v 'DEBUG' | tail -60; }
+          for f in /tmp/shots/*.png; do
+            convert "$f" -quality 70 /tmp/s.jpg
+            echo "SHOT-BEGIN $(basename $f .png)"; base64 -w0 /tmp/s.jpg; echo; echo "SHOT-END"
+          done
+          [ -n "$opened" ] && grep -q 'opened settings games, now 45' /tmp/server.log

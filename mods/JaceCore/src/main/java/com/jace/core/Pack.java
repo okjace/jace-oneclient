@@ -63,9 +63,13 @@ public final class Pack implements Listener {
         return p != null && loaded.contains(p.getUniqueId());
     }
 
-    /** A copy of an item that shows nothing (for the extra slots of a big button), keeping its name and lore. */
+    /**
+     * A copy of an item that shows nothing (for the extra slots of a big button), keeping its name and lore.
+     * The item model jace:blank hides it on 1.21.2 and newer; it's a structure void too, which the pack's copy for
+     * 1.21.1 (no item models there) draws see-through.
+     */
     public static org.bukkit.inventory.ItemStack blank(org.bukkit.inventory.ItemStack it) {
-        org.bukkit.inventory.ItemStack b = it.clone();
+        org.bukkit.inventory.ItemStack b = it.withType(org.bukkit.Material.STRUCTURE_VOID);
         b.editMeta(m -> m.setItemModel(BLANK));
         return b;
     }
@@ -86,7 +90,53 @@ public final class Pack implements Listener {
         return f;
     }
 
-    /** A small pack an older game version can load: just the name and picture (the menu screens need a new version). */
+    /** The oldest pack format that gets the menu screens: 1.21.1. Older versions get the small pack. */
+    static final int OLDEST_MENUS = 34;
+    private static final java.util.Map<Integer, byte[]> fullZips = new ConcurrentHashMap<>();
+
+    /**
+     * The whole pack for an older game version (1.21.1 to 26.2): the same menu fonts, with that version's pack format,
+     * so it loads there. 1.21.1 also gets a see-through structure void (see {@link #blank}).
+     */
+    static byte[] forFormat(int format) {
+        return fullZips.computeIfAbsent(format, f -> {
+            try {
+                var bytes = new java.io.ByteArrayOutputStream();
+                try (var out = new java.util.zip.ZipOutputStream(bytes);
+                     var in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zip))) {
+                    for (var e = in.getNextEntry(); e != null; e = in.getNextEntry()) {
+                        if (e.getName().equals("pack.mcmeta")) continue;
+                        out.putNextEntry(entry(e.getName()));
+                        out.write(in.readAllBytes());
+                        out.closeEntry();
+                    }
+                    // Up to 1.21.8 (format 64) a pack names one format (and a range from 1.20.2 on); from 1.21.9 (65) a range.
+                    // The range reaches up to 26.x, so a version between the ones listed in formatFor still loads it.
+                    String meta = f < 65
+                            ? "{\"pack\":{\"pack_format\":" + f + ",\"supported_formats\":[" + f + ",64],\"description\":\"\u00a7bJace Server \u00a77menus\"}}"
+                            : "{\"pack\":{\"min_format\":" + f + ",\"max_format\":120,\"description\":\"\u00a7bJace Server \u00a77menus\"}}";
+                    out.putNextEntry(entry("pack.mcmeta"));
+                    out.write(meta.getBytes(StandardCharsets.UTF_8));
+                    out.closeEntry();
+                    if (f < 42) {
+                        out.putNextEntry(entry("assets/minecraft/models/item/structure_void.json"));
+                        out.write("{\"parent\":\"minecraft:item/generated\",\"textures\":{\"layer0\":\"jace:item/empty\"}}".getBytes(StandardCharsets.UTF_8));
+                        out.closeEntry();
+                    }
+                }
+                return bytes.toByteArray();
+            } catch (IOException e) { return null; }
+        });
+    }
+
+    /** A zip entry with a fixed time, so the same pack always has the same hash (players keep it between restarts). */
+    private static java.util.zip.ZipEntry entry(String name) {
+        var e = new java.util.zip.ZipEntry(name);
+        e.setTime(1767225600000L);
+        return e;
+    }
+
+    /** A small pack a game version older than 1.21.1 can load: just the name and picture (no menu screens there). */
     static byte[] oldZip(int format) {
         return oldZips.computeIfAbsent(format, f -> {
             try {
@@ -115,6 +165,20 @@ public final class Pack implements Listener {
     public static void serve(HttpExchange ex) throws IOException {
         try (ex) {
             String path = ex.getRequestURI().getPath();
+            if (zip != null && path.startsWith("/pack/jace-v")) {
+                // /pack/jace-v<format>-<hash>.zip: the whole pack for an older version
+                byte[] z = null;
+                try {
+                    int f = Integer.parseInt(path.substring(12, path.indexOf('-', 12)));
+                    if (f >= OLDEST_MENUS) z = forFormat(f);
+                } catch (Exception ignored) { }
+                if (z == null) { ex.sendResponseHeaders(404, -1); return; }
+                ex.getResponseHeaders().set("Content-Type", "application/zip");
+                boolean head = ex.getRequestMethod().equalsIgnoreCase("HEAD");
+                ex.sendResponseHeaders(200, head ? -1 : z.length);
+                if (!head) try (OutputStream out = ex.getResponseBody()) { out.write(z); }
+                return;
+            }
             if (zip != null && path.startsWith("/pack/jace-old-")) {
                 // /pack/jace-old-<format>-<hash>.zip
                 byte[] z = null;
@@ -138,7 +202,7 @@ public final class Pack implements Listener {
         }
     }
 
-    /** Offers the pack (every join, and /resourcepack). Older game versions get the small pack they can read. */
+    /** Offers the pack (every join, and /resourcepack). 1.21.1 to 26.2 get a copy with their pack format; older versions a small pack. */
     static void offer(Player p) {
         String url = url();
         if (url == null || !p.isOnline()) return;
@@ -146,6 +210,17 @@ public final class Pack implements Listener {
         int v = Clients.protocol(p);
         if (v > 0 && v < Clients.serverProtocol()) {
             int f = formatFor(v);
+            if (f >= OLDEST_MENUS) {
+                // 1.21.1 and newer: the whole pack, with this version's pack format, so the menu screens show here too
+                byte[] z = forFormat(f);
+                if (z == null) return;
+                try {
+                    byte[] h = MessageDigest.getInstance("SHA-1").digest(z);
+                    String vUrl = url.substring(0, url.indexOf("/pack/")) + "/pack/jace-v" + f + "-" + HexFormat.of().formatHex(h).substring(0, 12) + ".zip";
+                    p.setResourcePack(PACK_ID, vUrl, h, Msg.parse("<aqua>Jace Server</aqua> <gray>has its own menu screens. Load them?"), false);
+                } catch (Exception ignored) { }
+                return;
+            }
             byte[] z = oldZip(f);
             if (z == null) return;
             try {
