@@ -97,11 +97,32 @@ public final class SkinsTest extends JavaPlugin implements Listener {
         else second(p);
     }
 
+    private void diagnose(Player p) {
+        for (String name : List.of("skin", "nick", "me", "version", "jaceskins:skin")) {
+            Command c = Bukkit.getCommandMap().getKnownCommands().get(name);
+            getLogger().info("SKINTEST diag map " + name + " = " + (c == null ? "none" : c.getClass().getName() + " perm=" + c.getPermission() + " ok=" + c.testPermissionSilent(p)));
+        }
+        try {
+            Object ms = Bukkit.getServer().getClass().getMethod("getServer").invoke(Bukkit.getServer());
+            Object cmds = null;
+            for (var m : ms.getClass().getMethods()) if (m.getParameterCount() == 0 && m.getReturnType().getSimpleName().equals("Commands")) { cmds = m.invoke(ms); break; }
+            Object disp = cmds.getClass().getMethod("getDispatcher").invoke(cmds);
+            Object root = disp.getClass().getMethod("getRoot").invoke(disp);
+            java.util.Collection<?> kids = (java.util.Collection<?>) root.getClass().getMethod("getChildren").invoke(root);
+            List<String> names = new ArrayList<>();
+            for (Object k : kids) names.add((String) k.getClass().getMethod("getName").invoke(k));
+            getLogger().info("SKINTEST diag dispatcher has " + names.size() + " commands; skin=" + names.contains("skin") + " nick=" + names.contains("nick") + " me=" + names.contains("me") + " version=" + names.contains("version"));
+        } catch (Throwable t) { getLogger().info("SKINTEST diag dispatcher failed: " + t); }
+    }
+
     private PlayerData data(Player p) { return JaceCore.get().data().get(p); }
 
     private void first(Player p) {
         // Not an op: everything comes from the rank, like on the real server.
         data(p).rank = "Admin";
+        at(20, () -> diagnose(p));
+        at(25, () -> { say(p, "/me hello"); say(p, "/version"); });
+        at(30, () -> getLogger().info("SKINTEST dispatchCommand(player, skin help) gave " + Bukkit.dispatchCommand(p, "skin help")));
         at(40, () -> say(p, "/skin Notch"));
         at(200, () -> {
             check(wearing(p, "Notch"), "/skin Notch puts Notch's skin on (" + who(p) + ")");
