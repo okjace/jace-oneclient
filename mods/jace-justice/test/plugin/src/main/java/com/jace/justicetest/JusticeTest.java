@@ -308,6 +308,17 @@ public final class JusticeTest extends JavaPlugin implements Listener {
     void punishSteps(Player p) {
         UUID id = p.getUniqueId();
         step(1, () -> {
+            // Staff need a higher rank than who they punish. Give the tester one, like a Mod rank would.
+            com.jace.core.Hooks.Ranks old = com.jace.core.Hooks.ranks;
+            com.jace.core.Hooks.ranks = (com.jace.core.Hooks.Ranks) java.lang.reflect.Proxy.newProxyInstance(com.jace.core.Hooks.Ranks.class.getClassLoader(),
+                    new Class<?>[]{com.jace.core.Hooks.Ranks.class}, (proxy, m, args) -> {
+                        if (m.getName().equals("weight") && args != null && args.length == 1 && args[0] instanceof PlayerData d) return d.id.equals(id) ? 100 : 0;
+                        try {
+                            return m.invoke(old, args);
+                        } catch (java.lang.reflect.InvocationTargetException e) {
+                            throw e.getCause();
+                        }
+                    });
             PlayerData vd = JaceCore.get().data().get(victim);
             vd.name = "Victim";
             vd.changed();

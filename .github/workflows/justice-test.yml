@@ -83,8 +83,8 @@ jobs:
           python3 mods/jace-justice/test/fake_player.py --packets /tmp/gen/out/reports/packets.json \
             --protocol $PROTOCOL --seconds 180 | tee /tmp/player1.log || true
           grep 'JUSTEST' /tmp/server.log || true
-          grep 'disconnected by the server' /tmp/player1.log | tail -1
-          grep 'disconnected by the server' /tmp/player1.log | grep -q 'removed from the server because you are '
+          grep -A5 'lost connection' /tmp/server.log | tail -8
+          grep -q 'removed from the server because you are banned' /tmp/server.log
       - name: 2. Banned, appeal on the website
         timeout-minutes: 3
         run: |
