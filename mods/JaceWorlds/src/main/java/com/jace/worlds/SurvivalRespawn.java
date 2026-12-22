@@ -113,7 +113,7 @@ final class SurvivalRespawn implements Listener {
             case MAGMA_BLOCK, CACTUS, CAMPFIRE, SOUL_CAMPFIRE, POWDER_SNOW, SWEET_BERRY_BUSH, POINTED_DRIPSTONE, BEDROCK -> { return false; }
             default -> { }
         }
-        if (ground.getY() < ground.getWorld().getMinHeight() + 5) return false;
+        if (ground.getY() <= ground.getWorld().getMinHeight()) return false;   // superflat ground is only 3 blocks up
         Block feet = ground.getRelative(0, 1, 0), head = ground.getRelative(0, 2, 0);
         return feet.isPassable() && !feet.isLiquid() && head.isPassable() && !head.isLiquid() && feet.getType() != Material.FIRE && feet.getType() != Material.LAVA;
     }

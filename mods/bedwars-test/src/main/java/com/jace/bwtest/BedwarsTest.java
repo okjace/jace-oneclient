@@ -299,7 +299,7 @@ public final class BedwarsTest extends JavaPlugin implements Listener {
             for (Entity en : p.getWorld().getEntities()) {
                 if (en instanceof TextDisplay) labels++;
                 if (en instanceof Villager v && "preview".equals(v.getPersistentDataContainer().get(item, PersistentDataType.STRING))) shops++;
-                if (en instanceof org.bukkit.entity.BlockDisplay) spinners++;
+                if (en instanceof org.bukkit.entity.ItemDisplay d && (d.getItemStack().getType() == Material.DIAMOND_BLOCK || d.getItemStack().getType() == Material.EMERALD_BLOCK)) spinners++;
             }
             check(labels >= 4, "building the map shows labels on spawns, beds and generators (" + labels + ")");
             check(shops >= 1, "building the map shows shopkeepers where shops go (" + shops + ")");
@@ -372,27 +372,41 @@ public final class BedwarsTest extends JavaPlugin implements Listener {
             int now = count(home, 34, m -> m.name().endsWith("_WOOL"));
             check(now - wool >= 5, "the bridge egg lays a wool bridge (" + (now - wool) + " blocks)");
         });
-        // Fireball: a block a player placed breaks, the map under it doesn't.
-        Block target = floor.getRelative(3, 1, 0);
-        Block under = target.getRelative(BlockFace.DOWN);
+        // Fireball: a block a player placed breaks, the map under it doesn't. Spots by spawns and generators are
+        // kept clear by the game, so try a few until one takes the block.
+        Block[] target = new Block[1];
+        Material[] underWas = new Material[1];
         at(70, () -> {
             p.setGameMode(GameMode.SURVIVAL);
-            target.setType(Material.RED_WOOL);
-            BlockPlaceEvent pe = new BlockPlaceEvent(target, target.getState(), under, new ItemStack(Material.RED_WOOL), p, true, EquipmentSlot.HAND);
-            Bukkit.getPluginManager().callEvent(pe);
-            Fireball fb = w.spawn(target.getLocation().add(0.5, 4, 0.5), Fireball.class, f -> {
+            int[][] tries = {{6, 0}, {-6, 0}, {0, 6}, {0, -6}, {5, 5}, {-5, 5}, {5, -5}, {-5, -5}, {8, 0}, {0, 8}, {-8, 0}, {0, -8}};
+            for (int[] t : tries) {
+                Block b = floor.getRelative(t[0], 1, t[1]);
+                Block u = b.getRelative(BlockFace.DOWN);
+                if (!b.getType().isAir() || u.getType().isAir()) continue;
+                b.setType(Material.RED_WOOL);
+                BlockPlaceEvent pe = new BlockPlaceEvent(b, b.getState(), u, new ItemStack(Material.RED_WOOL), p, true, EquipmentSlot.HAND);
+                Bukkit.getPluginManager().callEvent(pe);
+                if (pe.isCancelled()) { b.setType(Material.AIR); getLogger().info("BWTEST (placing at " + t[0] + "," + t[1] + " was not allowed)"); continue; }
+                target[0] = b;
+                underWas[0] = u.getType();
+                break;
+            }
+            check(target[0] != null, "a player can place a block on their island to test the fireball");
+            if (target[0] == null) return;
+            Fireball fb = w.spawn(target[0].getLocation().add(0.5, 4, 0.5), Fireball.class, f -> {
                 f.setDirection(new Vector(0, -1, 0));
                 f.setYield(2f);
                 f.setShooter(p);
                 f.getPersistentDataContainer().set(item, PersistentDataType.STRING, "fireball");
             });
-            getLogger().info("BWTEST fireball at " + fb.getLocation().toVector() + ", target " + target.getType() + ", under " + under.getType());
+            getLogger().info("BWTEST fireball at " + fb.getLocation().toVector() + ", target " + target[0].getType() + ", under " + underWas[0]);
+            at(10, () -> getLogger().info("BWTEST fireball after half a second: " + (fb.isValid() ? "flying at " + fb.getLocation().toVector() : "gone")));
         });
-        Material[] underWas = new Material[1];
-        at(69, () -> underWas[0] = under.getType());
         at(110, () -> {
-            check(target.getType() == Material.AIR, "a fireball breaks blocks players placed (" + target.getType() + ")");
-            check(underWas[0] == Material.AIR || under.getType() != Material.AIR, "a fireball doesn't break the map itself (" + underWas[0] + " is now " + under.getType() + ")");
+            if (target[0] == null) return;
+            Block under = target[0].getRelative(BlockFace.DOWN);
+            check(target[0].getType() == Material.AIR, "a fireball breaks blocks players placed (" + target[0].getType() + ")");
+            check(under.getType() == underWas[0], "a fireball doesn't break the map itself (" + underWas[0] + " is now " + under.getType() + ")");
         });
         // Fire charge from the hotbar is thrown as a fireball.
         int f0 = fireballs;
