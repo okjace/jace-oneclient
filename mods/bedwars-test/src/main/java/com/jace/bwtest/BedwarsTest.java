@@ -89,6 +89,19 @@ public final class BedwarsTest extends JavaPlugin implements Listener {
 
     @EventHandler public void onLightning(LightningStrikeEvent e) { lightning++; }
 
+    private boolean watchMoves;
+
+    @EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
+    public void onRespawn(org.bukkit.event.player.PlayerRespawnEvent e) {
+        getLogger().info("BWTEST (respawn: reason " + e.getRespawnReason() + ", bed " + e.isBedSpawn() + ", anchor " + e.isAnchorSpawn()
+                + ", to " + e.getRespawnLocation().getWorld().getName() + " " + e.getRespawnLocation().toVector() + ", died at " + e.getPlayer().getLastDeathLocation() + ")");
+    }
+
+    @EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
+    public void onTeleport(org.bukkit.event.player.PlayerTeleportEvent e) {
+        if (watchMoves) getLogger().info("BWTEST (teleport " + e.getCause() + " to " + e.getTo().getWorld().getName() + " " + e.getTo().toVector() + (e.isCancelled() ? ", cancelled" : "") + ")");
+    }
+
     @EventHandler public void onLaunch(ProjectileLaunchEvent e) {
         if (e.getEntity() instanceof org.bukkit.entity.Egg) eggs++;
         if (e.getEntity() instanceof Fireball) fireballs++;
@@ -466,10 +479,12 @@ public final class BedwarsTest extends JavaPlugin implements Listener {
             check(p.getWorld().equals(s), "went to Survival for the respawn test (" + p.getWorld().getName() + ")");
             p.setHealth(0);
         });
+        at(99, () -> watchMoves = true);
         at(100, () -> p.spigot().respawn());
         at(200, () -> {
             double d = p.getWorld().equals(s) ? Math.hypot(p.getLocation().getX() - s.getSpawnLocation().getX(), p.getLocation().getZ() - s.getSpawnLocation().getZ()) : -1;
             check(!p.isDead() && p.getWorld().equals(s) && d > 50, "dying in Survival sends you to a random spot, not spawn (" + Math.round(d) + " blocks from spawn, " + p.getWorld().getName() + ")");
+            watchMoves = false;
             JaceWorlds.get().toLobby(p);
         });
         at(260, this::replays);
@@ -478,7 +493,11 @@ public final class BedwarsTest extends JavaPlugin implements Listener {
     // ------------------------------------------------------------------ the hard vs easy matches and replays
 
     private void replays() {
-        waitFor(() -> winners.containsKey("TestA") && winners.containsKey("TestB"), 20 * 60 * 9, ok -> {
+        int[] waited = {0};
+        waitFor(() -> {
+            if (waited[0]++ % 120 == 0) console("bw botinfo");
+            return winners.containsKey("TestA") && winners.containsKey("TestB");
+        }, 20 * 60 * 9, ok -> {
             check(ok, "both hard-vs-easy bot matches ended (" + winners + ")");
             check("red".equalsIgnoreCase(winners.get("TestA")), "hard bots beat easy bots (hard was Red on TestA, winner " + winners.get("TestA") + ")");
             check("blue".equalsIgnoreCase(winners.get("TestB")), "hard bots beat easy bots (hard was Blue on TestB, winner " + winners.get("TestB") + ")");

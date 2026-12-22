@@ -90,6 +90,7 @@ jobs:
         if: always() && hashFiles('mods/bedwars-test/build.gradle.kts') != ''
         run: |
           grep 'BWTEST' /tmp/server.log || echo "no test lines"
+          grep -E '\[Test[A-D]\]|^\S+ \S+ jgame_bw' /tmp/server.log | grep -v BWTEST | tail -150 || true
           grep -iE 'exception|error|Could not pass|Task #[0-9]+' /tmp/server.log | grep -v BWTEST | sort | uniq -c | sort -rn | head -40 || true
           grep -n -B2 -A12 'Exception' /tmp/server.log | head -200 || true
           grep -q 'BWTEST DONE [0-9]* passed, 0 failed' /tmp/server.log
