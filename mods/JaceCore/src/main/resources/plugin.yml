@@ -1,0 +1,23 @@
+name: JaceCore
+version: '${version}'
+main: com.jace.core.JaceCore
+api-version: '26.3'
+author: Claude for Jace Server
+description: The base for every Jace plugin - player data, messages and the web panel (/panel).
+loadbefore: [TAB, GriefPrevention]
+softdepend: [ViaVersion, floodgate]
+permissions:
+  jacepanel.use:
+    description: Use the Jace web panel (/panel). Which tabs they see comes from jacepanel.tab.<tab> or the owner's Admins tab.
+    default: op
+  jacepanel.admin:
+    description: Panel admin. Can use the panel and opens the tabs the owner picked for admins (Admins tab).
+    default: op
+    children:
+      jacepanel.use: true
+  jacepanel.tab.ranks:
+    description: Open the Ranks and Players tabs of the panel.
+    default: op
+  jacepanel.tab.console:
+    description: Open the Console tab of the panel (run server commands).
+    default: op

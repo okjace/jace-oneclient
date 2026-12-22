@@ -1,0 +1,1344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Jace Panel · Jace Server</title>
+<style>
+  :root {
+    --bg: #101317; --panel: #171b21; --panel2: #1e232b; --line: #2a313b; --text: #e6e9ee; --muted: #8b95a3;
+    --green: #3fbf6f; --blue: #5b9cf0; --red: #e5534b; --yellow: #d9a62e; --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+  .logo { font-weight: 700; font-size: 16px; background: linear-gradient(90deg, var(--green), var(--blue)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .who { color: var(--muted); font-size: 13px; }
+  .spacer { flex: 1; }
+  .tabs { display: flex; gap: 4px; }
+  .tab, .btn, .pill { white-space: nowrap; }
+  header { flex-wrap: wrap; row-gap: 8px; }
+  .tab { background: none; border: 0; padding: 7px 14px; border-radius: 8px; color: var(--muted); cursor: pointer; }
+  .tab.on { background: var(--panel2); color: var(--text); }
+  .btn { background: var(--panel2); border: 1px solid var(--line); padding: 7px 14px; border-radius: 8px; cursor: pointer; }
+  .btn:hover:not(:disabled) { border-color: #3a4350; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.primary { background: var(--green); border-color: var(--green); color: #07140c; font-weight: 600; }
+  .btn.danger { color: var(--red); }
+  .btn.small { padding: 3px 9px; font-size: 13px; }
+  .pill { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--panel2); color: var(--muted); }
+  .pill.warn { background: #3b2f12; color: var(--yellow); }
+  main { display: grid; grid-template-columns: 280px 1fr; min-height: calc(100vh - 57px); }
+  main.players { grid-template-columns: 1fr; }
+  aside { border-right: 1px solid var(--line); padding: 14px; background: var(--panel); }
+  .rank-item { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
+  .rank-item:hover { background: var(--panel2); }
+  .rank-item.on { background: var(--panel2); border-color: var(--line); }
+  .rank-item .w { margin-left: auto; color: var(--muted); font-size: 12px; }
+  .rank-item .name { color: var(--muted); font-size: 12px; }
+  section.editor { padding: 22px 28px; max-width: 900px; }
+  h2 { margin: 0 0 4px; font-size: 20px; }
+  h3 { margin: 26px 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+  .f { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--muted); }
+  input[type=text], input[type=number], input[type=search], select { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; outline: none; }
+  input:focus, select:focus { border-color: var(--blue); }
+  input:disabled, select:disabled { opacity: .55; }
+  .preview { margin-top: 10px; padding: 12px 14px; background: #0b0d10; border: 1px solid var(--line); border-radius: 8px; font-family: "Minecraft", ui-monospace, monospace; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border-radius: 99px; background: var(--panel2); border: 1px solid var(--line); }
+  .chip button { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 4px; font-size: 15px; line-height: 1; }
+  .chip button:hover { color: var(--red); }
+  .chip.on { border-color: var(--green); }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+  .perm { font-family: ui-monospace, monospace; font-size: 13px; width: 100%; }
+  td:has(> .toggle) { width: 80px; white-space: nowrap; }
+  .from { white-space: nowrap; }
+  #timer:empty { display: none; }
+  .perm.neg { color: var(--red); text-decoration: line-through; }
+  .toggle { cursor: pointer; border: 0; border-radius: 99px; padding: 2px 10px; font-size: 12px; font-weight: 600; }
+  .toggle.on { background: #173d27; color: var(--green); }
+  .toggle.off { background: #3d1a18; color: var(--red); }
+  .from { color: var(--muted); font-size: 12px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .muted { color: var(--muted); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--green); margin-right: 6px; }
+  .dot.off { background: #4a525e; }
+  .changed td:first-child { box-shadow: inset 3px 0 var(--yellow); }
+  .players-wrap { padding: 22px 28px; max-width: 1000px; }
+  .player-perms > td { padding: 0 0 14px; border-bottom: 1px solid var(--line); }
+  .pp-box { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin-top: 6px; }
+  .btn.on { border-color: var(--blue); }
+  textarea { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; outline: none; resize: vertical; font-family: ui-monospace, monospace; font-size: 13px; }
+  textarea:focus { border-color: var(--blue); }
+  .form .group { margin-bottom: 8px; }
+  .form .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px 18px; }
+  .form .f.wide { grid-column: 1 / -1; }
+  .form .label { color: var(--text); font-size: 13px; }
+  .form .help { color: var(--muted); font-size: 12px; }
+  .form p.help { margin: -4px 0 12px; }
+  .form .f.bool { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
+  .form .count { color: var(--muted); font-size: 12px; align-self: flex-end; }
+  .form .info { color: var(--muted); font-family: ui-monospace, monospace; font-size: 13px; padding: 7px 0; }
+  .preview.small { margin-top: 4px; padding: 8px 10px; font-size: 13px; }
+  .f > .btn { align-self: flex-start; }
+  .entry { display: flex; gap: 14px; align-items: flex-start; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin: 8px 0; }
+  .entry-fields { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 14px; }
+  .entry .f.compact.wide { grid-column: auto; }
+  #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); padding: 10px 18px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line); display: none; z-index: 10; max-width: 90vw; }
+  #toast.ok { border-color: var(--green); }
+  #toast.err { border-color: var(--red); }
+  .center { display: grid; place-items: center; min-height: 70vh; text-align: center; padding: 20px; }
+  .lock { font-size: 12px; color: var(--yellow); }
+  details summary { cursor: pointer; color: var(--muted); }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px 24px; width: min(420px, 92vw); text-align: left; display: flex; flex-direction: column; gap: 10px; }
+  .box input { width: 100%; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin: 10px 0 18px; }
+  .console { background: #0b0e12; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; height: min(62vh, 640px); overflow: auto;
+    font-family: ui-monospace, monospace; font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; margin: 0 0 10px; }
+  .console .warn { color: var(--yellow); }
+  .console .err { color: var(--red); }
+  .console .me { color: var(--blue); }
+  /* modern password boxes */
+  .pw { position: relative; display: flex; align-items: center; width: 100%; }
+  .pw .ico { position: absolute; left: 13px; font-size: 15px; opacity: .55; pointer-events: none; }
+  .pw input, .box input[type=text] { width: 100%; background: #0d1116; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font-size: 15px;
+    outline: none; transition: border-color .15s, box-shadow .15s, background .15s; }
+  .pw input { padding: 12px 46px 12px 40px; letter-spacing: .03em; }
+  .pw input:hover, .box input[type=text]:hover { border-color: #39424e; }
+  .pw input:focus, .box input[type=text]:focus { border-color: var(--blue); background: #10151c; box-shadow: 0 0 0 4px rgba(91,156,240,.18); }
+  .pw .eye { position: absolute; right: 6px; background: none; border: 0; color: var(--muted); cursor: pointer; padding: 6px 9px; border-radius: 9px; font-size: 13px; }
+  .pw .eye:hover { color: var(--text); background: var(--panel2); }
+  .meter { height: 4px; border-radius: 99px; background: var(--panel2); overflow: hidden; margin-top: -4px; }
+  .meter > i { display: block; height: 100%; width: 0; transition: width .2s, background .2s; }
+  .meter-text { font-size: 12px; color: var(--muted); margin-top: -6px; min-height: 16px; }
+  .box { border-radius: 18px; padding: 30px 30px 26px; gap: 12px; box-shadow: 0 20px 60px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.03);
+    background: linear-gradient(180deg, #1a1f26, var(--panel)); animation: pop .18s ease-out; }
+  .box h2 { font-size: 21px; }
+  .box .badge { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; font-size: 24px; margin-bottom: 4px;
+    background: linear-gradient(135deg, rgba(63,191,111,.25), rgba(91,156,240,.25)); border: 1px solid rgba(91,156,240,.3); }
+  .box .btn.primary { padding: 11px 14px; border-radius: 12px; font-size: 15px; }
+  .box .btn { border-radius: 12px; }
+  .code { font: 700 34px/1 ui-monospace, monospace; letter-spacing: .3em; text-align: center; padding: 16px; border-radius: 14px; background: #0d1116; border: 1px dashed #3a4350; }
+  @keyframes pop { from { transform: scale(.97); opacity: 0; } to { transform: none; opacity: 1; } }
+  .overlay { position: fixed; inset: 0; background: rgba(5,7,10,.6); backdrop-filter: blur(3px); display: grid; place-items: center; z-index: 20; }
+  .menu { position: fixed; z-index: 30; min-width: 220px; background: #1a1f26; border: 1px solid var(--line); border-radius: 12px; padding: 6px;
+    box-shadow: 0 14px 40px rgba(0,0,0,.5); animation: pop .12s ease-out; }
+  .menu .title { font-size: 12px; color: var(--muted); padding: 6px 10px 4px; }
+  .menu button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+  .menu button:hover:not(:disabled) { background: var(--panel2); }
+  .menu button:disabled { opacity: .45; cursor: default; }
+  .menu button.danger { color: var(--red); }
+  .menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 4px; }
+  .logo { cursor: context-menu; }
+  /* permission suggestions */
+  .suggest { position: relative; flex: 1; min-width: 240px; }
+  .suggest > input { width: 100%; }
+  .suggest ul { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 15; list-style: none; margin: 0; padding: 5px; max-height: 320px; overflow: auto;
+    background: #1a1f26; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 14px 40px rgba(0,0,0,.5); }
+  .suggest li { padding: 7px 10px; border-radius: 8px; cursor: pointer; display: flex; flex-direction: column; gap: 1px; }
+  .suggest li.on, .suggest li:hover { background: var(--panel2); }
+  .suggest li .n { font-family: ui-monospace, monospace; font-size: 13px; }
+  .suggest li .n b { color: var(--blue); font-weight: 600; }
+  .suggest li .d { font-size: 12px; color: var(--muted); }
+  .suggest li .tag { font-size: 11px; color: var(--yellow); margin-left: 6px; font-family: system-ui, sans-serif; }
+  .suggest .hint { font-size: 11px; color: var(--muted); padding: 4px 10px 2px; }
+  /* admins tab */
+  .tabpick { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tabpick label { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 99px; background: var(--panel2); border: 1px solid var(--line); cursor: pointer; font-size: 13px; user-select: none; }
+  .tabpick label.on { border-color: var(--green); background: #15291d; }
+  .tabpick label.disabled { opacity: .5; cursor: default; }
+  .tabpick input { display: none; }
+  .tag2 { font-size: 11px; padding: 1px 8px; border-radius: 99px; background: var(--panel2); color: var(--muted); border: 1px solid var(--line); }
+  .tag2.green { color: var(--green); border-color: #24563a; }
+  .tag2.red { color: var(--red); border-color: #5a2522; }
+  .tag2.blue { color: var(--blue); border-color: #2b4a72; }
+  /* prefix and name color maker */
+  .maker { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .maker .top { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .seg { display: inline-flex; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
+  .seg button { background: none; border: 0; padding: 5px 12px; border-radius: 7px; cursor: pointer; color: var(--muted); font-size: 13px; }
+  .seg button.on { background: #2a3240; color: var(--text); }
+  .swatches { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .sw { width: 26px; height: 26px; border-radius: 8px; border: 2px solid transparent; cursor: pointer; padding: 0; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+  .sw.on { border-color: #fff; }
+  .sw:disabled { cursor: default; opacity: .5; }
+  input[type=color] { width: 34px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); cursor: pointer; }
+  input[type=color]::-webkit-color-swatch-wrapper { padding: 3px; }
+  input[type=color]::-webkit-color-swatch { border: 0; border-radius: 5px; }
+  .gbar { height: 14px; border-radius: 99px; border: 1px solid var(--line); }
+  .stops { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .stop { display: inline-flex; align-items: center; gap: 2px; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 3px 4px 3px 3px; }
+  .stop button { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 15px; padding: 0 4px; }
+  .stop button:hover { color: var(--red); }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; }
+  .preset { width: 64px; height: 22px; border-radius: 7px; border: 1px solid var(--line); cursor: pointer; padding: 0; }
+  .preset:hover { border-color: #fff; }
+  .deco { display: inline-flex; gap: 4px; }
+  .deco button { width: 32px; height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); cursor: pointer; color: var(--muted); }
+  .deco button.on { border-color: var(--blue); color: var(--text); background: #1c2a3d; }
+  .maker .lbl { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } aside { border-right: 0; border-bottom: 1px solid var(--line); } header { flex-wrap: wrap; } }
+</style>
+</head>
+<body>
+<header>
+  <span class="logo">Jace Server · Panel</span>
+  <span class="who" id="who"></span>
+  <nav class="tabs"></nav>
+  <span class="spacer"></span>
+  <span class="pill" id="timer"></span>
+  <span class="pill warn" id="unsaved" hidden></span>
+  <button class="btn" id="undo" disabled>Undo</button>
+  <button class="btn primary" id="save" disabled>Save</button>
+</header>
+<div id="app"><div class="center muted">Loading ranks…</div></div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+// ---------- token: comes at the end of the link (/code?TOKEN), kept for this tab only, then hidden from the address bar
+let token = location.search.slice(1) || location.hash.slice(1);
+// The login only lives in this page: refreshing or coming back to the site means logging in again.
+history.replaceState(null, "", "/panel");
+sessionStorage.removeItem("jaceRankToken");
+window.addEventListener("pagehide", () => {
+  // Tell the server this login is finished, so the link or login can't be used again.
+  if (token) navigator.sendBeacon("/api/bye", new Blob([JSON.stringify({ token })], { type: "application/json" }));
+});
+
+let original = null;   // data from the server
+let state = null;      // working copy
+let tab = "ranks";   // "ranks", "players", or "s:<page id>"
+let selected = null;
+let playerSearch = "";
+let openPlayer = null;   // uuid of the player whose permissions are shown
+let consoleNext = -1, consoleLines = [], consoleTimer = null, consoleBox = null, consoleHistory = [], refreshTimer = null;
+
+const $ = (s) => document.querySelector(s);
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "text") e.textContent = v;
+    else if (v === true) e.setAttribute(k, "");
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null) e.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return e;
+}
+function toast(msg, kind = "ok") {
+  const t = $("#toast"); t.textContent = msg; t.className = kind; t.style.display = "block";
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = "none", kind === "err" ? 7000 : 3500);
+}
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+// A password box with a lock icon and a show/hide button. ".input" is the <input>.
+function pwInput(placeholder, autocomplete = "current-password", icon = "🔑") {
+  const input = el("input", { type: "password", placeholder, autocomplete, spellcheck: "false" });
+  const eye = el("button", { class: "eye", type: "button", title: "Show password", tabindex: "-1" }, "Show");
+  eye.onclick = () => { const show = input.type === "password"; input.type = show ? "text" : "password"; eye.textContent = show ? "Hide" : "Show"; input.focus(); };
+  const box = el("div", { class: "pw" }, el("span", { class: "ico", text: icon }), input, eye);
+  box.input = input;
+  return box;
+}
+// A strength bar for new passwords.
+function strengthMeter(input) {
+  const bar = el("i"), text = el("div", { class: "meter-text" });
+  const update = () => {
+    const v = input.value; let score = 0;
+    if (v.length >= 8) score++; if (v.length >= 12) score++; if (v.length >= 16) score++;
+    if (/[a-z]/.test(v) && /[A-Z]/.test(v)) score++; if (/\d/.test(v)) score++; if (/[^A-Za-z0-9]/.test(v)) score++;
+    const level = !v ? 0 : v.length < 8 ? 1 : score <= 2 ? 2 : score <= 4 ? 3 : 4;
+    bar.style.width = [0, 20, 45, 72, 100][level] + "%";
+    bar.style.background = ["", "var(--red)", "var(--yellow)", "var(--blue)", "var(--green)"][level];
+    text.textContent = ["", "Too short (8+ characters)", "Okay", "Good", "Strong"][level];
+  };
+  input.addEventListener("input", update);
+  return [el("div", { class: "meter" }, bar), text];
+}
+// A small window over the page. Returns a function that closes it.
+function modal(...kids) {
+  const box = el("div", { class: "box" }, ...kids);
+  const o = el("div", { class: "overlay", onmousedown: (e) => { if (e.target === o) close(); } }, box);
+  const close = () => { o.remove(); document.removeEventListener("keydown", esc); };
+  const esc = (e) => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", esc);
+  document.body.append(o);
+  return close;
+}
+// Permission suggestions: every permission the server knows, plus "something.*" wildcards. Arrow keys + Enter/Tab to pick.
+let permIndex = null;
+function permChoices() {
+  if (permIndex && permIndex.src === state.permissions) return permIndex.list;
+  const wild = new Set();
+  for (const p of state.permissions) { const parts = p.split("."); for (let i = 1; i < parts.length; i++) wild.add(parts.slice(0, i).join(".") + ".*"); }
+  const list = [{ n: "*", d: "Every permission (removed ones still win)", w: true },
+    ...[...wild].filter(w => !state.permissions.includes(w)).sort().map(n => ({ n, d: "Everything starting with " + n.slice(0, -1), w: true })),
+    ...state.permissions.map(n => ({ n, d: (state.permissionHelp || {})[n] || "" }))];
+  permIndex = { src: state.permissions, list };
+  return list;
+}
+function suggestInput(input, choices, onPick, skip = () => false) {
+  const box = el("div", { class: "suggest" }, input);
+  let list = null, items = [], at = -1;
+  const close = () => { list?.remove(); list = null; items = []; at = -1; };
+  const pick = (n) => { input.value = n; close(); onPick(n); };
+  function show() {
+    const q = input.value.trim().replace(/^-/, "").toLowerCase();
+    const all = choices().filter(c => !skip(c.n));
+    let found;
+    if (!q) found = all.filter(c => c.w).slice(0, 12);
+    else {
+      const starts = [], has = [];
+      for (const c of all) { const n = c.n.toLowerCase(); if (n.startsWith(q)) starts.push(c); else if (n.includes(q) || c.d.toLowerCase().includes(q)) has.push(c); if (starts.length > 40) break; }
+      found = [...starts.sort((a, b) => a.n.length - b.n.length), ...has].slice(0, 12);
+    }
+    close();
+    if (!found.length || document.activeElement !== input) return;
+    items = found;
+    list = el("ul", {}, el("div", { class: "hint", text: q ? "↑ ↓ to choose, Enter to add" : "Suggestions: wildcards (type to search all " + state.permissions.length + " permissions)" }),
+      ...found.map((c, i) => {
+        const n = c.n, k = q ? n.toLowerCase().indexOf(q) : -1;
+        const name = k < 0 ? [n] : [n.slice(0, k), el("b", { text: n.slice(k, k + q.length) }), n.slice(k + q.length)];
+        return el("li", { onmousedown: (e) => { e.preventDefault(); pick(n); } },
+          el("span", { class: "n" }, ...name, c.w ? el("span", { class: "tag", text: "wildcard" }) : null),
+          c.d ? el("span", { class: "d", text: c.d }) : null);
+      }));
+    box.append(list);
+  }
+  function move(d) {
+    if (!list) return;
+    at = (at + d + items.length) % items.length;
+    list.querySelectorAll("li").forEach((li, i) => li.classList.toggle("on", i === at));
+    list.querySelectorAll("li")[at]?.scrollIntoView({ block: "nearest" });
+  }
+  input.setAttribute("autocomplete", "off");
+  input.addEventListener("input", show);
+  input.addEventListener("focus", show);
+  input.addEventListener("blur", () => setTimeout(close, 120));
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); if (!list) show(); else move(1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
+    else if ((e.key === "Enter" || e.key === "Tab") && list && at >= 0) { e.preventDefault(); e.stopImmediatePropagation(); pick(items[at].n); }
+    else if (e.key === "Escape") close();
+  }, true);
+  return box;
+}
+// Right-click menu.
+function contextMenu(x, y, title, items) {
+  closeMenu();
+  const m = el("div", { class: "menu", oncontextmenu: (e) => e.preventDefault() }, el("div", { class: "title", text: title }),
+    ...items.map(it => it === "-" ? el("hr") : el("button", { class: it.danger ? "danger" : "", disabled: !!it.disabled, onclick: () => { closeMenu(); it.run(); } }, it.label)));
+  document.body.append(m);
+  const w = m.offsetWidth, h = m.offsetHeight;
+  m.style.left = Math.min(x, innerWidth - w - 8) + "px"; m.style.top = Math.min(y, innerHeight - h - 8) + "px";
+  setTimeout(() => document.addEventListener("mousedown", closeMenuOutside), 0);
+}
+function closeMenuOutside(e) { if (!e.target.closest(".menu")) closeMenu(); }
+function closeMenu() { document.querySelectorAll(".menu").forEach(m => m.remove()); document.removeEventListener("mousedown", closeMenuOutside); }
+
+// ---------- MiniMessage preview (colors, hex, gradients, bold etc.), built with DOM nodes only
+const COLORS = { black:"#000000", dark_blue:"#0000AA", dark_green:"#00AA00", dark_aqua:"#00AAAA", dark_red:"#AA0000",
+  dark_purple:"#AA00AA", gold:"#FFAA00", gray:"#AAAAAA", grey:"#AAAAAA", dark_gray:"#555555", dark_grey:"#555555", blue:"#5555FF",
+  green:"#55FF55", aqua:"#55FFFF", red:"#FF5555", light_purple:"#FF55FF", yellow:"#FFFF55", white:"#FFFFFF" };
+const DECOS = { bold:"b", b:"b", italic:"i", i:"i", em:"i", underlined:"u", u:"u", strikethrough:"st", st:"st" };
+function colorOf(v) { v = (v || "").toLowerCase(); if (COLORS[v]) return COLORS[v]; if (/^#[0-9a-f]{6}$/.test(v)) return v; return null; }
+function mix(a, b, t) {
+  const p = (h) => [1,3,5].map(i => parseInt(h.slice(i, i+2), 16));
+  const x = p(a), y = p(b);
+  return "#" + x.map((c, i) => Math.round(c + (y[i] - c) * t).toString(16).padStart(2, "0")).join("");
+}
+function miniMessage(text) {
+  const out = document.createDocumentFragment();
+  const stack = []; // {kind, value}
+  const parts = String(text || "").split(/(<[^<>]+>)/g);
+  const runs = [];
+  for (const part of parts) {
+    if (!part) continue;
+    const m = /^<(\/?)([^<>]+)>$/.exec(part);
+    if (m) {
+      const closing = m[1] === "/";
+      const [name, ...args] = m[2].split(":");
+      const n = name.toLowerCase();
+      if (n === "reset") { stack.length = 0; continue; }
+      if (closing) { for (let i = stack.length - 1; i >= 0; i--) if (stack[i].tag === n || (n === "color" && stack[i].kind === "color")) { stack.splice(i); break; } continue; }
+      if (n === "gradient" || n === "rainbow") { stack.push({ tag: n, kind: "gradient", value: n === "rainbow" ? ["#ff5555","#ffaa00","#ffff55","#55ff55","#55ffff","#5555ff","#ff55ff"] : args.map(colorOf).filter(Boolean) }); continue; }
+      if (n === "color" || n === "c" || n === "colour") { const c = colorOf(args[0]); if (c) stack.push({ tag: n, kind: "color", value: c }); continue; }
+      if (colorOf(n)) { stack.push({ tag: n, kind: "color", value: colorOf(n) }); continue; }
+      if (DECOS[n]) { stack.push({ tag: n, kind: "deco", value: DECOS[n] }); continue; }
+      if (["click","hover","insert","font","key","lang","newline","br","transition"].includes(n)) continue;
+      runs.push({ text: part, stack: stack.slice() }); // unknown tag: show as text
+    } else runs.push({ text: part, stack: stack.slice() });
+  }
+  // gradients span all text inside them
+  const gradLen = new Map();
+  for (const r of runs) for (const s of r.stack) if (s.kind === "gradient") gradLen.set(s, (gradLen.get(s) || 0) + [...r.text].length);
+  const gradPos = new Map();
+  for (const r of runs) {
+    let color = "#FFFFFF", grad = null; const deco = new Set();
+    for (const s of r.stack) { if (s.kind === "color") { color = s.value; grad = null; } else if (s.kind === "gradient") grad = s; else deco.add(s.value); }
+    const style = (span) => {
+      if (deco.has("b")) span.style.fontWeight = "700";
+      if (deco.has("i")) span.style.fontStyle = "italic";
+      const d = [deco.has("u") && "underline", deco.has("st") && "line-through"].filter(Boolean).join(" ");
+      if (d) span.style.textDecoration = d;
+    };
+    if (grad && grad.value.length >= 2) {
+      const total = Math.max(1, gradLen.get(grad) - 1);
+      for (const ch of [...r.text]) {
+        const pos = gradPos.get(grad) || 0; gradPos.set(grad, pos + 1);
+        const t = pos / total, seg = Math.min(grad.value.length - 2, Math.floor(t * (grad.value.length - 1)));
+        const local = t * (grad.value.length - 1) - seg;
+        const span = el("span", { text: ch }); span.style.color = mix(grad.value[seg], grad.value[seg + 1], local); style(span); out.append(span);
+      }
+    } else { const span = el("span", { text: r.text }); span.style.color = color; style(span); out.append(span); }
+  }
+  return out;
+}
+function rankBadge(r) {
+  return el("span", {}, r.prefix ? miniMessage(r.prefix) : el("span", { class: "muted", text: r.name }));
+}
+
+// ---------- server calls
+async function api(path, body) {
+  const res = await fetch(path, { method: body ? "POST" : "GET", headers: { "X-Editor-Token": token, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
+  let data = {}; try { data = await res.json(); } catch {}
+  if (!res.ok || data.error) { const err = new Error(data.error || ("Server said " + res.status)); err.status = res.status; throw err; }
+  return data;
+}
+async function load() {
+  if (!token) return loginView();
+  try { setData(await api("/api/data")); }
+  catch (e) {
+    if (e.status === 401) { forgetToken(); return loginView(e.message); }
+    fatal("Can't open the panel", e.message);
+  }
+}
+function forgetToken() { token = ""; }
+
+// ---------- logging in with a panel password (no link needed)
+function loginView(msg) {
+  original = null; state = null;
+  $(".tabs").replaceChildren(); $("#who").textContent = "";
+  $("#save").hidden = true; $("#undo").hidden = true; $("#unsaved").hidden = true; $("#timer").textContent = "";
+  const name = el("input", { type: "text", placeholder: "Minecraft name", autocomplete: "username", spellcheck: "false" });
+  const pwBox = pwInput("Panel password (optional)"), pass = pwBox.input;
+  const go = el("button", { class: "btn primary" }, "Log in");
+  async function submit() {
+    if (!name.value.trim()) return toast("Type your Minecraft name.", "err");
+    go.disabled = true;
+    try {
+      const res = await api("/api/login", { name: name.value.trim(), password: pass.value });
+      if (res.request) return waitForApproval(name.value.trim(), res);
+      loggedIn(res.token);
+    } catch (e) { toast(e.message, "err"); pass.value = ""; }
+    finally { go.disabled = false; }
+  }
+  go.onclick = submit;
+  for (const i of [name, pass]) i.onkeydown = (e) => { if (e.key === "Enter") submit(); };
+  $("#app").replaceChildren(el("div", { class: "center" }, el("div", { class: "box" },
+    el("div", { class: "badge", text: "🛡️" }),
+    el("h2", { text: "Log in to the panel" }),
+    msg ? el("p", { class: "muted", text: msg }) : null,
+    name, pwBox, go,
+    el("p", { class: "muted", style: "font-size:13px" }, "No panel password? Leave it empty: you'll get a message in Minecraft to approve the login (you need to be online). You can set a password on the Account tab after."),
+    el("p", { class: "muted", style: "font-size:12px" }, "This page isn't encrypted (http), so use a password you don't use anywhere else."))));
+  setTimeout(() => name.focus(), 0);
+}
+function loggedIn(t) {
+  token = t;
+  $("#save").hidden = false; $("#undo").hidden = false;
+  $("#app").replaceChildren(el("div", { class: "center muted", text: "Loading…" }));
+  load();
+}
+// Waiting for the player to press Approve in Minecraft.
+function waitForApproval(who, req, title = "Approve it in Minecraft", onApproved = null, onFail = null) {
+  const fail = onFail || loginView;
+  let stopped = false;
+  const ends = Date.now() + req.seconds * 1000;
+  const left = el("p", { class: "muted", style: "font-size:13px;text-align:center" });
+  const cancel = el("button", { class: "btn", onclick: () => { stopped = true; if (onApproved) logout(); else loginView("Login cancelled."); } }, onApproved ? "Log out" : "Cancel");
+  $("#app").replaceChildren(el("div", { class: "center" }, el("div", { class: "box" },
+    el("div", { class: "badge", text: "🎮" }),
+    el("h2", { text: title }),
+    req.console
+      ? el("p", { class: "muted", style: "margin:0" }, "This link was made from the server console. In the console type ", el("strong", { style: "color:var(--green)", text: "panel approve " + req.code }), ", or an owner who is online can click ", el("strong", { style: "color:var(--green)", text: "[Approve]" }), " in game.")
+      : el("p", { class: "muted", style: "margin:0" }, "We sent " + who + " a message in game. Check that it shows this code, then click ", el("strong", { style: "color:var(--green)", text: "[Approve]" }), "."),
+    el("div", { class: "code", text: req.code }),
+    left, cancel)));
+  (async function poll() {
+    while (!stopped) {
+      const s = Math.max(0, Math.ceil((ends - Date.now()) / 1000));
+      left.textContent = "Waiting… " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") + " left";
+      await new Promise(r => setTimeout(r, 1500));
+      if (stopped) return;
+      try {
+        const res = await api("/api/login/status", { request: req.request });
+        if (res.state === "approved") return onApproved ? onApproved() : loggedIn(res.token);
+        if (res.state === "denied") { if (onApproved) { forgetToken(); return loginView("The link was denied, so it doesn't work any more."); } return fail("The login was denied in game."); }
+        if (res.state === "expired") return fail("The request ran out. Try again.");
+      } catch (e) { return fail(e.message); }
+    }
+  })();
+}
+// The whole panel has a password and this browser hasn't typed it yet.
+function panelLockedView(d) {
+  original = null; state = null; stopConsole();
+  $(".tabs").replaceChildren(); $("#who").textContent = "Signed in as " + d.editor;
+  $("#save").hidden = true; $("#undo").hidden = true; $("#unsaved").hidden = true; $("#timer").textContent = "";
+  $("#app").replaceChildren(unlockBox("panel", "The panel is locked", "The owner put a password on the whole panel. Type it to open it (only for this browser, until you log out).",
+    el("button", { class: "btn", onclick: logout }, "Log out")));
+}
+async function logout() {
+  if (anyChanges() && !confirm("You have unsaved changes. Log out anyway?")) return;
+  try { await api("/api/logout", {}); } catch {}
+  forgetToken(); loginView("Logged out.");
+}
+// A /panel link for a panel admin: they approve it in Minecraft before it works.
+async function verifyView(d) {
+  original = null; state = null; stopConsole();
+  $(".tabs").replaceChildren(); $("#who").textContent = "";
+  $("#save").hidden = true; $("#undo").hidden = true; $("#unsaved").hidden = true; $("#timer").textContent = "";
+  const retry = el("button", { class: "btn", onclick: () => verifyView(d) }, "Try again");
+  try {
+    const req = await api("/api/verify", {});
+    waitForApproval(d.editor, req, req.console ? "Approve this link" : "Approve this link in Minecraft", () => load(), (msg) => verifyFailed(msg, retry));
+  } catch (e) { if (e.status === 401) { forgetToken(); return loginView(e.message); } verifyFailed(e.message, retry); }
+}
+function verifyFailed(msg, retry) {
+  $("#app").replaceChildren(el("div", { class: "center" }, el("div", { class: "box" },
+    el("div", { class: "badge", text: "🎮" }), el("h2", { text: "Approve this link in Minecraft" }),
+    el("p", { class: "muted", style: "margin:0", text: msg }), retry,
+    el("button", { class: "btn", onclick: logout }, "Log out"))));
+}
+function setData(d) {
+  if (d.verify) return verifyView(d);
+  if (d.panelLocked) return panelLockedView(d);
+  $("#save").hidden = false; $("#undo").hidden = false;
+  original = d; state = clone(d);
+  if (!state.ranks.find(r => r.name === selected)) selected = sorted()[0]?.name;
+  $("#who").textContent = "Editing as " + d.editor + (d.full || !d.canRanks ? "" : " · you can change ranks below weight " + d.weight);
+  buildTabs();
+  render();
+}
+function fatal(title, msg) {
+  $("#app").replaceChildren(el("div", { class: "center" }, el("div", {}, el("h2", { text: title }), el("p", { class: "muted", text: msg }))));
+  $("#save").disabled = true; $("#undo").disabled = true;
+}
+
+// ---------- tabs: Ranks and Players, then one per plugin page (Server Settings, Chat Filter, ...)
+const forms = {};   // section id -> { original, values, form }
+// Which lock a tab uses: Ranks and Players share one. Account is never locked.
+function lockId(id) { return id === "ranks" || id === "players" ? "ranks" : id === "console" ? "console" : id.startsWith("s:") ? id.slice(2) : null; }
+const isLocked = (id) => !!lockId(id) && (original.locked || []).includes(lockId(id));
+function buildTabs() {
+  const tabs = [];
+  if (original.canRanks) tabs.push(["ranks", "Ranks"], ["players", "Players"]);
+  for (const sec of original.sections || []) tabs.push(["s:" + sec.id, sec.title]);
+  if (original.canConsole) tabs.push(["console", "Console"]);
+  if (original.full) tabs.push(["admins", "Admins"]);
+  tabs.push(["account", "Account"]);
+  for (const t of tabs) if (isLocked(t[0])) t[1] += " 🔒";
+  if (!tabs.find(t => t[0] === tab)) tab = tabs[0]?.[0] || "";
+  $(".tabs").replaceChildren(...tabs.map(([id, label]) => el("button", { class: "tab" + (id === tab ? " on" : ""), onclick: () => openTab(id),
+    title: "Right-click to lock or unlock",
+    oncontextmenu: (e) => { e.preventDefault(); lockMenu(lockId(id), label.replace(" 🔒", ""), e.clientX, e.clientY, id); } }, label)));
+  if (!tabs.length) fatal("Nothing to edit", "You don't have permission for any page in the panel.");
+}
+function openTab(id) {
+  if (tab === "console" && id !== "console") stopConsole();
+  // Leaving a tab that has a password locks it again.
+  const was = lockId(tab);
+  if (was && was !== lockId(id) && (original.withPassword || []).includes(was) && !(original.locked || []).includes(was)) {
+    if (was === "ranks" && rankChanges() && !confirm("Leaving locks this tab again, and your unsaved rank changes will be lost. Leave anyway?")) return;
+    original.locked = [...(original.locked || []), was];
+    api("/api/relock", { tab: was }).catch(() => {});
+  }
+  tab = id;
+  buildTabs();
+  render();
+}
+const sectionId = () => tab.startsWith("s:") ? tab.slice(2) : null;
+async function loadSection(id) {
+  try {
+    const form = await api("/api/section/" + encodeURIComponent(id));
+    forms[id] = { form, original: valuesOf(form), values: valuesOf(form) };
+  } catch (e) { forms[id] = { error: e.message }; }
+  render();
+}
+function valuesOf(form) {
+  const v = {};
+  for (const g of form.groups) for (const f of g.fields) if (f.key) v[f.key] = clone(f.value);
+  return v;
+}
+
+// ---------- changes
+function rankChanges() {
+  if (!original || !original.canRanks) return 0;
+  let n = 0;
+  const a = new Map(original.ranks.map(r => [r.name, JSON.stringify({...r, locked: 0})]));
+  const b = new Map(state.ranks.map(r => [r.name, JSON.stringify({...r, locked: 0})]));
+  for (const [k, v] of b) if (a.get(k) !== v) n++;
+  for (const k of a.keys()) if (!b.has(k)) n++;
+  if (original.defaultRank !== state.defaultRank) n++;
+  const key = (p) => JSON.stringify([p.rank, p.extraRanks || [], p.permissions || [], p.removed || []]);
+  const op = new Map(original.players.map(p => [p.uuid, key(p)]));
+  for (const p of state.players) if (op.get(p.uuid) !== key(p)) n++;
+  return n;
+}
+function sectionChanges(id) {
+  const f = forms[id];
+  if (!f || !f.values) return 0;
+  let n = 0;
+  for (const k of Object.keys(f.values)) if (JSON.stringify(f.values[k]) !== JSON.stringify(f.original[k])) n++;
+  return n;
+}
+function changeCount() { return sectionId() ? sectionChanges(sectionId()) : rankChanges(); }
+function anyChanges() { if (!state) return 0; return rankChanges() + Object.keys(forms).reduce((n, id) => n + sectionChanges(id), 0); }
+function touched() {
+  const own = tab === "console" || tab === "account" || tab === "admins" || isLocked(tab);
+  $("#save").hidden = own; $("#undo").hidden = own;
+  const n = own ? 0 : changeCount();
+  $("#unsaved").hidden = n === 0; $("#unsaved").textContent = n + " unsaved change" + (n === 1 ? "" : "s");
+  $("#save").disabled = n === 0; $("#undo").disabled = n === 0;
+  const sec = sectionId();
+  $("#save").textContent = sec && forms[sec]?.form ? "Save " + forms[sec].form.title : "Save";
+}
+window.addEventListener("beforeunload", (e) => { if (anyChanges()) { e.preventDefault(); e.returnValue = ""; } });
+$("#undo").onclick = () => {
+  if (!confirm("Throw away the unsaved changes on this page?")) return;
+  const sec = sectionId();
+  if (sec) forms[sec].values = clone(forms[sec].original); else state = clone(original);
+  render();
+};
+$("#save").onclick = async () => {
+  const sec = sectionId();
+  $("#save").disabled = true; $("#save").textContent = "Saving…";
+  try {
+    if (sec) {
+      const res = await api("/api/section/" + encodeURIComponent(sec), forms[sec].values);
+      forms[sec] = { form: res.form, original: valuesOf(res.form), values: valuesOf(res.form) };
+      render();
+      toast("Saved! " + res.form.title + " is updated on the server.");
+      return;
+    }
+    const res = await api("/api/save", { ranks: state.ranks.map(({locked, ...r}) => r), defaultRank: state.defaultRank,
+      players: state.players.map(p => ({ uuid: p.uuid, rank: p.rank, extraRanks: p.extraRanks || [], permissions: p.permissions || [], removed: p.removed || [] })) });
+    setData(res.data);
+    const bits = [];
+    if (res.players) bits.push(res.players + " player" + (res.players === 1 ? "'s" : "s'") + " ranks changed");
+    if (res.playerPerms) bits.push(res.playerPerms + " player" + (res.playerPerms === 1 ? "'s" : "s'") + " permissions changed");
+    toast("Saved! Updated on the server" + (bits.length ? ": " + bits.join(", ") + "." : "."));
+  } catch (e) { toast(e.message, "err"); }
+  finally { touched(); }
+};
+
+// ---------- layout
+const sorted = () => [...state.ranks].sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name));
+const rank = (name) => state.ranks.find(r => r.name === name);
+
+function render() {
+  if (!state) return;
+  touched();
+  const app = $("#app");
+  clearTimeout(refreshTimer);
+  if (isLocked(tab)) { app.replaceChildren(unlockView(tab)); return; }
+  if (tab === "account") { app.replaceChildren(el("main", { class: "players" }, accountView())); return; }
+  if (tab === "admins") { app.replaceChildren(el("main", { class: "players" }, adminsView())); return; }
+  if (tab === "console") { app.replaceChildren(el("main", { class: "players" }, consoleView())); startConsole(); return; }
+  const sec = sectionId();
+  if (sec) {
+    if (!forms[sec]) { app.replaceChildren(el("div", { class: "center muted", text: "Loading…" })); loadSection(sec); return; }
+    app.replaceChildren(el("main", { class: "players" }, sectionView(sec)));
+    // Pages can ask to be reloaded (e.g. while Jace Loader downloads something).
+    const every = forms[sec].form?.refresh;
+    if (every) refreshTimer = setTimeout(() => { if (tab === "s:" + sec && !sectionChanges(sec)) { delete forms[sec]; render(); } }, every * 1000);
+    return;
+  }
+  if (tab === "players") { app.replaceChildren(el("main", { class: "players" }, playersView())); return; }
+  const r = rank(selected);
+  app.replaceChildren(el("main", {}, sidebar(), r ? rankView(r) : el("section", { class: "editor muted", text: "Pick a rank." })));
+}
+
+// ---------- plugin pages, drawn from the form each plugin sends
+function sectionView(id) {
+  const f = forms[id];
+  if (f.error) return el("div", { class: "players-wrap" }, el("h2", { text: "Couldn't open this page" }), el("p", { class: "muted", text: f.error }));
+  const values = f.values;
+  return el("div", { class: "players-wrap form" },
+    el("h2", { text: f.form.title }),
+    f.form.description ? el("p", { class: "muted", style: "margin-top:2px", text: f.form.description }) : null,
+    f.form.groups.map(g => el("div", { class: "group" },
+      el("h3", { text: g.title }),
+      g.help ? el("p", { class: "muted help", text: g.help }) : null,
+      el("div", { class: "fields" }, g.fields.map(field => fieldView(field, values, field.key))))));
+}
+
+function previewBox(text) {
+  const box = el("div", { class: "preview small" });
+  const draw = (t) => box.replaceChildren(...String(t || "").split("\n").map(line => el("div", {}, miniMessage(line.replace(/<name>/g, "<white>Steve</white>").replace(/<count>/g, "42").replace(/<online>/g, "3").replace(/<message>/g, "Example message")))));
+  draw(text);
+  box.update = draw;
+  return box;
+}
+const linesToList = (t) => t.split("\n").map(x => x.trim()).filter(Boolean);
+
+// One input. `holder[key]` is read and written; rows of an entries field pass their own row object.
+function fieldView(field, holder, key, compact = false) {
+  const set = (v) => { holder[key] = v; touched(); };
+  const wrap = (input, extra) => el("label", { class: "f" + (compact ? " compact" : "") + (field.type === "list" || field.type === "textarea" || field.type === "entries" ? " wide" : "") },
+    el("span", { class: "label", text: field.label }), input, extra || null, field.help && !compact ? el("span", { class: "help", text: field.help }) : null);
+  const v = holder[key];
+  switch (field.type) {
+    case "info": return el("div", { class: "f" + (compact ? " compact" : "") }, el("span", { class: "label", text: field.label }), el("span", { class: "info", text: v ?? field.value ?? "" }));
+    case "text": {
+      const pv = field.preview ? previewBox(v) : null;
+      return wrap(el("input", { type: "text", value: v ?? "", oninput: (e) => { set(e.target.value); pv?.update(e.target.value); } }), pv);
+    }
+    case "textarea": {
+      const pv = field.preview ? previewBox(v) : null;
+      const ta = el("textarea", { rows: Math.min(10, Math.max(3, String(v || "").split("\n").length + 1)), oninput: (e) => { set(e.target.value); pv?.update(e.target.value); } });
+      ta.value = v ?? "";
+      return wrap(ta, pv);
+    }
+    case "number": return wrap(el("input", { type: "number", value: v, min: field.min, max: field.max, step: "any",
+      oninput: (e) => set(e.target.value === "" ? 0 : Number(e.target.value)) }));
+    case "bool": return el("label", { class: "f bool" + (compact ? " compact" : "") },
+      el("input", { type: "checkbox", checked: !!v, onchange: (e) => set(e.target.checked) }),
+      el("span", {}, field.label, field.help && !compact ? el("span", { class: "help", text: " " + field.help }) : null));
+    case "select": {
+      const opts = [...new Set([...(field.options || []), ...(v && !(field.options || []).includes(v) ? [v] : [])])];
+      return wrap(el("select", { onchange: (e) => set(e.target.value) }, opts.map(o => el("option", { value: o, selected: o === v }, o === "" ? "(none)" : o))));
+    }
+    case "list": {
+      const ta = el("textarea", { rows: Math.min(compact ? 6 : 12, Math.max(3, (v || []).length + 1)), placeholder: "One per line",
+        oninput: (e) => { set(linesToList(e.target.value)); count.textContent = (holder[key] || []).length + " lines"; } });
+      ta.value = (v || []).join("\n");
+      const count = el("span", { class: "count", text: (v || []).length + " lines" });
+      return wrap(ta, count);
+    }
+    case "entries": {
+      const rows = v || [];
+      return el("div", { class: "f wide" },
+        el("span", { class: "label", text: field.label }),
+        field.help ? el("span", { class: "help", text: field.help }) : null,
+        rows.length ? null : el("p", { class: "muted", text: "None yet." }),
+        rows.map((row, i) => el("div", { class: "entry" },
+          el("div", { class: "entry-fields" }, field.columns.map(col => fieldView(col, row, col.key, true))),
+          field.canRemove ? el("button", { class: "btn small danger", onclick: (e) => { e.preventDefault();
+            if (!confirm("Remove this? It's only gone once you press Save.")) return;
+            rows.splice(i, 1); holder[key] = rows; render(); } }, "Remove") : null)),
+        field.canAdd ? el("button", { class: "btn small", onclick: (e) => { e.preventDefault();
+          const row = {}; for (const c of field.columns) row[c.key] = c.type === "list" ? [] : c.type === "bool" ? false : c.type === "number" ? 0 : (c.options?.[0] ?? "");
+          rows.push(row); holder[key] = rows; render(); } }, field.addLabel || "+ Add") : null);
+    }
+    case "actions": {
+      const rows = field.rows || [];
+      return el("div", { class: "f wide" },
+        el("span", { class: "label", text: field.label }),
+        field.help ? el("span", { class: "help", text: field.help }) : null,
+        rows.length ? null : el("p", { class: "muted", text: field.empty || "Nothing here." }),
+        rows.map(r => {
+          const inp = r.input ? el("input", { type: "text", placeholder: r.input.placeholder || "", style: "flex:1;min-width:200px",
+            onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); doAction(r.input.action, inp.value); } } }) : null;
+          return el("div", { class: "entry" },
+            el("div", { style: "flex:1;min-width:0" },
+              el("strong", { text: r.title }),
+              r.info ? el("div", { class: "muted", style: "font-size:13px;white-space:pre-line;margin-top:2px", text: r.info }) : null,
+              inp ? el("div", { class: "row", style: "margin-top:8px" }, inp,
+                el("button", { class: "btn", onclick: (e) => { e.preventDefault(); doAction(r.input.action, inp.value); } }, r.input.label || "Go")) : null),
+            (r.buttons || []).length ? el("div", { class: "row" }, r.buttons.map(b => el("button", { class: "btn small" + (b.style ? " " + b.style : ""),
+              onclick: (e) => { e.preventDefault(); if (b.confirm && !confirm(b.confirm)) return; doAction(b.action, b.arg); } }, b.label))) : null);
+        }));
+    }
+  }
+  return el("div", { text: "?" });
+}
+
+// A button on a plugin page: runs right away (no Save needed), then the page is redrawn.
+async function doAction(action, arg) {
+  const id = sectionId();
+  if (!id) return;
+  try {
+    const res = await api("/api/section/" + encodeURIComponent(id) + "/action", { action, arg: arg || "" });
+    if (res.form) forms[id] = { form: res.form, original: valuesOf(res.form), values: valuesOf(res.form) };
+    render();
+    toast(res.message || "Done.");
+  } catch (e) { toast(e.message, "err"); }
+}
+
+// ---------- locked tabs
+function unlockView(id) {
+  return unlockBox(lockId(id), "This tab is locked", "The owner put a password on this tab. Type it to open it (only for this browser, until you log out).");
+}
+function unlockBox(lid, title, text, ...extra) {
+  const pwBox = pwInput(lid === "panel" ? "Panel password" : "Tab password", "off", "🔒"), pass = pwBox.input;
+  const go = el("button", { class: "btn primary" }, "Unlock");
+  async function submit() {
+    if (!pass.value) return toast("Type the password.", "err");
+    go.disabled = true;
+    try {
+      await api("/api/unlock", { tab: lid, password: pass.value });
+      if (lid === "ranks" || lid === "panel") { setData(await api("/api/data")); return; }
+      original.locked = (original.locked || []).filter(t => t !== lid);
+      buildTabs(); render();
+    } catch (e) { toast(e.message, "err"); pass.value = ""; }
+    finally { go.disabled = false; }
+  }
+  go.onclick = submit;
+  pass.onkeydown = (e) => { if (e.key === "Enter") submit(); };
+  setTimeout(() => pass.focus(), 0);
+  return el("div", { class: "center" }, el("div", { class: "box" },
+    el("div", { class: "badge", text: "🔒" }), el("h2", { text: title }), el("p", { class: "muted", style: "margin:0", text: text }),
+    pwBox, go, ...extra));
+}
+
+// ---------- right-click a tab (or "Jace Server") to lock or unlock it
+function lockMenu(lid, title, x, y, tabId) {
+  if (!lid) return contextMenu(x, y, title, [{ label: "This tab can't be locked", disabled: true, run() {} }]);
+  const name = lid === "panel" ? "the whole panel" : title;
+  const hasPw = (original?.withPassword || []).includes(lid) || (lid === "panel" && !original);
+  const lockedHere = !original || (original.locked || []).includes(lid);
+  const full = !!original?.full;
+  const items = [];
+  if (hasPw && lockedHere) items.push({ label: "🔓 Unlock…", run: () => { if (tabId) openTab(tabId); else toast("Type the panel password on this page."); } });
+  if (hasPw && !lockedHere) items.push({ label: "🔒 Lock again now (this browser)", run: () => relock(lid, name) });
+  if (full) {
+    if (items.length) items.push("-");
+    items.push({ label: hasPw ? "🔑 Change password…" : "🔑 Set a password…", run: () => setLockPassword(lid, name, hasPw) });
+    if (hasPw) items.push({ label: "Remove password", danger: true, run: () => removeLockPassword(lid, name) });
+  }
+  if (!items.length) items.push({ label: "No password on " + name, disabled: true, run() {} });
+  contextMenu(x, y, lid === "panel" ? "Whole panel" : title, items);
+}
+async function relock(lid, name) {
+  if (anyChanges() && !confirm("You have unsaved changes. Lock anyway? They'll be lost.")) return;
+  try {
+    await api("/api/relock", { tab: lid });
+    if (lid === "panel" || lid === "ranks") { setData(await api("/api/data")); }
+    else { original.locked = [...new Set([...(original.locked || []), lid])]; buildTabs(); render(); }
+    toast("Locked " + name + ". You'll need the password to open it again.");
+  } catch (e) { toast(e.message, "err"); }
+}
+function afterLockChange(res) {
+  locksCache = res;
+  original.withPassword = res.tabs.filter(t => t.locked).map(t => t.id);
+  buildTabs(); render();
+}
+function setLockPassword(lid, name, change) {
+  const a = pwInput("New password (8+ characters)", "new-password", "🔒"), b = pwInput("Same password again", "new-password", "🔒");
+  const go = el("button", { class: "btn primary" }, change ? "Change password" : "Lock it");
+  const cancel = el("button", { class: "btn" }, "Cancel");
+  const close = modal(el("div", { class: "badge", text: "🔒" }),
+    el("h2", { text: (change ? "Change the password on " : "Lock ") + name }),
+    el("p", { class: "muted", style: "margin:0" }, lid === "panel"
+      ? "Everyone (staff too) must type this before they can use any part of the panel. You stay unlocked in this browser."
+      : "Everyone who can see this tab must type this first. You stay unlocked in this browser."),
+    a, b, ...strengthMeter(a.input), el("div", { class: "row" }, go, cancel),
+    el("p", { class: "muted", style: "font-size:12px;margin:0" }, "The panel isn't encrypted (http), so use a password you don't use anywhere else."));
+  cancel.onclick = close;
+  const submit = async () => {
+    if (a.input.value !== b.input.value) return toast("The two passwords don't match.", "err");
+    go.disabled = true;
+    try { afterLockChange(await api("/api/locks", { tab: lid, password: a.input.value })); close(); toast(name[0].toUpperCase() + name.slice(1) + " now needs a password."); }
+    catch (e) { toast(e.message, "err"); }
+    finally { go.disabled = false; }
+  };
+  go.onclick = submit;
+  for (const i of [a.input, b.input]) i.onkeydown = (e) => { if (e.key === "Enter") submit(); };
+  setTimeout(() => a.input.focus(), 0);
+}
+async function removeLockPassword(lid, name) {
+  if (!confirm("Remove the password from " + name + "? Everyone who can see it gets in without one.")) return;
+  try { afterLockChange(await api("/api/locks", { tab: lid, remove: true })); toast(name[0].toUpperCase() + name.slice(1) + " is unlocked for everyone."); }
+  catch (e) { toast(e.message, "err"); }
+}
+
+// ---------- account: your own panel password, logging out, and (owner) tab passwords
+let locksCache = null;
+function accountView() {
+  const box = el("div", { class: "players-wrap" }, el("h2", { text: "Account" }));
+  if (original.account) {
+    const b1 = pwInput("New panel password (8+ characters)", "new-password"), b2 = pwInput("Same password again", "new-password");
+    const p1 = b1.input, p2 = b2.input;
+    const set = el("button", { class: "btn primary", onclick: async () => {
+      if (p1.value !== p2.value) return toast("The two passwords don't match.", "err");
+      try { await api("/api/password", { password: p1.value }); original.hasPassword = true; toast("Password saved. You can now log in at " + original.loginAddress); render(); }
+      catch (e) { toast(e.message, "err"); }
+    } }, original.hasPassword ? "Change password" : "Set password");
+    const remove = original.hasPassword ? el("button", { class: "btn danger", onclick: async () => {
+      if (!confirm("Remove your panel password? You'll need /panel in game to get in again.")) return;
+      try { await api("/api/password", { remove: true }); original.hasPassword = false; toast("Password removed."); render(); }
+      catch (e) { toast(e.message, "err"); }
+    } }, "Remove password") : null;
+    box.append(el("div", { class: "card" },
+      el("strong", { text: "Your panel password" }),
+      el("p", { class: "muted", style: "margin:4px 0 10px" }, original.hasPassword
+        ? "You have a password. Log in any time at " + original.loginAddress + " with your Minecraft name and this password."
+        : "Right now you log in at " + original.loginAddress + " by approving it in Minecraft (you must be online). Set a password to log in any time."),
+      el("div", { class: "grid" }, b1, b2), ...strengthMeter(p1),
+      el("div", { class: "row", style: "margin-top:10px" }, set, remove),
+      el("p", { class: "muted", style: "font-size:12px;margin-top:10px" }, "The panel isn't encrypted (http), so use a password you don't use anywhere else.")));
+  } else {
+    box.append(el("p", { class: "muted", text: "You opened this from the server console, so there's no account to set a password on. Open the panel with /panel in game to set yours." }));
+  }
+  box.append(el("button", { class: "btn", onclick: logout }, "Log out"));
+  if (original.full) {
+    const list = el("div", {}, el("p", { class: "muted", text: "Loading…" }));
+    box.append(el("h3", { text: "Tab passwords", style: "margin-top:26px" }),
+      el("p", { class: "muted", style: "margin-top:-4px" }, "Lock a tab (or the whole panel) so even staff who can see it must type a password first. Tip: right-click a tab, or \"Jace Server\" at the top, to lock it."), list);
+    const draw = (data) => list.replaceChildren(...data.tabs.map(t => {
+      const pwb = pwInput(t.locked ? "New password" : "Password (8+ characters)", "new-password", "🔒"), pw = pwb.input;
+      pwb.style.flex = "1"; pwb.style.minWidth = "200px";
+      const save = async (remove) => {
+        try { locksCache = await api("/api/locks", remove ? { tab: t.id, remove: true } : { tab: t.id, password: pw.value });
+          original.locked = (original.locked || []).filter(x => x !== t.id);
+          original.withPassword = locksCache.tabs.filter(x => x.locked).map(x => x.id);
+          buildTabs(); render(); toast(remove ? t.title + " is unlocked for everyone." : t.title + " now needs a password."); }
+        catch (e) { toast(e.message, "err"); }
+      };
+      return el("div", { class: "entry" },
+        el("div", { style: "min-width:160px" }, el("strong", { text: t.title }), el("div", { class: "muted", style: "font-size:13px", text: t.locked ? "🔒 Has a password" : "No password" })),
+        el("div", { class: "row", style: "flex:1" }, pwb,
+          el("button", { class: "btn small", onclick: () => save(false) }, t.locked ? "Change" : "Lock"),
+          t.locked ? el("button", { class: "btn small danger", onclick: () => { if (confirm("Remove the password from " + t.title + "?")) save(true); } }, "Remove") : null));
+    }));
+    if (locksCache) draw(locksCache);
+    api("/api/locks").then(d => { locksCache = d; if (tab === "account") draw(d); }).catch(e => list.replaceChildren(el("p", { class: "muted", text: e.message })));
+  }
+  return box;
+}
+
+// ---------- Admins (owner only): who can use the panel and which tabs they see
+let adminsData = null, adminsOpen = null;
+function tabPicker(all, chosen, onChange, disabled = false, fromPerm = []) {
+  return el("div", { class: "tabpick" }, all.map(t => {
+    const on = chosen.includes(t.id) || fromPerm.includes(t.id);
+    const locked = disabled || fromPerm.includes(t.id);
+    return el("label", { class: (on ? "on" : "") + (locked ? " disabled" : ""), title: fromPerm.includes(t.id) ? "Given by the permission jacepanel.tab." + t.id : "" },
+      el("input", { type: "checkbox", checked: on, disabled: locked, onchange: (e) => onChange(t.id, e.target.checked) }),
+      (on ? "✓ " : "") + t.title + (fromPerm.includes(t.id) ? " (perm)" : ""));
+  }));
+}
+async function adminsCall(body) {
+  try { adminsData = body ? await api("/api/admins", body) : await api("/api/admins"); if (tab === "admins") render(); return true; }
+  catch (e) { toast(e.message, "err"); return false; }
+}
+function adminsView() {
+  const box = el("div", { class: "players-wrap" }, el("h2", { text: "Admins" }),
+    el("p", { class: "muted", style: "margin-top:2px" }, "Pick who can use the panel and what they can open. Players with ", el("code", { text: "jacepanel.admin" }),
+      " are panel admins and get the default tabs below. You can give single admins their own tabs, or block someone. Owners always see everything."));
+  if (!adminsData) { box.append(el("p", { class: "muted", text: "Loading…" })); adminsCall(); return box; }
+  const d = adminsData;
+  // defaults
+  let defaults = [...d.defaults];
+  const saveDefaults = el("button", { class: "btn primary small", disabled: true, onclick: async () => { if (await adminsCall({ defaults })) toast("Saved the default tabs for admins."); } }, "Save defaults");
+  const pick = tabPicker(d.tabs, defaults, (id, on) => {
+    defaults = on ? [...defaults, id] : defaults.filter(x => x !== id);
+    saveDefaults.disabled = false;
+    pick.querySelectorAll("label").forEach((l, i) => { const yes = defaults.includes(d.tabs[i].id); l.classList.toggle("on", yes); l.lastChild.textContent = (yes ? "✓ " : "") + d.tabs[i].title; });
+  });
+  box.append(el("div", { class: "card" }, el("strong", { text: "Default tabs for admins" }),
+    el("p", { class: "muted", style: "margin:4px 0 10px;font-size:13px" }, "What every jacepanel.admin player can open, unless you give them their own tabs."),
+    pick, el("div", { class: "row", style: "margin-top:12px" }, saveDefaults)));
+  // add someone
+  const names = (state?.players || []).map(p => ({ n: p.name, d: "" }));
+  const addInput = el("input", { type: "text", placeholder: "Player name", spellcheck: "false" });
+  const addBtn = el("button", { class: "btn primary", onclick: async () => {
+    const n = addInput.value.trim(); if (!n) return toast("Type a player name.", "err");
+    if (await adminsCall({ player: n, access: true, custom: false })) { toast(n + " is now a panel admin."); adminsOpen = null; }
+  } }, "Make panel admin");
+  addInput.onkeydown = (e) => { if (e.key === "Enter") addBtn.click(); };
+  box.append(el("h3", { text: "Admins (" + d.admins.length + ")" }),
+    el("div", { class: "row", style: "margin-bottom:12px" }, names.length ? suggestInput(addInput, () => names, () => {}) : addInput, addBtn));
+  if (!d.admins.length) box.append(el("p", { class: "muted", text: "No panel admins yet. Add someone above, or give a rank jacepanel.admin." }));
+  for (const a of d.admins) {
+    let custom = a.custom, tabs = [...a.tabs], allowed = a.access;
+    const tags = el("span", { class: "row", style: "gap:6px" },
+      a.online ? el("span", { class: "tag2 green", text: "online" }) : null,
+      a.fromRank ? el("span", { class: "tag2 blue", text: "jacepanel.admin" }) : null,
+      a.manual ? el("span", { class: "tag2", text: "set up by you" }) : null,
+      !a.access ? el("span", { class: "tag2 red", text: "blocked" }) : null,
+      el("span", { class: "tag2", text: a.hasPassword ? "has password" : "no password" }));
+    const head = el("div", { class: "row", style: "justify-content:space-between;cursor:pointer", onclick: () => { adminsOpen = adminsOpen === a.uuid ? null : a.uuid; render(); } },
+      el("div", { class: "row" }, el("strong", { text: a.name }), tags),
+      el("span", { class: "muted", style: "font-size:13px", text: !a.access ? "No access" : (a.custom ? a.tabs.length + " own tabs" : "Default tabs") + (adminsOpen === a.uuid ? " ▴" : " ▾") }));
+    const card = el("div", { class: "entry", style: "flex-direction:column;gap:10px" }, head);
+    if (adminsOpen === a.uuid) {
+      const save = el("button", { class: "btn primary small" }, "Save");
+      const body = el("div", { style: "display:flex;flex-direction:column;gap:10px" });
+      const draw = () => {
+        body.replaceChildren(...[
+          el("label", { class: "row" }, el("input", { type: "checkbox", checked: allowed, onchange: (e) => { allowed = e.target.checked; draw(); } }), "Can use the panel"),
+          allowed ? el("div", { class: "row" },
+            el("label", { class: "row" }, el("input", { type: "radio", name: "m" + a.uuid, checked: !custom, onchange: () => { custom = false; draw(); } }), "Use the default tabs"),
+            el("label", { class: "row" }, el("input", { type: "radio", name: "m" + a.uuid, checked: custom, onchange: () => { custom = true; draw(); } }), "Pick their own tabs")) : null,
+          allowed ? tabPicker(d.tabs, custom ? tabs : d.defaults, (id, on) => { tabs = on ? [...tabs, id] : tabs.filter(x => x !== id); draw(); }, !custom, a.tabPerms) : null,
+          a.tabPerms.length && allowed ? el("p", { class: "muted", style: "font-size:12px;margin:0", text: "Tabs marked (perm) come from jacepanel.tab.<tab> permissions on their ranks." }) : null,
+          el("div", { class: "row" }, save,
+            a.manual ? el("button", { class: "btn small", onclick: async () => { if (await adminsCall({ player: a.uuid, reset: true })) toast(a.name + " now gets what their ranks give."); } }, "Reset to rank") : null)
+        ].filter(Boolean));
+      };
+      save.onclick = async () => { if (await adminsCall({ player: a.uuid, access: allowed, custom, tabs })) toast("Saved " + a.name + "'s panel access."); };
+      draw();
+      card.append(body);
+    }
+    box.append(card);
+  }
+  return box;
+}
+
+// ---------- console: the server log, live, and a box to run commands
+function consoleView() {
+  consoleBox = el("pre", { class: "console" });
+  drawConsole(true);
+  const input = el("input", { type: "text", placeholder: "Type a command (no / needed), e.g. say hi or list", style: "flex:1", autocomplete: "off" });
+  let hist = consoleHistory.length;
+  async function run() {
+    const cmd = input.value.trim();
+    if (!cmd) return;
+    consoleHistory.push(cmd); hist = consoleHistory.length; input.value = "";
+    try { await api("/api/console", { command: cmd }); pollConsole(); }
+    catch (e) { toast(e.message, "err"); }
+  }
+  input.onkeydown = (e) => {
+    if (e.key === "Enter") run();
+    else if (e.key === "ArrowUp" && hist > 0) { input.value = consoleHistory[--hist]; e.preventDefault(); }
+    else if (e.key === "ArrowDown") { hist = Math.min(consoleHistory.length, hist + 1); input.value = consoleHistory[hist] || ""; e.preventDefault(); }
+  };
+  setTimeout(() => input.focus(), 0);
+  return el("div", { class: "players-wrap", style: "max-width:1200px" },
+    el("h2", { text: "Console" }),
+    el("p", { class: "muted", style: "margin-top:2px" }, "The server log, live. Commands run as the server console (like typing in the PebbleHost console), so be careful."),
+    consoleBox,
+    el("div", { class: "row" }, input, el("button", { class: "btn primary", onclick: run }, "Run")));
+}
+function drawConsole(toBottom) {
+  if (!consoleBox) return;
+  const atBottom = toBottom || consoleBox.scrollTop + consoleBox.clientHeight >= consoleBox.scrollHeight - 30;
+  consoleBox.replaceChildren(...consoleLines.map(l => el("div", { class: /\[Web panel\]/.test(l) ? "me" : /ERROR|SEVERE|Exception/.test(l) ? "err" : /WARN/.test(l) ? "warn" : "", text: l })));
+  if (atBottom) consoleBox.scrollTop = consoleBox.scrollHeight;
+}
+async function pollConsole() {
+  try {
+    const r = await api("/api/console?from=" + consoleNext);
+    if (r.restarted) consoleLines.push("—— the log started over (server restarted) ——");
+    if (r.lines.length) { consoleLines.push(...r.lines); consoleLines = consoleLines.slice(-1500); drawConsole(false); }
+    consoleNext = r.next;
+  } catch (e) {
+    if (e.status === 401) { stopConsole(); forgetToken(); loginView(e.message); }
+  }
+}
+function startConsole() {
+  if (consoleTimer) return;
+  pollConsole();
+  consoleTimer = setInterval(() => { if (tab === "console" && !document.hidden) pollConsole(); }, 2000);
+}
+function stopConsole() { clearInterval(consoleTimer); consoleTimer = null; }
+
+function sidebar() {
+  const list = sorted().map(r => el("div", { class: "rank-item" + (r.name === selected ? " on" : ""), onclick: () => { selected = r.name; render(); } },
+    rankBadge(r), r.prefix ? el("span", { class: "name", text: r.name }) : null,
+    r.locked ? el("span", { class: "lock", title: "Not below your rank", text: "🔒" }) : null,
+    el("span", { class: "w", text: r.weight })));
+  return el("aside", {},
+    el("div", { class: "row", style: "justify-content:space-between;margin-bottom:10px" },
+      el("strong", { text: "Ranks" }), el("button", { class: "btn small", onclick: newRank }, "+ New rank")),
+    list,
+    el("p", { class: "muted", style: "font-size:12px;margin-top:14px" }, "Higher weight = higher rank. Staff can only give ranks below their own."));
+}
+
+function newRank() {
+  let name = prompt("Name for the new rank (letters, numbers, _ and -):");
+  if (!name) return;
+  name = name.trim().toLowerCase();
+  if (!/^[a-z0-9_-]{1,24}$/.test(name)) return toast("Rank names can only use letters, numbers, _ and -.", "err");
+  if (rank(name)) return toast("That rank already exists.", "err");
+  const base = rank(state.defaultRank);
+  let weight = (base?.weight || 0) + 5;
+  if (!state.full) weight = Math.min(weight, state.weight - 1);
+  state.ranks.push({ name, prefix: "", nameColor: "<white>", weight, homes: base?.homes ?? 3, op: false, inherits: base ? [base.name] : [], permissions: [], locked: false });
+  selected = name; render();
+}
+
+// What one or more ranks give, with the rank each permission comes from. Removed always wins.
+function effective(...start) {
+  const seen = new Set(), chain = [];
+  (function walkAll(list) { for (const x of list) (function walk(x) { if (!x || seen.has(x.name)) return; seen.add(x.name); chain.push(x); x.inherits.forEach(p => walk(rank(p))); })(x); })(start);
+  const map = new Map();
+  for (let i = chain.length - 1; i >= 0; i--) for (const node of chain[i].permissions) if (!map.has(node)) map.set(node, { on: true, from: chain[i].name });
+  for (const x of chain) for (const node of (x.removed || [])) map.set(node, { on: false, from: x.name });
+  return map;
+}
+
+// Permission list for a rank or a player: obj.permissions (allowed) and obj.removed (taken away). Same look in both places.
+function permEditor(obj, lock, emptyText = "No permissions of its own.") {
+  obj.permissions = obj.permissions || []; obj.removed = obj.removed || [];
+  const items = [...obj.permissions.map(n => ({ n, on: true })), ...obj.removed.map(n => ({ n, on: false }))]
+    .sort((a, b) => a.n.localeCompare(b.n));
+  const rows = items.map(({ n, on }) => el("tr", {},
+    el("td", {}, el("button", { class: "toggle " + (on ? "on" : "off"), disabled: lock, title: on ? "Click to make it REMOVED" : "Click to make it ALLOW",
+      onclick: () => {
+        obj.permissions = obj.permissions.filter(x => x !== n); obj.removed = obj.removed.filter(x => x !== n);
+        (on ? obj.removed : obj.permissions).push(n); render();
+      } }, on ? "ALLOW" : "REMOVED")),
+    el("td", { class: "perm" + (on ? "" : " neg"), text: n }),
+    el("td", { style: "text-align:right" }, lock ? null : el("button", { class: "btn small danger", title: "Neither allowed nor removed",
+      onclick: () => { obj.permissions = obj.permissions.filter(x => x !== n); obj.removed = obj.removed.filter(x => x !== n); render(); } }, "Clear"))));
+  const input = el("input", { type: "text", id: "add-perm", placeholder: "Type a permission, e.g. jacecore.fly or *", disabled: lock,
+    onkeydown: (e) => { if (e.key === "Enter") add(true); } });
+  const have = new Set([...obj.permissions, ...obj.removed]);
+  const picker = suggestInput(input, permChoices, () => add(true), (n) => have.has(n));
+  function add(allow) {
+    let v = input.value.trim();
+    if (!v) return;
+    if (v.startsWith("-")) { v = v.slice(1); allow = false; }
+    if (!/^[A-Za-z0-9_.*:-]{1,120}$/.test(v)) return toast("That isn't a valid permission.", "err");
+    obj.permissions = obj.permissions.filter(p => p !== v); obj.removed = obj.removed.filter(p => p !== v);
+    (allow ? obj.permissions : obj.removed).push(v); render();
+    setTimeout(() => document.querySelector("#add-perm")?.focus(), 0);
+  }
+  return el("div", {},
+    el("div", { class: "row", style: "margin-bottom:10px" }, picker,
+      el("button", { class: "btn", disabled: lock, onclick: () => add(true), title: "Give this permission" }, "Allow"),
+      el("button", { class: "btn danger", disabled: lock, onclick: () => add(false), title: "Take it away. Always wins, even over *" }, "Remove")),
+    rows.length ? el("table", {}, el("tbody", {}, rows)) : el("p", { class: "muted", text: emptyText }));
+}
+
+// ---------- prefix / name color maker: colors, gradients and styles without typing MiniMessage
+const MC_COLORS = ["black","dark_blue","dark_green","dark_aqua","dark_red","dark_purple","gold","gray","dark_gray","blue","green","aqua","red","light_purple","yellow","white"];
+const GRADIENTS = { Jace: ["#3fbf6f", "#5b9cf0"], Fire: ["#ff4e00", "#ffd200"], Ocean: ["#00c6ff", "#0072ff"], Sunset: ["#ff5f6d", "#ffc371"],
+  Candy: ["#ff6ad5", "#8795ff"], Mint: ["#00f5a0", "#00d9f5"], Royal: ["#a044ff", "#6a3093"], Gold: ["#ffd700", "#ff8c00", "#ffd700"], Ice: ["#e0f7ff", "#7fdbff", "#3d9bff"] };
+const STYLE_DECOS = [["bold", "B", "font-weight:700"], ["italic", "I", "font-style:italic"], ["underlined", "U", "text-decoration:underline"], ["strikethrough", "S", "text-decoration:line-through"]];
+const BRACKETS = { "": ["", ""], "[ ]": ["[", "]"], "( )": ["(", ")"], "« »": ["«", "»"], "| |": ["|", "|"] };
+const hexOf = (c) => colorOf(c) || "#ffffff";
+
+// Reads a prefix like "<bold><gradient:#a:#b>[VIP]</gradient></bold>" back into maker settings. Null if it's too custom.
+function parseStyle(mm, withText) {
+  const st = { mode: "solid", color: "white", stops: ["#3fbf6f", "#5b9cf0"], deco: [], text: "", brackets: "" };
+  if (!mm) return st;
+  const tags = [...mm.matchAll(/<([^<>\/][^<>]*)>/g)].map(m => m[1].toLowerCase());
+  let colorTags = 0;
+  for (const t of tags) {
+    if (STYLE_DECOS.some(d => d[0] === t) || t === "b" || t === "i" || t === "u") { st.deco.push({ b: "bold", i: "italic", u: "underlined" }[t] || t); continue; }
+    if (t.startsWith("gradient:")) { st.mode = "gradient"; st.stops = t.slice(9).split(":").map(hexOf); colorTags++; continue; }
+    if (t === "rainbow") { st.mode = "rainbow"; colorTags++; continue; }
+    if (colorOf(t) || colorOf(t.replace(/^color:/, ""))) { st.mode = "solid"; st.color = t.replace(/^color:/, ""); colorTags++; continue; }
+    return null;   // something the maker doesn't know (hover, click, ...)
+  }
+  if (colorTags > 1) return null;
+  if (withText) {
+    let text = mm.replace(/<[^<>]*>/g, "");
+    for (const [k, [a, b]] of Object.entries(BRACKETS)) if (k && text.startsWith(a) && text.endsWith(b) && text.length > 2) { st.brackets = k; text = text.slice(a.length, -b.length); break; }
+    st.text = text;
+  }
+  return st;
+}
+function buildStyle(st, withText) {
+  const open = [], close = [];
+  for (const d of st.deco) { open.push("<" + d + ">"); close.unshift("</" + d + ">"); }
+  if (st.mode === "gradient") { open.push("<gradient:" + st.stops.join(":") + ">"); close.unshift("</gradient>"); }
+  else if (st.mode === "rainbow") { open.push("<rainbow>"); close.unshift("</rainbow>"); }
+  else { const c = MC_COLORS.includes(st.color) ? st.color : hexOf(st.color); open.push("<" + c + ">"); close.unshift("</" + c + ">"); }
+  if (!withText) return open.join("");
+  if (!st.text) return "";
+  const [a, b] = BRACKETS[st.brackets] || ["", ""];
+  return open.join("") + a + st.text + b + close.join("");
+}
+// The maker itself. withText = prefix (has text and brackets); without = name color.
+function styleMaker(value, withText, lock, onChange) {
+  let st = parseStyle(value, withText);
+  const custom = !st;
+  if (custom) st = parseStyle("", withText);
+  const box = el("div", { class: "maker" });
+  const emit = () => { onChange(buildStyle(st, withText)); draw(); };
+  function colorRow() {
+    if (st.mode === "solid") {
+      const picker = el("input", { type: "color", value: hexOf(st.color), disabled: lock, title: "Any color",
+        oninput: (e) => { st.color = e.target.value; onChange(buildStyle(st, withText)); }, onchange: () => draw() });
+      return el("div", { class: "swatches" }, ...MC_COLORS.map(c => el("button", { class: "sw" + (st.color === c ? " on" : ""), title: c.replace("_", " "), disabled: lock,
+        style: "background:" + COLORS[c], onclick: () => { st.color = c; emit(); } })), el("span", { class: "muted", style: "font-size:12px;margin:0 4px 0 8px", text: "or any color" }), picker);
+    }
+    if (st.mode === "rainbow") return el("div", { class: "gbar", style: "background:linear-gradient(90deg,#ff5555,#ffaa00,#ffff55,#55ff55,#55ffff,#5555ff,#ff55ff)" });
+    const bar = el("div", { class: "gbar", style: "background:linear-gradient(90deg," + st.stops.join(",") + ")" });
+    const stops = el("div", { class: "stops" }, ...st.stops.map((c, i) => el("span", { class: "stop" },
+      el("input", { type: "color", value: c, disabled: lock, oninput: (e) => { st.stops[i] = e.target.value; bar.style.background = "linear-gradient(90deg," + st.stops.join(",") + ")"; onChange(buildStyle(st, withText)); } }),
+      st.stops.length > 2 && !lock ? el("button", { title: "Remove this color", onclick: () => { st.stops.splice(i, 1); emit(); } }, "×") : null)),
+      st.stops.length < 6 && !lock ? el("button", { class: "btn small", onclick: () => { st.stops.push(st.stops[st.stops.length - 1]); emit(); } }, "+ Color") : null,
+      st.stops.length > 1 && !lock ? el("button", { class: "btn small", title: "Flip the direction", onclick: () => { st.stops.reverse(); emit(); } }, "⇄ Flip") : null);
+    const presets = el("div", { class: "presets" }, ...Object.entries(GRADIENTS).map(([n, g]) => el("button", { class: "preset", title: n, disabled: lock,
+      style: "background:linear-gradient(90deg," + g.join(",") + ")", onclick: () => { st.stops = [...g]; emit(); } })));
+    return el("div", { style: "display:flex;flex-direction:column;gap:8px" }, bar, stops, el("span", { class: "lbl", text: "Presets" }), presets);
+  }
+  function draw() {
+    const mode = el("div", { class: "seg" }, ...[["solid", "Color"], ["gradient", "Gradient"], ["rainbow", "Rainbow"]].map(([m, label]) =>
+      el("button", { class: st.mode === m ? "on" : "", disabled: lock, onclick: () => { st.mode = m; emit(); } }, label)));
+    const deco = el("div", { class: "deco" }, ...STYLE_DECOS.map(([d, l, css]) => el("button", { class: st.deco.includes(d) ? "on" : "", style: css, title: d, disabled: lock,
+      onclick: () => { st.deco = st.deco.includes(d) ? st.deco.filter(x => x !== d) : [...st.deco, d]; emit(); } }, l)));
+    const top = el("div", { class: "top" });
+    if (withText) {
+      const text = el("input", { type: "text", value: st.text, placeholder: "Prefix text, e.g. VIP", disabled: lock, maxlength: 40, style: "flex:1;min-width:140px",
+        oninput: (e) => { st.text = e.target.value; onChange(buildStyle(st, withText)); } });
+      const br = el("select", { disabled: lock, title: "Brackets around the text", onchange: (e) => { st.brackets = e.target.value; emit(); } },
+        ...Object.keys(BRACKETS).map(k => el("option", { value: k, selected: st.brackets === k }, k || "No brackets")));
+      top.append(text, br);
+    }
+    top.append(mode, deco);
+    box.replaceChildren(...[
+      custom ? el("p", { class: "muted", style: "font-size:12px;margin:0", text: "This was written by hand with things the maker doesn't know. Changing anything here replaces it (or edit it under Advanced)." }) : null,
+      top, colorRow()].filter(Boolean));
+  }
+  draw();
+  return box;
+}
+
+function rankView(r) {
+  const lock = r.locked;
+  const set = (k, v) => { r[k] = v; touched(); };
+  const preview = el("div", { class: "preview" });
+  const drawPreview = () => preview.replaceChildren(r.prefix ? miniMessage(r.prefix) : "", r.prefix ? " " : "", miniMessage(r.nameColor + "Steve"), el("span", { style: "color:#fff" }, ": hello!"));
+  drawPreview();
+  const field = (label, input) => el("label", { class: "f" }, label, input);
+  const prefix = el("input", { type: "text", value: r.prefix, disabled: lock, placeholder: "<gold>VIP</gold>", oninput: (e) => { set("prefix", e.target.value); drawPreview(); } });
+  const color = el("input", { type: "text", value: r.nameColor, disabled: lock, placeholder: "<yellow>", oninput: (e) => { set("nameColor", e.target.value); drawPreview(); } });
+  const prefixMaker = styleMaker(r.prefix, true, lock, (v) => { set("prefix", v); prefix.value = v; drawPreview(); });
+  const colorMaker = styleMaker(r.nameColor, false, lock, (v) => { set("nameColor", v); color.value = v; drawPreview(); });
+  const weight = el("input", { type: "number", value: r.weight, disabled: lock, min: -1000, max: 1000, oninput: (e) => set("weight", parseInt(e.target.value || "0", 10)), onchange: render });
+  const homes = el("input", { type: "number", value: r.homes, disabled: lock, min: 0, max: 1000, oninput: (e) => set("homes", Math.max(0, parseInt(e.target.value || "0", 10))) });
+
+  // inherits
+  const others = state.ranks.filter(x => x.name !== r.name && !r.inherits.includes(x.name));
+  const inherits = el("div", { class: "chips" },
+    r.inherits.length ? r.inherits.map(p => el("span", { class: "chip" }, rank(p) ? rankBadge(rank(p)) : p,
+      lock ? null : el("button", { title: "Remove", onclick: () => { r.inherits = r.inherits.filter(x => x !== p); render(); } }, "×"))) : el("span", { class: "muted", text: "Nothing" }),
+    lock || !others.length ? null : el("select", { onchange: (e) => { if (e.target.value) { r.inherits.push(e.target.value); render(); } } },
+      el("option", { value: "" }, "+ Copy from…"), ...others.map(o => el("option", { value: o.name }, o.name))));
+
+  const perms = permEditor(r, lock);
+
+  const inheritedRows = [...effective(r)].filter(([, v]) => v.from !== r.name).sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([node, v]) => el("tr", {}, el("td", {}, el("span", { class: "toggle " + (v.on ? "on" : "off") }, v.on ? "ALLOW" : "REMOVED")),
+      el("td", { class: "perm" + (v.on ? "" : " neg"), text: node }), el("td", { class: "from", text: "from " + v.from })));
+
+  const isDefault = state.defaultRank === r.name;
+  return el("section", { class: "editor" },
+    el("div", { class: "row", style: "justify-content:space-between" },
+      el("div", {}, el("h2", {}, rankBadge(r), " ", el("span", { class: "muted", style: "font-size:14px", text: r.name })),
+        el("div", { class: "row" }, isDefault ? el("span", { class: "pill", text: "Default rank (new players)" }) : null,
+          lock ? el("span", { class: "pill warn", text: "🔒 Not below your rank, so you can only look" }) : null)),
+      el("div", { class: "row" },
+        !isDefault && state.full ? el("button", { class: "btn small", onclick: () => { state.defaultRank = r.name; render(); } }, "Make default") : null,
+        !isDefault && !lock ? el("button", { class: "btn small danger", onclick: () => {
+          if (!confirm("Delete the " + r.name + " rank? Anyone with it loses it when you save.")) return;
+          state.ranks = state.ranks.filter(x => x !== r);
+          state.ranks.forEach(x => x.inherits = x.inherits.filter(p => p !== r.name));
+          state.players.forEach(p => {
+            p.extraRanks = (p.extraRanks || []).filter(x => x !== r.name);
+            if (p.rank === r.name) p.rank = p.extraRanks.shift() || state.defaultRank;
+          });
+          selected = sorted()[0]?.name; render();
+        } }, "Delete rank") : null)),
+    el("h3", { text: "Look" }),
+    preview,
+    el("div", { class: "f", style: "margin-top:14px" }, el("span", { class: "label", style: "color:var(--text)" }, "Prefix"), prefixMaker),
+    el("div", { class: "f", style: "margin-top:14px" }, el("span", { class: "label", style: "color:var(--text)" }, "Name color"), colorMaker),
+    el("details", { style: "margin-top:12px" }, el("summary", {}, "Advanced: edit the MiniMessage by hand"),
+      el("div", { class: "grid", style: "margin-top:10px" }, field("Prefix (MiniMessage, e.g. <gold>VIP</gold>)", prefix), field("Name color (e.g. <yellow> or <gradient:#ff0000:#0000ff>)", color))),
+    el("h3", { text: "Settings" }),
+    el("div", { class: "grid" }, field("Weight (higher = higher rank)", weight), field("Max homes", homes),
+      el("label", { class: "f" }, "Server OP",
+        el("label", { class: "row", style: "color:var(--text);margin-top:6px" },
+          el("input", { type: "checkbox", checked: r.op, disabled: lock || !state.full, onchange: (e) => set("op", e.target.checked) }),
+          "Give OP (all permissions)"))),
+    el("h3", { text: "Copies permissions from" }), inherits,
+    el("h3", { text: "Permissions (" + r.permissions.length + " allowed, " + (r.removed || []).length + " removed)" }),
+    el("p", { class: "muted", style: "margin-top:-4px" }, "ALLOW gives a permission. Use * for everything, or jacecore.* for all of one plugin. REMOVED takes it away and always wins: even * won't give it back, and neither will a player's other ranks."),
+    perms,
+    inheritedRows.length ? el("details", { style: "margin-top:16px" }, el("summary", {}, "Copied from other ranks (" + inheritedRows.length + ")"),
+      el("table", { style: "margin-top:8px" }, el("tbody", {}, inheritedRows))) : null);
+}
+
+function playersView() {
+  const key = (p) => JSON.stringify([p.rank, p.extraRanks || [], p.permissions || [], p.removed || []]);
+  const before = new Map(original.players.map(p => [p.uuid, key(p)]));
+  const q = playerSearch.toLowerCase();
+  const rows = [];
+  for (const p of state.players.filter(p => !q || p.name.toLowerCase().includes(q))) {
+    p.permissions = p.permissions || []; p.removed = p.removed || []; p.extraRanks = p.extraRanks || [];
+    const canGive = (r) => state.full || !r.locked;
+    const held = [p.rank, ...p.extraRanks];
+    const isOpen = openPlayer === p.uuid;
+    const changed = before.get(p.uuid) !== key(p);
+    // Shown rank: one of the ranks they have.
+    const shown = el("select", { disabled: p.locked || held.length < 2, title: "The rank shown in chat",
+      onchange: (e) => { const v = e.target.value; p.extraRanks = held.filter(x => x !== v); p.rank = v; render(); } },
+      held.map(n => el("option", { value: n, selected: n === p.rank }, n)));
+    // All their ranks, as chips.
+    const addable = sorted().filter(r => !held.includes(r.name) && canGive(r));
+    const chips = el("div", { class: "chips" },
+      held.map(n => el("span", { class: "chip" + (n === p.rank ? " on" : "") }, rank(n) ? rankBadge(rank(n)) : n,
+        p.locked || held.length < 2 || (rank(n) && !canGive(rank(n))) ? null : el("button", { title: "Take this rank away", onclick: () => {
+          if (n === p.rank) { p.rank = p.extraRanks.shift(); } else { p.extraRanks = p.extraRanks.filter(x => x !== n); }
+          render();
+        } }, "×"))),
+      p.locked || !addable.length ? null : el("select", { onchange: (e) => {
+        const v = e.target.value; if (!v) return;
+        if (held.length === 1 && p.rank === state.defaultRank) { p.extraRanks.push(p.rank); p.rank = v; } else { p.extraRanks.push(v); }
+        render();
+      } }, el("option", { value: "" }, "+ Add rank…"), ...addable.map(r => el("option", { value: r.name }, r.name))));
+    const permCount = p.permissions.length + p.removed.length;
+    rows.push(el("tr", { class: changed ? "changed" : "" },
+      el("td", {}, el("span", { class: "dot" + (p.online ? "" : " off") }), p.name),
+      el("td", { class: "muted", text: p.online ? "Online now" : p.lastSeen ? "Seen " + new Date(p.lastSeen).toLocaleDateString() : "" }),
+      el("td", {}, chips),
+      el("td", {}, shown),
+      el("td", { style: "text-align:right" }, el("button", { class: "btn small" + (isOpen ? " on" : ""), onclick: () => { openPlayer = isOpen ? null : p.uuid; render(); } },
+        (isOpen ? "Hide" : "Permissions") + (permCount ? " (" + permCount + ")" : "")))));
+    if (isOpen) {
+      const fromRank = [...effective(...held.map(rank))].sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([node, v]) => el("tr", {}, el("td", {}, el("span", { class: "toggle " + (v.on ? "on" : "off") }, v.on ? "ALLOW" : "REMOVED")),
+          el("td", { class: "perm" + (v.on ? "" : " neg"), text: node }), el("td", { class: "from", text: "from " + v.from })));
+      rows.push(el("tr", { class: "player-perms" }, el("td", { colspan: 5 },
+        el("div", { class: "pp-box" },
+          el("strong", { text: "Permissions just for " + p.name }),
+          el("p", { class: "muted", style: "margin:4px 0 10px" }, "ALLOW adds a permission on top of their ranks (and beats their ranks' removed list). REMOVED takes it away from them no matter what, even with *."),
+          p.locked ? el("p", { class: "pill warn", text: "🔒 Their rank isn't below yours, so you can only look" }) : null,
+          permEditor(p, p.locked, "Nothing extra. They just have what their ranks give."),
+          fromRank.length ? el("details", { style: "margin-top:12px" }, el("summary", {}, "What their ranks give (" + fromRank.length + ")"),
+            el("table", { style: "margin-top:8px" }, el("tbody", {}, fromRank))) : null))));
+    }
+  }
+  const search = el("input", { type: "search", placeholder: "Search players", value: playerSearch, style: "width:260px",
+    oninput: (e) => { playerSearch = e.target.value; render(); const s = document.querySelector("input[type=search]"); s.focus(); s.setSelectionRange(s.value.length, s.value.length); } });
+  return el("div", { class: "players-wrap" },
+    el("div", { class: "row", style: "justify-content:space-between;margin-bottom:14px" }, el("h2", { text: "Players (" + state.players.length + ")" }), search),
+    el("p", { class: "muted", style: "margin-top:-6px" }, "Players can have several ranks. The shown rank is in chat; hovering over it shows the rest. Permissions come from all of them."),
+    el("table", {}, el("thead", {}, el("tr", {}, el("th", { text: "Player" }), el("th", { text: "" }), el("th", { text: "Ranks" }), el("th", { text: "Shown in chat" }), el("th", { text: "" }))),
+      el("tbody", {}, rows)),
+    rows.length ? null : el("p", { class: "muted", text: "No players found." }));
+}
+
+// ---------- link timer
+setInterval(() => {
+  if (!original) return;
+  const left = original.expires - Date.now();
+  $("#timer").textContent = left > 0 ? "Link works for " + Math.ceil(left / 60000) + " min" : "Link ran out";
+}, 1000);
+
+$(".logo").addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  if (!token) return;
+  lockMenu("panel", "Whole panel", e.clientX, e.clientY, null);
+});
+$(".logo").title = "Right-click to lock or unlock the whole panel";
+
+load();
+</script>
+</body>
+</html>
