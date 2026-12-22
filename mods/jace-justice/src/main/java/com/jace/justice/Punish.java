@@ -123,10 +123,6 @@ final class Punish implements Listener {
     }
 
     private boolean allowed(CommandSender s, JaceJustice.Target t) {
-        if (s instanceof Player p && (t.id().equals(p.getUniqueId()) || t.id().equals(JusticeApi.identity(p)))) {
-            Msg.error(s, "You can't punish yourself.");
-            return false;
-        }
         return plugin.outranks(s, t);
     }
 
@@ -355,7 +351,7 @@ final class Punish implements Listener {
             return;
         }
         JaceJustice.Target t = liftTarget(s, a[0], ban ? store().bans : store().mutes);
-        if (t == null) return;
+        if (t == null || !allowed(s, t)) return;
         if (a.length == 1 && s instanceof Player p) {
             timeMenu(p, new Draft(t, type));
             return;
@@ -387,6 +383,7 @@ final class Punish implements Listener {
     }
 
     void apply(CommandSender s, Draft d) {
+        if (!allowed(s, d.t)) return;
         String reason = d.reason == null ? "" : d.reason.trim();
         long ms = Math.max(0, d.ms);
         switch (d.type) {
@@ -502,6 +499,9 @@ final class Punish implements Listener {
     void players(Player staff, String type, int page) {
         List<Player> online = new ArrayList<>(Bukkit.getOnlinePlayers());
         online.removeIf(o -> o.equals(staff));
+        // Only players with a lower rank, the same rule as the commands.
+        int mine = com.jace.core.Hooks.weight(staff);
+        online.removeIf(o -> com.jace.core.Hooks.ranks.weight(JaceCore.get().data().get(o)) >= mine);
         online.sort(Comparator.comparing(o -> o.getName().toLowerCase(Locale.ROOT)));
         int pages = Math.max(1, (online.size() + 44) / 45);
         int pg = Math.max(0, Math.min(page, pages - 1));
@@ -587,7 +587,10 @@ final class Punish implements Listener {
             Store.Punishment b = list.get(pg * 45 + i);
             JaceJustice.Target t = new JaceJustice.Target(b.id, b.name, null, JaceCore.get().data().find(b.id));
             m.put(i, head(b.id, b.name, "By " + safe(b.by), "Reason: " + safe(notices().reasonText(b.reason)),
-                    b.until == 0 ? "Forever" : "Ends " + safe(notices().expires(b.until))), p -> timeMenu(p, new Draft(t, type)));
+                    b.until == 0 ? "Forever" : "Ends " + safe(notices().expires(b.until))), p -> {
+                if (allowed(p, t)) timeMenu(p, new Draft(t, type));
+                else p.closeInventory();
+            });
         }
         if (pg > 0) m.put(45, item(Material.ARROW, "<white>Back a page"), p -> liftList(p, type, pg - 1));
         if (pg < pages - 1) m.put(53, item(Material.ARROW, "<white>Next page"), p -> liftList(p, type, pg + 1));

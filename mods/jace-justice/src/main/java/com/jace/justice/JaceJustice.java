@@ -112,7 +112,12 @@ public final class JaceJustice extends JavaPlugin implements Listener {
         return null;
     }
 
+    /** Staff can only punish (or lift) players of a lower rank than their own, and never themselves. The console can do anyone. */
     boolean outranks(CommandSender s, Target t) {
+        if (s instanceof Player p && (t.id().equals(p.getUniqueId()) || t.id().equals(JusticeApi.identity(p)) || p.equals(t.online()))) {
+            Msg.error(s, "You can't do that to yourself.");
+            return false;
+        }
         if (t.online() != null) return Hooks.outranks(s, t.online());
         if (t.data() != null) return Hooks.outranks(s, t.data());
         return true;
@@ -217,6 +222,9 @@ public final class JaceJustice extends JavaPlugin implements Listener {
             found = store.jails.get(t.id());
         }
         if (found == null) { Msg.error(s, "<n> isn't in jail.", Msg.p("n", a[0])); return; }
+        Player in = online(found.id);
+        PlayerData fd = JaceCore.get().data().find(found.id);
+        if (!outranks(s, new Target(found.id, found.name, in, in != null ? JaceCore.get().data().get(in) : fd))) return;
         jail.release(found.id, "let out by " + by(s));
         toStaff("jacejustice.jail", "<white><n></white> was let out of jail by <white><by></white>.", Msg.p("n", found.name), Msg.p("by", by(s)));
     }
@@ -237,7 +245,6 @@ public final class JaceJustice extends JavaPlugin implements Listener {
         }
         Target t = target(s, a[0]);
         if (t == null || !outranks(s, t)) return;
-        if (s instanceof Player p && t.id().equals(p.getUniqueId())) { Msg.error(s, "You can't warn yourself."); return; }
         if (a.length == 1) {
             if (s instanceof Player p) punish.playerMenuFor(p, t, "warn");
             else Msg.error(s, "Usage: /warn <player> [time] <reason>");
@@ -305,7 +312,7 @@ public final class JaceJustice extends JavaPlugin implements Listener {
 
     private void unwarn(CommandSender s, String[] a) {
         Target t = target(s, a[0]);
-        if (t == null) return;
+        if (t == null || !outranks(s, t)) return;
         List<Store.Warn> list = store.warnsOf(t.id());
         int removed = 0;
         for (Store.Warn w : list) {

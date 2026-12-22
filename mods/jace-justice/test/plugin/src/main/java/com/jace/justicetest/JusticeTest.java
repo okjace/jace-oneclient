@@ -254,6 +254,7 @@ public final class JusticeTest extends JavaPlugin implements Listener {
     // ---- bans, mutes, times, menus ----------------------------------------------------------------
 
     final UUID victim = UUID.randomUUID();
+    final UUID boss = UUID.randomUUID();
     final List<String> chats = Collections.synchronizedList(new ArrayList<>());
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -312,13 +313,17 @@ public final class JusticeTest extends JavaPlugin implements Listener {
             com.jace.core.Hooks.Ranks old = com.jace.core.Hooks.ranks;
             com.jace.core.Hooks.ranks = (com.jace.core.Hooks.Ranks) java.lang.reflect.Proxy.newProxyInstance(com.jace.core.Hooks.Ranks.class.getClassLoader(),
                     new Class<?>[]{com.jace.core.Hooks.Ranks.class}, (proxy, m, args) -> {
-                        if (m.getName().equals("weight") && args != null && args.length == 1 && args[0] instanceof PlayerData d) return d.id.equals(id) ? 100 : 0;
+                        if (m.getName().equals("weight") && args != null && args.length == 1 && args[0] instanceof PlayerData d) return d.id.equals(id) ? 100 : d.id.equals(boss) ? 200 : 0;
                         try {
                             return m.invoke(old, args);
                         } catch (java.lang.reflect.InvocationTargetException e) {
                             throw e.getCause();
                         }
                     });
+            PlayerData bd = JaceCore.get().data().get(boss);
+            bd.name = "Boss";
+            bd.changed();
+            JaceCore.get().data().save(bd);
             PlayerData vd = JaceCore.get().data().get(victim);
             vd.name = "Victim";
             vd.changed();
@@ -487,7 +492,28 @@ public final class JusticeTest extends JavaPlugin implements Listener {
             cmd("warn JaceTester 2s Short warn");
         });
         step(0.5, () -> check("timed warn counts", JusticeApi.warns(id) == 1));
-        step(3, () -> check("timed warn goes away", JusticeApi.warns(id) == 0));
+        step(3, () -> {
+            check("timed warn goes away", JusticeApi.warns(id) == 0);
+            p.chat("/mute Boss 1h Not allowed");
+            p.chat("/ban Boss 1h Not allowed");
+        });
+        step(1, () -> {
+            check("can't mute someone with a higher rank", JaceCore.get().data().get(boss).muteUntil == 0 && !data().isConfigurationSection("mutes." + boss));
+            check("can't ban someone with a higher rank (" + menuTitle(p) + ")", !menuTitle(p).contains("Are you sure") && !hasBan(boss));
+            p.chat("/ban JaceTester 1h Me");
+            p.chat("/jail JaceTester 5 Me");
+            p.chat("/warn JaceTester Me");
+            p.chat("/mute JaceTester 1h Me");
+        });
+        step(2, () -> {
+            check("can't ban yourself (" + menuTitle(p) + ")", !menuTitle(p).contains("Are you sure") && !hasBan(id));
+            check("can't jail, warn or mute yourself", !JusticeApi.jailed(id) && JusticeApi.warns(id) == 0 && JaceCore.get().data().get(p).muteUntil == 0);
+            cmd("mute Boss 1m Console can");
+        });
+        step(1, () -> {
+            check("the console can still punish anyone", data().isConfigurationSection("mutes." + boss));
+            cmd("unmute Boss");
+        });
     }
 
     void third(Player p) {
