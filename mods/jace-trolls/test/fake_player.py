@@ -97,6 +97,10 @@ def main():
                     state["play"] = False
                     send("minecraft:configuration_acknowledged", b"", False)
                     c.state = "configuration"
+                elif name == "minecraft:set_health":
+                    if struct.unpack(">f", b.read(4))[0] <= 0:
+                        print("died, pressing Respawn", flush=True)
+                        send("minecraft:client_command", varint(0), False)   # 0 = perform respawn
                 elif name == "minecraft:respawn":
                     state["pos"] = None  # wait for the server to say where we are in the new world
                 elif name == "minecraft:player_position":

@@ -480,14 +480,14 @@ public final class BedwarsTest extends JavaPlugin implements Listener {
             p.setHealth(0);
         });
         at(99, () -> watchMoves = true);
-        at(100, () -> p.spigot().respawn());
-        at(200, () -> {
+        at(140, () -> { if (p.isDead()) { getLogger().info("BWTEST (the stand-in didn't press Respawn, doing it for them)"); p.spigot().respawn(); } });
+        at(240, () -> {
             double d = p.getWorld().equals(s) ? Math.hypot(p.getLocation().getX() - s.getSpawnLocation().getX(), p.getLocation().getZ() - s.getSpawnLocation().getZ()) : -1;
             check(!p.isDead() && p.getWorld().equals(s) && d > 50, "dying in Survival sends you to a random spot, not spawn (" + Math.round(d) + " blocks from spawn, " + p.getWorld().getName() + ")");
             watchMoves = false;
             JaceWorlds.get().toLobby(p);
         });
-        at(260, this::replays);
+        at(300, this::replays);
     }
 
     // ------------------------------------------------------------------ the hard vs easy matches and replays
