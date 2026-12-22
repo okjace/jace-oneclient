@@ -195,27 +195,31 @@ public final class JaceSkins extends JavaPlugin implements Listener {
         }
         if (!cooldownOk(by, t)) return;
         String lookup = name;
+        boolean nickTaken = online != null && nicks.nickOf(online.getUniqueId()) != null;
         Msg.send(by, "<gray>Getting <white>" + lookup + "</white>'s skin...");
         Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
             Skin found = null;
             String error = null;
+            boolean mojangAnswered = false;
+            // Ask Mojang first: the server's own lookup can hand back the skin of someone online who is only
+            // nicked as that name, and comes back empty in offline mode.
             try {
-                PlayerProfile prof = Bukkit.createProfile(lookup);
-                // true, true: look the name up at Mojang even if the server were in offline mode.
-                if (prof.complete(true, true)) {
-                    for (ProfileProperty pr : prof.getProperties()) {
-                        if (pr.getName().equals("textures")) {
-                            found = new Skin(prof.getName() != null ? prof.getName() : lookup, pr.getValue(), pr.getSignature());
-                        }
-                    }
-                }
+                found = fromMojang(lookup);
+                mojangAnswered = true;
             } catch (Exception e) {
                 error = e.getMessage();
             }
-            if (found == null) {
-                // The server's own lookup can come back empty (for example in offline mode), so ask Mojang directly.
+            if (!mojangAnswered && !nickTaken) {
                 try {
-                    found = fromMojang(lookup);
+                    PlayerProfile prof = Bukkit.createProfile(lookup);
+                    // true, true: look the name up at Mojang even if the server were in offline mode.
+                    if (prof.complete(true, true)) {
+                        for (ProfileProperty pr : prof.getProperties()) {
+                            if (pr.getName().equals("textures")) {
+                                found = new Skin(prof.getName() != null ? prof.getName() : lookup, pr.getValue(), pr.getSignature());
+                            }
+                        }
+                    }
                     if (found != null) error = null;
                 } catch (Exception e) {
                     if (error == null) error = e.getMessage();
