@@ -36,7 +36,8 @@ jobs:
           ls -l mods/*/build/libs
       - name: Build errors
         if: failure()
-        run: grep -E "error:|warning: \[|\.java:[0-9]+" /tmp/build.log | head -150 || true
+        run: |
+          grep -E "error:|warning: \[|\.java:[0-9]+" /tmp/build.log | head -150 || true
       - name: The server and the vanilla packet list
         if: hashFiles('mods/bedwars-test/build.gradle.kts') != ''
         timeout-minutes: 6
