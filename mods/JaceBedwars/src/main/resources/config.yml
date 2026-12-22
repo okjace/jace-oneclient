@@ -1,0 +1,10 @@
+# Jace Bedwars. Maps are built in the Map Maker (/map) - pick Bedwars when you make a new map.
+# Players needed before the countdown starts.
+min-players: 2
+# Countdown before a round starts (seconds). It drops to 5 when the map is full.
+countdown: 20
+# Seconds before a killed player comes back (while their bed is standing).
+respawn-seconds: 5
+# How often the middle generators drop (seconds). They speed up later in the round.
+diamond-seconds: 30
+emerald-seconds: 60

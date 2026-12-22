@@ -1,0 +1,5 @@
+# Jace Games settings.
+# Seconds of countdown once enough players are in a round.
+countdown: 15
+# Most bots in one round.
+max-bots: 12

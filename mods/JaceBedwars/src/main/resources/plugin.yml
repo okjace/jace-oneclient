@@ -1,0 +1,11 @@
+name: JaceBedwars
+version: '${version}'
+main: com.jace.bedwars.JaceBedwars
+api-version: '26.3'
+author: Claude for Jace Server
+description: Bedwars for Jace Worlds. Players build maps in the Map Maker; every round plays on a fresh copy.
+depend: [JaceCore, JaceWorlds]
+permissions:
+  jacebedwars.admin:
+    description: Force-start or stop Bedwars rounds and use the Bedwars tab of the web panel.
+    default: op

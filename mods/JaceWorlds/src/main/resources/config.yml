@@ -1,0 +1,25 @@
+# Jace Worlds. Most of this can be changed on the web panel's Maps tab.
+
+lobby:
+  # The lobby world (made for you the first time, with a platform).
+  world: lobby
+  # Send everyone to the lobby when they join.
+  send-on-join: true
+  # Set in game with /jw setlobby
+  spawn: []
+
+survival:
+  # These worlds are "Survival" and share one inventory.
+  worlds: [world, world_nether, world_the_end]
+
+maps:
+  # How many maps each player can make (jaceworlds.maps.unlimited = no limit).
+  max-per-player: 3
+  # Let everyone use WorldEdit while building their maps (only inside the map; //world, schematics and scripts stay blocked).
+  worldedit-for-builders: true
+
+# Extra worlds made with /jw create are loaded when the server starts.
+load-on-start: []
+
+# Optional settings for other worlds: group (worlds in the same group share an inventory) and gamemode.
+worlds: {}

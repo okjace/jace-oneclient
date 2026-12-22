@@ -1,0 +1,11 @@
+name: JaceGames
+version: '${version}'
+main: com.jace.games.JaceGames
+api-version: '26.3'
+author: Claude for Jace Server
+description: Minigames for Jace Worlds (SkyWars, Spleef / TNT Run, Duels, King of the Hill and more). Each game has its own command.
+depend: [JaceCore, JaceWorlds]
+permissions:
+  jacegames.admin:
+    description: Make maps (/<game> makemap), start and stop rounds.
+    default: op

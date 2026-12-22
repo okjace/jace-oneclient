@@ -1,0 +1,15 @@
+name: JaceWorlds
+version: '${version}'
+main: com.jace.worlds.JaceWorlds
+api-version: '26.3'
+author: Claude for Jace Server
+description: Worlds, a lobby with a game selector, and a separate inventory for each game (Survival, Parkour, Bedwars...).
+depend: [JaceCore]
+softdepend: [JaceTeleport, Multiverse-Core]
+permissions:
+  jaceworlds.admin:
+    description: Create, load and change worlds (/jw), set the lobby spawn.
+    default: op
+  jaceworlds.build:
+    description: Build and break blocks in worlds where building is off (like the lobby).
+    default: op
