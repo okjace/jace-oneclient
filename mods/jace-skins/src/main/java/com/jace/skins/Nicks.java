@@ -86,6 +86,12 @@ final class Nicks implements Listener {
         return l;
     }
 
+    /** Their real name, for the console log (everyone else only sees the nickname). */
+    String realName(Player p) {
+        Nick n = nicks.get(p.getUniqueId());
+        return n == null ? p.getName() : n.real();
+    }
+
     String nickOf(UUID id) {
         Nick n = nicks.get(id);
         return n == null ? null : n.nick();

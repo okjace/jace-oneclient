@@ -178,8 +178,9 @@ public final class JaceSkins extends JavaPlugin implements Listener {
     void change(CommandSender by, Player t, String name) {
         name = name.trim();
         // Someone online: copy the skin they have now (this also works for Bedrock players' skins).
+        // Someone nicked as that name isn't really them, so their skin is looked up at Mojang instead.
         Player online = Bukkit.getPlayerExact(name);
-        if (online != null) {
+        if (online != null && !online.equals(t) && nicks.nickOf(online.getUniqueId()) == null) {
             Skin s = texturesOf(online);
             if (s != null) {
                 if (!cooldownOk(by, t)) return;
@@ -432,7 +433,7 @@ public final class JaceSkins extends JavaPlugin implements Listener {
         if (self && !askOn(asker)) return;
         String plain = plainNick(nick);
         String match = JAVA_NAME.matcher(plain).matches() ? plain : null;
-        getLogger().info("Asked " + asker.getName() + " if " + (self ? "they want" : subject.getName() + " gets") + " a new skin too, after /nick" + (match != null ? " (offered " + match + "'s skin)" : ""));
+        getLogger().info("Asked " + nicks.realName(asker) + " if " + (self ? "they want" : nicks.realName(subject) + " gets") + " a new skin too, after /nick" + (match != null ? " (offered " + match + "'s skin)" : ""));
         if (bedrock != null && bedrock.is(asker)) {
             bedrock.ask(asker, subject, plain, match);
             return;
