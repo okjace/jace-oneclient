@@ -381,8 +381,8 @@ public final class JusticeTest extends JavaPlugin implements Listener {
         });
         step(13, () -> {
             check("the timed unban happens", !listed(victim) && !hasBan(victim));
-            check("the unban reason waits for when they join (" + data().getString("notes." + victim) + ")",
-                    String.valueOf(data().getString("notes." + victim)).endsWith("Appeal okay"));
+            check("the unban reason waits for when they join (" + lastNote(victim) + ")",
+                    String.valueOf(lastNote(victim)).endsWith("Appeal okay"));
             cmd("ban Victim Being mean");
         });
         step(1, () -> {
@@ -468,8 +468,8 @@ public final class JusticeTest extends JavaPlugin implements Listener {
         });
         step(1, () -> click(p, 0)); // first unban reason
         step(1, () -> {
-            check("menu unban (" + data().getString("notes." + victim) + ")", !hasBan(victim) && !listed(victim)
-                    && String.valueOf(data().getString("notes." + victim)).endsWith("Appeal accepted"));
+            check("menu unban (" + lastNote(victim) + ")", !hasBan(victim) && !listed(victim)
+                    && String.valueOf(lastNote(victim)).endsWith("Appeal accepted"));
             p.chat("/punish");
         });
         step(1, () -> {
@@ -647,13 +647,19 @@ public final class JusticeTest extends JavaPlugin implements Listener {
         } else if (stage.equals("waiting")) {
             if (hasBan(tester)) return;
             check("the timed unban lifted their ban", !Bukkit.getBanList(BanListType.PROFILE).isBanned((org.bukkit.profile.PlayerProfile) Bukkit.createProfile(tester, "JaceTester")));
-            check("the unban reason is waiting for them", String.valueOf(data().getStringList("notes." + tester)).endsWith("Your ban was a mistake]"));
+            check("the unban reason is waiting for them", String.valueOf(lastNote(tester)).endsWith("Your ban was a mistake"));
             cmd("jail JaceTester 2 Offline jail");
             stage("unbanned");
         }
     }
 
     UUID tester;
+
+    /** The newest note waiting for them (they can have a few, like an unban and an unjail). */
+    String lastNote(UUID who) {
+        List<String> l = data().getStringList("notes." + who);
+        return l.isEmpty() ? null : l.get(l.size() - 1);
+    }
     org.bukkit.permissions.PermissionAttachment secret;
     final List<String> blocked = new java.util.ArrayList<>();
 
