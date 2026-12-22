@@ -62,8 +62,9 @@ final class Commands {
         }).complete((s, a) -> a.length == 1 ? plugin.games().stream().map(Game::id).toList() : List.of()));
         c.add(JCmd.of("survival", "Go to Survival").aliases("smp").perm(null).players().run((s, a) -> plugin.game("survival").join((Player) s)));
         c.add(JCmd.of("map", "Map Maker: build and publish maps").usage("/map [edit|play|test|publish|invite|uninvite|spawn|leave|verify|unverify] ...").perm(null).players()
-                .run(this::map).complete((s, a) -> a.length == 1 ? List.of("edit", "play", "test", "publish", "unpublish", "invite", "uninvite", "spawn", "leave", "list", "verify", "unverify")
+                .run(this::map).complete((s, a) -> a.length == 1 ? List.of("edit", "play", "test", "publish", "unpublish", "invite", "uninvite", "spawn", "leave", "list", "export", "verify", "unverify")
                         : a.length == 2 && (a[0].equalsIgnoreCase("invite") || a[0].equalsIgnoreCase("uninvite")) ? Bukkit.getOnlinePlayers().stream().map(Player::getName).toList() : List.of()));
+        c.add(plugin.events().command());
         c.add(JCmd.of("follow", "Join the game your party is in").perm(null).players().run((s, a) -> plugin.maker().follow((Player) s)));
         c.add(JCmd.of("tryout", "Try out the map you're building, then come back to building").perm(null).players().run((s, a) -> {
             Player p = (Player) s;
@@ -122,6 +123,12 @@ final class Commands {
                 if (!editing.author().equals(p.getUniqueId()) && !p.hasPermission("jaceworlds.admin")) { Msg.error(p, "Only " + editing.authorName() + " can change invites."); return; }
                 if (a.length < 2) { Msg.error(p, "Usage: /map " + sub + " <player>"); return; }
                 for (int i = 1; i < a.length; i++) Menus.invite(p, editing, a[i], sub.equals("invite"));
+            }
+            case "export" -> {
+                GameMap m = a.length > 1 ? plugin.maps().get(a[1]) : editing;
+                if (m == null) m = plugin.maps().byWorld(p.getWorld());
+                if (m == null) { Msg.error(p, "Usage: /map export [map id] (or go into the map first)"); return; }
+                MapExport.export(plugin, p, m);
             }
             case "spawn" -> {
                 if (editing == null) { Msg.error(p, "Go into the map first (/map edit <id>)."); return; }

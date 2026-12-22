@@ -131,6 +131,7 @@ final class Menus {
         } else {
             m.button(49, boards, openBoards);
             if (!inLobby) m.button(45, lobby, toLobby);
+            m.button(53, Menu.item(Material.CLOCK, "<light_purple><bold>Replays</bold>", "<gray>Watch recent games again.", "", "<yellow>Click to open"), c -> plugin().replays().menu(p, 0));
         }
         m.open(p);
     }
@@ -335,15 +336,28 @@ final class Menus {
         m.open(p);
     }
 
-    static void chooseGame(Player p) {
-        Menu m = new Menu(3, "<dark_gray>New map: which game?");
-        int slot = 10;
-        for (Game g : plugin().games()) {
-            if (!g.usesMaps() || slot > 16) continue;
-            m.button(slot++, Menu.item(g.icon(), "<green>" + g.name(), "<gray>Make a " + g.name() + " map"), c -> newMap(p, g));
+    /** Every game that uses maps, so a new map can be for any of them (pages of 28 if there are lots). */
+    static void chooseGame(Player p) { chooseGame(p, 0); }
+
+    static void chooseGame(Player p, int page) {
+        List<Game> list = new java.util.ArrayList<>();
+        for (Game g : plugin().games()) if (g.usesMaps()) list.add(g);
+        int per = 28, pages = Math.max(1, (list.size() + per - 1) / per);
+        page = Math.max(0, Math.min(page, pages - 1));
+        int rows = list.size() <= 7 ? 3 : list.size() <= 14 ? 4 : list.size() <= 21 ? 5 : 6;
+        Menu m = new Menu(rows, "<dark_gray>New map: which game?" + (pages > 1 ? " (" + (page + 1) + "/" + pages + ")" : ""));
+        int i = 0;
+        for (Game g : list.subList(page * per, Math.min(list.size(), page * per + per))) {
+            int slot = 10 + (i / 7) * 9 + i % 7;
+            m.button(slot, Menu.item(g.icon(), "<green>" + g.name(), "<gray>Make a " + g.name() + " map"), c -> newMap(p, g));
+            i++;
         }
-        if (slot == 10) m.button(13, Menu.item(Material.BARRIER, "<gray>No games that use maps are installed"), null);
-        m.button(18, back(), c -> maker(p));
+        int last = (rows - 1) * 9;
+        if (list.isEmpty()) m.button(13, Menu.item(Material.BARRIER, "<gray>No games that use maps are installed"), null);
+        m.button(last, back(), c -> maker(p));
+        final int at = page;
+        if (page > 0) m.button(last + 3, Menu.item(Material.ARROW, "<yellow>Previous page"), c -> chooseGame(p, at - 1));
+        if (page < pages - 1) m.button(last + 5, Menu.item(Material.ARROW, "<yellow>Next page"), c -> chooseGame(p, at + 1));
         m.open(p);
     }
 
@@ -487,6 +501,12 @@ final class Menus {
         });
         if (owner) {
             m.button(31, Menu.item(Material.TNT, "<red><bold>Delete map</bold>", "<gray>Asks first. The owner can bring it back."), c -> confirmDelete(p, map));
+        }
+        if (MapExport.mayExport(p, map)) {
+            m.button(29, Menu.item(Material.CHEST_MINECART, "<gold><bold>Export map</bold>", "<gray>Download this map as a .zip:", "<gray>the world (opens in singleplayer)", "<gray>plus its game setup."), c -> {
+                p.closeInventory();
+                MapExport.export(plugin(), p, map);
+            });
         }
         m.open(p);
     }

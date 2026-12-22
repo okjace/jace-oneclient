@@ -180,7 +180,7 @@ final class Lobby implements Listener {
         return it.getItemMeta().getPersistentDataContainer().get(itemKey, PersistentDataType.STRING);
     }
 
-    /** The lobby hotbar: game selector, Quick Play, leaderboards, settings. */
+    /** The lobby hotbar: Map Maker, leaderboards, game selector, who you see, settings. */
     void give(Player p) {
         var inv = p.getInventory();
         inv.clear();
@@ -188,8 +188,9 @@ final class Lobby implements Listener {
         ItemStack games = Menu.item(Material.PAPER, "<gradient:#3fbf6f:#5b9cf0><bold>Games</bold></gradient> <gray>(right-click)", "<gray>Pick a game to play.");
         games.editMeta(meta -> meta.setItemModel(org.bukkit.NamespacedKey.minecraft("compass")));
         inv.setItem(4, tagged(games, "games"));
-        inv.setItem(0, tagged(Menu.item(Material.NETHER_STAR, "<aqua><bold>Quick Play</bold></aqua> <gray>(right-click)",
-                "<gray>Jump straight into the", "<gray>most popular game right now."), "quick"));
+        // The Map Maker took Quick Play's place (Quick Play is still in every game's menu).
+        inv.setItem(0, tagged(Menu.item(Material.BRUSH, "<gold><bold>Map Maker</bold></gold> <gray>(right-click)",
+                "<gray>Build your own maps for", "<gray>any game, then play them."), "maker"));
         // Paper that looks like a golden helmet: a real helmet goes on your head when you right-click it.
         ItemStack leaders = Menu.item(Material.PAPER, "<gold><bold>Leaderboards</bold></gold> <gray>(right-click)", "<gray>Top players in every game.");
         leaders.editMeta(meta -> meta.setItemModel(org.bukkit.NamespacedKey.minecraft("golden_helmet")));
@@ -197,7 +198,6 @@ final class Lobby implements Listener {
         inv.setItem(6, visibilityItem(com.jace.core.Settings.get(p, "lobby_players")));
         inv.setItem(8, tagged(Menu.item(Material.COMPARATOR, "<white><bold>Settings</bold> <gray>(right-click)",
                 "<gray>Tips, chat, lobby, friends", "<gray>and lots more."), "settings"));
-        // No Map Maker item: new maps start from the New map button in a game's map list (or /map, or the lobby stand).
         inv.setHeldItemSlot(4);
         arrive(p);
     }

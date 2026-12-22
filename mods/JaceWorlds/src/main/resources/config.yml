@@ -11,6 +11,10 @@ lobby:
 survival:
   # These worlds are "Survival" and share one inventory.
   worlds: [world, world_nether, world_the_end]
+  # Dying without a bed or respawn anchor puts you at a random safe spot (like /rtp) instead of the spawn.
+  random-respawn: true
+  # How far from the world spawn the random spot can be (blocks; never past the world border).
+  random-respawn-radius: 2500
 
 maps:
   # How many maps each player can make (jaceworlds.maps.unlimited = no limit).

@@ -206,8 +206,10 @@ final class Gadgets implements Listener {
         for (Block b : walls) steps.add(() -> { if (b.getType().isAir() && !a.protectedSpot(b.getLocation())) a.botPlace(b, t); });
         for (Block b : ladders) steps.add(() -> {
             if (!b.getType().isAir() || a.protectedSpot(b.getLocation())) return;
+            org.bukkit.block.data.BlockData was = b.getBlockData();
             b.setType(Material.LADDER, false);
             if (b.getBlockData() instanceof Ladder l) { l.setFacing(back.getOppositeFace()); b.setBlockData(l, false); }
+            com.jace.worlds.Replays.changed(b, was);
             a.placed(b);
         });
         new BukkitRunnable() {
@@ -239,7 +241,7 @@ final class Gadgets implements Listener {
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (b.getType() != Material.CHEST) return;
             a.unplaced(b);
-            b.setType(Material.AIR);
+            Arena.setRecorded(b, Material.AIR, true);
             Location at = b.getLocation().add(0.5, 0.5, 0.5);
             b.getWorld().spawnParticle(Particle.TOTEM_OF_UNDYING, at, 40, 0.3, 0.4, 0.3, 0.3);
             b.getWorld().playSound(at, Sound.BLOCK_CHEST_OPEN, 1f, 1f);

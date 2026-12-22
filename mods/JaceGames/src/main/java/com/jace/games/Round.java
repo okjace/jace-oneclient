@@ -197,6 +197,7 @@ public abstract class Round implements com.jace.worlds.GamePause.Host {
 
     public void say(String text) {
         for (Player p : online()) Msg.send(p, text);
+        com.jace.worlds.Replays.note(world, text);
     }
 
     public String nameOf(Player p) {
@@ -364,6 +365,7 @@ public abstract class Round implements com.jace.worlds.GamePause.Host {
 
     protected void start() {
         phase = Phase.PLAYING;
+        if (!testSolo) com.jace.worlds.Replays.start(game.name(), map, world);
         com.jace.worlds.GamePause.register(this);
         seconds = 0;
         List<UUID> list = new ArrayList<>(players);
@@ -575,6 +577,7 @@ public abstract class Round implements com.jace.worlds.GamePause.Host {
                 if ("lobby".equals(JaceWorlds.get().place(o.getWorld())) && com.jace.core.Settings.on(o, "game_messages"))
                     Msg.raw(o, "<dark_gray>[<gold>" + game.name() + "</gold>]</dark_gray> " + names + " <gray>won a round!");
         }
+        com.jace.worlds.Replays.finish(world, net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(Msg.parse(line)));
         Bukkit.getScheduler().runTaskLater(plugin, this::close, 20L * 7);
     }
 
@@ -594,6 +597,7 @@ public abstract class Round implements com.jace.worlds.GamePause.Host {
     public void close() {
         if (phase == Phase.CLOSED) return;
         phase = Phase.CLOSED;
+        com.jace.worlds.Replays.finish(world, null);
         com.jace.worlds.GamePause.unregister(this);
         task.cancel();
         for (FightBot b : bots) b.remove();
@@ -614,6 +618,20 @@ public abstract class Round implements com.jace.worlds.GamePause.Host {
 
     public boolean placedHere(Block b) { return placed.contains(key(b)); }
     public void markPlaced(Block b) { placed.add(key(b)); }
+
+    /** Changes a block (no physics) so the round's replay shows it too. */
+    public static void recorded(Block b, Material m) {
+        org.bukkit.block.data.BlockData before = b.getBlockData();
+        b.setType(m, false);
+        com.jace.worlds.Replays.changed(b, before);
+    }
+
+    /** Changes a block so the round's replay shows it too (games that change the map themselves). */
+    public void setRecorded(Block b, org.bukkit.block.data.BlockData to) {
+        org.bukkit.block.data.BlockData before = b.getBlockData();
+        b.setBlockData(to, false);
+        com.jace.worlds.Replays.changed(b, before);
+    }
     public void unmark(Block b) { placed.remove(key(b)); }
     private static String key(Block b) { return b.getX() + "," + b.getY() + "," + b.getZ(); }
 
@@ -680,7 +698,7 @@ public abstract class Round implements com.jace.worlds.GamePause.Host {
     public List<LivingEntity> enemiesOf(int team, Entity self) {
         List<LivingEntity> out = new ArrayList<>();
         for (Player p : alivePlayers()) if ((teams() == 0 || team(p) != team) && !p.equals(self)) out.add(p);
-        for (FightBot b : bots) if (!b.out && b.alive() && (teams() == 0 || b.team != team) && b.body != self) out.add(b.body);
+        for (FightBot b : bots) if (!b.out && b.alive() && !b.sittingOut() && (teams() == 0 || b.team != team) && b.body != self) out.add(b.body);
         return out;
     }
 

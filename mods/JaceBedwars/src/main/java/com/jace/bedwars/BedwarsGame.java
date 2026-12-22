@@ -444,7 +444,7 @@ final class BedwarsGame implements Game, OwnTeleport, Listener {
         if (b.getType() == Material.TNT) {
             Bukkit.getScheduler().runTask(plugin, () -> {
                 if (b.getType() != Material.TNT) return;
-                b.setType(Material.AIR);
+                Arena.setRecorded(b, Material.AIR, true);
                 b.getWorld().spawn(b.getLocation().add(0.5, 0, 0.5), TNTPrimed.class, t -> {
                     t.setFuseTicks(52);
                     t.setSource(p);

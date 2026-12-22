@@ -40,6 +40,10 @@ public final class JaceWorlds extends JavaPlugin implements Listener {
     private Inventories inventories;
     private Lobby lobby;
     private MapMaker maker;
+    private Events events;
+    private Replays replays;
+    Replays replays() { return replays; }
+    Events events() { return events; }
 
     public static JaceWorlds get() { return instance; }
     public Maps maps() { return maps; }
@@ -90,6 +94,13 @@ public final class JaceWorlds extends JavaPlugin implements Listener {
         pm.registerEvents(lobby, this);
         pm.registerEvents(maker, this);
         pm.registerEvents(new Menu.Clicks(), this);
+        pm.registerEvents(new BotCommands(), this);
+        pm.registerEvents(new SurvivalRespawn(this), this);
+        replays = new Replays(this);
+        pm.registerEvents(replays, this);
+        JaceCore.get().registerCommands(this, List.of(replays.command()));
+        events = new Events(this);
+        pm.registerEvents(events, this);
         JaceCore.get().registerCommands(this, new Commands(this).all());
         cosmetics = new Cosmetics(this);
         pm.registerEvents(cosmetics, this);

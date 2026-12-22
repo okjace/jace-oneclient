@@ -13,3 +13,6 @@ permissions:
   jaceworlds.build:
     description: Build and break blocks in worlds where building is off (like the lobby).
     default: op
+  jaceworlds.events:
+    description: Host server events (/event create, start, bring, end...).
+    default: op

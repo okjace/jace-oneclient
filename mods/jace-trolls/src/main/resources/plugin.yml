@@ -12,3 +12,6 @@ permissions:
   jacetrolls.full:
     description: Troll anyone with a lower rank too (staff). Without it, /trolls only works on people with troll protection off.
     default: op
+  jacetrolls.smite:
+    description: Strike players and bots with lightning (/smite).
+    default: op

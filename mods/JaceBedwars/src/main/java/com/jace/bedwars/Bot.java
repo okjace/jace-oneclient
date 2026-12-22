@@ -106,6 +106,57 @@ final class Bot {
     private LivingEntity grudge;
     private int grudgeUntil;
     private boolean holdingBlocks;
+    /** Set by staff with /gamemode: creative = can't be hurt and never runs out of blocks, adventure = no building, spectator = sits out. */
+    org.bukkit.GameMode mode = org.bukkit.GameMode.SURVIVAL;
+    /** Arena ticks left standing still (trolls like Freeze). */
+    private int frozen;
+
+    /** How staff commands (/gamemode, /tp, /trolls...) see this bot. */
+    final com.jace.worlds.Bots.Bot handle = new com.jace.worlds.Bots.Bot() {
+        @Override public String name() { return name; }
+        @Override public LivingEntity body() { return alive() ? body : null; }
+        @Override public String game() { return "Bedwars"; }
+        @Override public org.bukkit.entity.Entity looks() { return skin != null && skin.isValid() ? skin : body; }
+        @Override public boolean is(org.bukkit.entity.Entity e) { return e != null && (e.equals(body) || e.equals(skin)); }
+        @Override public org.bukkit.GameMode gameMode() { return mode; }
+        @Override public boolean gameMode(org.bukkit.GameMode m) { setMode(m); return true; }
+        @Override public void teleport(Location to) { if (alive()) { stopMoving(); body.teleport(to); lastPos = to.clone(); } }
+        @Override public void push(Vector v) { if (alive()) { stopMoving(); frozen = Math.max(frozen, 4); body.setVelocity(v); } }
+        @Override public void freeze(int t) { if (alive()) { stopMoving(); frozen = Math.max(frozen, (t + 4) / 5); } }
+    };
+
+    private void stopMoving() {
+        walkTo = null;
+        if (body != null) body.getPathfinder().stopPathfinding();
+    }
+
+    void setMode(org.bukkit.GameMode m) {
+        mode = m;
+        applyMode();
+    }
+
+    private void applyMode() {
+        if (body == null) return;
+        boolean spec = mode == org.bukkit.GameMode.SPECTATOR;
+        body.setInvulnerable(mode == org.bukkit.GameMode.CREATIVE || spec);
+        body.setInvisible(spec);
+        body.setCollidable(!spec);
+        body.setGravity(!spec);
+        if (spec) { stopMoving(); body.setVelocity(new Vector()); }
+        if (skin != null && skin.isValid()) skin.setInvisible(spec);
+        if (spec) body.setCustomNameVisible(false); else body.setCustomNameVisible(true);
+        if (skin != null && skin.isValid()) skin.setCustomNameVisible(!spec);
+        if (mode == org.bukkit.GameMode.CREATIVE) blocks = Math.max(blocks, 64);
+    }
+
+    /** Sitting out (spectator): not a target, doesn't think. */
+    boolean sittingOut() {
+        return mode == org.bukkit.GameMode.SPECTATOR;
+    }
+
+    private boolean builds() {
+        return mode != org.bukkit.GameMode.ADVENTURE && mode != org.bukkit.GameMode.SPECTATOR;
+    }
 
     Bot(Arena arena, Team team, Level level, int number, boolean rusher) {
         this.arena = arena;
@@ -173,7 +224,10 @@ final class Bot {
         lastPos = body.getLocation();
         stuck = 0;
         walkTo = null;
+        frozen = 0;
         keepAwake();
+        applyMode();
+        com.jace.worlds.Bots.add(handle);
     }
 
     /**
@@ -217,6 +271,7 @@ final class Bot {
     }
 
     void remove() {
+        com.jace.worlds.Bots.remove(handle);
         if (body != null) body.remove();
         if (skin != null) skin.remove();
         body = null;
@@ -274,8 +329,11 @@ final class Bot {
             body.setHealth(0);   // fell off: the death event handles respawning
             return;
         }
-        pickUp(here);
         if (ticks % 4 == 0) keepAwake();
+        if (sittingOut()) return;
+        if (frozen > 0) { frozen--; stopMoving(); return; }
+        if (mode == org.bukkit.GameMode.CREATIVE && blocks < 32) blocks = 64;
+        pickUp(here);
 
         // 1. Fight: whoever hit us, anyone close, or anyone near our bed.
         LivingEntity enemy = grudge != null && grudge.isValid() && !grudge.isDead() && ticks < grudgeUntil
@@ -406,7 +464,7 @@ final class Bot {
     /** Covers its own bed in wool, like players do. */
     private void coverBed(int seconds, Location here) {
         Block bed = arena.bedBlock(team);
-        if (bed == null || blocks <= 0) { bedCovered = bed == null || bedCovered; newGoal(seconds); return; }
+        if (bed == null || blocks <= 0 || !builds()) { bedCovered = bed == null || bedCovered; newGoal(seconds); return; }
         List<Block> spots = coverSpots(bed);
         Block next = null;
         for (Block b : spots) if (b.isEmpty() && !arena.protectedSpot(b.getLocation())) { next = b; break; }
@@ -451,7 +509,7 @@ final class Bot {
         Block bed = arena.bedBlock(target);
         if (bed == null) return;
         Location bl = bed.getLocation().add(0.5, 0, 0.5);
-        if (bl.distanceSquared(here) <= 3 * 3) {
+        if (bl.distanceSquared(here) <= 3 * 3 && builds()) {
             body.getPathfinder().stopPathfinding();
             body.lookAt(bl);
             if (ticks - lastHit < level.hitEvery) return;
@@ -463,7 +521,7 @@ final class Bot {
                 if (b.getRelative(BlockFace.DOWN).getBlockData() instanceof org.bukkit.block.data.type.Bed && arena.placedByPlayer(b)) {
                     arena.unplaced(b);
                     b.getWorld().playSound(b.getLocation(), org.bukkit.Sound.BLOCK_WOOL_BREAK, 1f, 1f);
-                    b.setType(Material.AIR);
+                    Arena.setRecorded(b, Material.AIR, true);
                     return;
                 }
             }
@@ -548,7 +606,7 @@ final class Bot {
             }
         }
         if (pf.hasPath() && stuck < 6) return true;
-        if (blocks <= 0) return false;
+        if (blocks <= 0 || !builds()) return false;
         bridge(to);
         return true;
     }
@@ -604,10 +662,10 @@ final class Bot {
         // Something in the way: break it if a player placed it, otherwise climb.
         for (Block b : down ? List.of(head.getRelative(0, 1, 0), head, next) : List.of(head, next)) {
             if (!b.isPassable()) {
-                if (arena.placedByPlayer(b)) {
+                if (arena.placedByPlayer(b) && builds()) {
                     swing();
                     arena.unplaced(b);
-                    b.setType(Material.AIR);
+                    Arena.setRecorded(b, Material.AIR, true);
                     return;
                 }
                 if (b == next && head.isPassable() && next.getRelative(0, 2, 0).isPassable() && !down) {

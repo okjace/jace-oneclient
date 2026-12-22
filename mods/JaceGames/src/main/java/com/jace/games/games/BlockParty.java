@@ -157,7 +157,7 @@ public final class BlockParty extends MiniGame {
             if (step == 0) {          // drop everything but the color
                 for (int x = -half; x <= half; x++) for (int z = -half; z <= half; z++) {
                     var b = world.getBlockAt(center.getBlockX() + x, center.getBlockY(), center.getBlockZ() + z);
-                    if (b.getType() != COLORS[color]) b.setType(Material.AIR, false);
+                    if (b.getType() != COLORS[color]) com.jace.games.Round.recorded(b, Material.AIR);
                 }
                 for (Player p : alivePlayers()) { p.getInventory().clear(); p.playSound(p.getLocation(), Sound.ENTITY_GENERIC_EXPLODE, 0.5f, 1.6f); }
                 step = 1;
@@ -183,7 +183,7 @@ public final class BlockParty extends MiniGame {
                     case 2 -> (int) (Math.sqrt(x * x + z * z) / size);
                     default -> (int) ((Math.sin((x + ox) / (size + 1.5)) + Math.cos((z + oz) / (size + 1.5))) * 3);
                 };
-                world.getBlockAt(center.getBlockX() + x, center.getBlockY(), center.getBlockZ() + z).setType(COLORS[palette[Math.floorMod(k, palette.length)]], false);
+                com.jace.games.Round.recorded(world.getBlockAt(center.getBlockX() + x, center.getBlockY(), center.getBlockZ() + z), COLORS[palette[Math.floorMod(k, palette.length)]]);
             }
         }
 

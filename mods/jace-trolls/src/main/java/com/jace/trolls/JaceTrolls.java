@@ -180,6 +180,7 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
     /** Player -> attribute -> {their real value, how many trolls are changing it right now}. */
     private final Map<UUID, Map<Attribute, double[]>> realAttr = new HashMap<>();
     private NamespacedKey key;
+    private BotTrolls botTrolls;
 
     @Override
     public void onEnable() {
@@ -188,12 +189,23 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
                 "Off = anyone with /trolls can troll you, even lower ranks", "on", "off").perm("jacetrolls.use");
         TrollList.addAll(this);
         TrollPacks.addAll(this);
+        botTrolls = new BotTrolls(this);
         getServer().getPluginManager().registerEvents(this, this);
+        JaceCore.get().registerCommands(this, List.of(JCmd.of("smite", "Strike a player or a bot with lightning").usage("/smite [player|bot]")
+                .perm("jacetrolls.smite").run((s, a) -> botTrolls.smiteCommand(s, a))
+                .complete((s, a) -> {
+                    if (a.length != 1) return List.of();
+                    List<String> l = new ArrayList<>();
+                    for (Player p : Bukkit.getOnlinePlayers()) l.add(p.getName());
+                    l.addAll(com.jace.worlds.Bots.names());
+                    return l;
+                })));
         JaceCore.get().registerCommands(this, List.of(JCmd.of("trolls", "Troll a player (/trolls help)").aliases("troll").perm("jacetrolls.use")
                 .run((s, a) -> command(s, a)).complete((s, a) -> {
                     if (a.length == 1) {
                         List<String> l = new ArrayList<>(List.of("stop", "protection", "list", "help", "random"));
                         for (Player p : Bukkit.getOnlinePlayers()) l.add(p.getName());
+                        l.addAll(com.jace.worlds.Bots.names());
                         return l;
                     }
                     if (a.length == 2 && a[0].equalsIgnoreCase("protection")) return List.of("on", "off");
@@ -201,6 +213,12 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
                     if (a.length == 2 && (a[0].equalsIgnoreCase("stop") || a[0].equalsIgnoreCase("undo"))) {
                         List<String> l = new ArrayList<>(List.of("all"));
                         for (Player p : Bukkit.getOnlinePlayers()) l.add(p.getName());
+                        l.addAll(com.jace.worlds.Bots.names());
+                        return l;
+                    }
+                    if (a.length == 2 && Bukkit.getPlayerExact(a[0]) == null && com.jace.worlds.Bots.find(s, a[0]) != null) {
+                        List<String> l = new ArrayList<>(List.of("random"));
+                        l.addAll(botTrolls.all.keySet());
                         return l;
                     }
                     if (a.length == 2) return null;
@@ -218,6 +236,7 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (botTrolls != null) botTrolls.stopAll();
         for (Active a : active.values()) a.stop();
         active.clear();
     }
@@ -285,16 +304,29 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
             case "stop", "undo" -> {
                 if (a.length > 1 && a[1].equalsIgnoreCase("all")) {
                     for (Player o : Bukkit.getOnlinePlayers()) stopAll(o);
+                    botTrolls.stopAll();
                     Msg.ok(s, "Stopped every troll on everyone and put everything back.");
                     return;
                 }
                 Player t = a.length > 1 ? Bukkit.getPlayerExact(a[1]) : (s instanceof Player p ? p : null);
+                if (t == null && a.length > 1) {
+                    com.jace.worlds.Bots.Bot b = com.jace.worlds.Bots.find(s, a[1]);
+                    if (b != null) { botTrolls.stop(b); Msg.ok(s, "Stopped every troll on the bot <white>" + b.name() + "</white>."); return; }
+                }
                 if (t == null) { Msg.error(s, "Who? /trolls stop <player>"); return; }
                 stopAll(t);
                 Msg.ok(s, "Stopped every troll on <white>" + t.getName() + "</white> and put everything back.");
             }
             default -> {
                 Player t = Bukkit.getPlayerExact(a[0]);
+                if (t == null) {
+                    com.jace.worlds.Bots.Bot b = com.jace.worlds.Bots.find(s, a[0]);
+                    if (b != null) {
+                        if (a.length < 2) { Msg.send(s, "<gold>Trolls for bots: <white>" + String.join(", ", botTrolls.all.keySet()) + "</white> <gray>(/trolls " + b.name() + " <troll>)"); return; }
+                        botTrolls.troll(s, b, a[1].toLowerCase(Locale.ROOT));
+                        return;
+                    }
+                }
                 if (t == null) { Msg.error(s, a[0] + " isn't online."); return; }
                 if (a.length < 2) { if (s instanceof Player p) trollMenu(p, t, null); else Msg.error(s, "/trolls <player> <troll>"); return; }
                 String id = a[1].toLowerCase(Locale.ROOT);
@@ -307,7 +339,7 @@ public final class JaceTrolls extends JavaPlugin implements Listener {
 
     private void help(org.bukkit.command.CommandSender s) {
         Msg.send(s, "<gold><bold>Jace Trolls</bold> <gray>(" + trolls.size() + " trolls)");
-        for (String l : List.of("/trolls - pick a player and a troll", "/trolls <player> <troll|random> - troll them", "/trolls stop <player|all> - undo everything",
+        for (String l : List.of("/trolls - pick a player and a troll", "/trolls <player> <troll|random> - troll them", "/trolls <bot> <troll> - troll a game bot", "/smite <player|bot> - lightning", "/trolls stop <player|all> - undo everything",
                 "/trolls list [category] - every troll", "/trolls protection on|off - off lets anyone troll you"))
             Msg.raw(s, "<dark_gray>- <white>" + l.replace(" - ", "</white> <gray>"));
     }

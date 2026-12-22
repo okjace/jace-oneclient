@@ -101,7 +101,7 @@ public final class Spleef extends MiniGame {
             // The nearest one is on a floor below: dig through ours and drop down to them.
             if (target.getLocation().getY() < at.getY() - 2 && Math.abs(target.getLocation().getY() - at.getY()) > 2 && b.ticks % 8 == 0) {
                 Block mine = at.clone().add(0, -0.5, 0).getBlock();
-                if (floor.contains(mine.getType())) { mine.setType(Material.AIR, false); world.playSound(mine.getLocation(), Sound.BLOCK_SNOW_BREAK, 1f, 1f); }
+                if (floor.contains(mine.getType())) { com.jace.games.Round.recorded(mine, Material.AIR); world.playSound(mine.getLocation(), Sound.BLOCK_SNOW_BREAK, 1f, 1f); }
                 return true;
             }
             if (d > 3.2) b.go(target.getLocation()); else b.stop();
@@ -119,7 +119,7 @@ public final class Spleef extends MiniGame {
                 if (floor.contains(under.getType()) && !under.equals(mine)) {
                     world.playSound(under.getLocation(), Sound.BLOCK_SNOW_BREAK, 1f, 1f);
                     world.spawnParticle(Particle.BLOCK, under.getLocation().add(0.5, 1, 0.5), 10, 0.3, 0.1, 0.3, under.getBlockData());
-                    under.setType(Material.AIR, false);
+                    com.jace.games.Round.recorded(under, Material.AIR);
                 }
             }
             return true;
@@ -206,9 +206,9 @@ public final class Spleef extends MiniGame {
                         if (phase != Phase.PLAYING) return;
                         if (floor.contains(b.getType())) {
                             world.spawnParticle(Particle.POOF, b.getLocation().add(0.5, 0.8, 0.5), 3, 0.2, 0.1, 0.2, 0.01);
-                            b.setType(Material.AIR, false);
+                            com.jace.games.Round.recorded(b, Material.AIR);
                         }
-                        if (tnt.getType() == Material.TNT) tnt.setType(Material.AIR, false);
+                        if (tnt.getType() == Material.TNT) com.jace.games.Round.recorded(tnt, Material.AIR);
                     }, 8L);
                 }
             }

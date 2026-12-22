@@ -53,6 +53,39 @@ public final class FightBot {
     private Location lastPos;
     private LivingEntity grudge;
     private int grudgeUntil;
+    /** Set by staff with /gamemode: creative = can't be hurt, adventure = no building, spectator = sits out. */
+    public org.bukkit.GameMode mode = org.bukkit.GameMode.SURVIVAL;
+    /** Bot ticks (5 game ticks) left standing still (trolls like Freeze). */
+    private int frozen;
+
+    /** How staff commands (/gamemode, /tp, /trolls...) see this bot. */
+    public final com.jace.worlds.Bots.Bot handle = new com.jace.worlds.Bots.Bot() {
+        @Override public String name() { return name; }
+        @Override public LivingEntity body() { return alive() ? body : null; }
+        @Override public String game() { return round.game.name(); }
+        @Override public org.bukkit.entity.Entity looks() { return skin != null && skin.isValid() ? skin : body; }
+        @Override public boolean is(org.bukkit.entity.Entity e) { return e != null && owns(e.getUniqueId()); }
+        @Override public org.bukkit.GameMode gameMode() { return mode; }
+        @Override public boolean gameMode(org.bukkit.GameMode m) { mode = m; applyMode(); return true; }
+        @Override public void teleport(Location to) { if (alive()) { stop(); body.teleport(to); lastPos = to.clone(); } }
+        @Override public void push(Vector v) { if (alive()) { stop(); frozen = Math.max(frozen, 4); body.setVelocity(v); } }
+        @Override public void freeze(int t) { if (alive()) { stop(); frozen = Math.max(frozen, (t + 4) / 5); } }
+    };
+
+    private void applyMode() {
+        if (body == null) return;
+        boolean spec = mode == org.bukkit.GameMode.SPECTATOR;
+        body.setInvulnerable(mode == org.bukkit.GameMode.CREATIVE || spec);
+        body.setInvisible(spec);
+        body.setCollidable(!spec);
+        body.setGravity(!spec);
+        body.setCustomNameVisible(!spec);
+        if (spec) { stop(); body.setVelocity(new Vector()); }
+        if (skin != null && skin.isValid()) { skin.setInvisible(spec); skin.setCustomNameVisible(!spec); }
+    }
+
+    /** Sitting out (spectator): not a target, doesn't think. */
+    public boolean sittingOut() { return mode == org.bukkit.GameMode.SPECTATOR; }
 
     FightBot(Round round, int team, BotLevel level, int number) {
         this.round = round;
@@ -134,6 +167,9 @@ public final class FightBot {
         com.jace.core.Clients.showBot(round.plugin, body, skin);
         lastPos = body.getLocation();
         grudge = null;
+        frozen = 0;
+        applyMode();
+        com.jace.worlds.Bots.add(handle);
     }
 
     private ItemStack leather(Material m) {
@@ -148,6 +184,7 @@ public final class FightBot {
     }
 
     public void remove() {
+        com.jace.worlds.Bots.remove(handle);
         if (body != null) body.remove();
         if (skin != null) skin.remove();
         body = null;
@@ -188,6 +225,8 @@ public final class FightBot {
         ticks++;
         Location here = body.getLocation();
         if (here.getY() < round.voidY()) { body.setHealth(0); return; }
+        if (sittingOut()) return;
+        if (frozen > 0) { frozen--; stop(); return; }
         // Heal slowly like a player does when not hit for a while.
         if (ticks - lastHurt > 16 && ticks % 4 == 0) {
             double max = body.getAttribute(Attribute.MAX_HEALTH) == null ? 20 : body.getAttribute(Attribute.MAX_HEALTH).getValue();
@@ -239,7 +278,7 @@ public final class FightBot {
     /** Walks toward a spot (pathfinding, then straight at it; builds a bridge over gaps if it has blocks). */
     public void go(Location to) {
         Location here = body.getLocation();
-        if (bridgeBlock != null && bridge(here, to)) return;
+        if (bridgeBlock != null && mode != org.bukkit.GameMode.ADVENTURE && bridge(here, to)) return;
         if (here.distanceSquared(lastPos) < 0.04) stuck++; else stuck = 0;
         lastPos = here;
         Pathfinder pf = body.getPathfinder();
@@ -275,7 +314,9 @@ public final class FightBot {
         if (ticks - lastBuild < (skill() == 2 ? 1 : skill() == 1 ? 2 : 3)) { body.getPathfinder().stopPathfinding(); return true; }
         if (!round.botMayPlace(this, below)) return false;
         lastBuild = ticks;
+        org.bukkit.block.data.BlockData was = below.getBlockData();
         below.setType(bridgeBlock, false);
+        com.jace.worlds.Replays.changed(below, was);
         round.markPlaced(below);
         below.getWorld().playSound(below.getLocation(), below.getBlockData().getSoundGroup().getPlaceSound(), 0.8f, 1f);
         body.lookAt(below.getLocation().add(0.5, 0.5, 0.5));

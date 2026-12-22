@@ -213,6 +213,7 @@ final class Arena implements com.jace.worlds.GamePause.Host {
 
     void say(String text) {
         for (Player p : online()) Msg.send(p, text);
+        com.jace.worlds.Replays.note(world, text);
         if (players.isEmpty() && botLevel != null) {   // bots-only match (/bw botmatch): show it in the console
             plugin.getLogger().info("[" + map.name() + "] " + net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(Msg.parse(text)));
         }
@@ -422,8 +423,16 @@ final class Arena implements com.jace.worlds.GamePause.Host {
         if (phase == Phase.WAITING || phase == Phase.COUNTDOWN) start();
     }
 
+    /** Changes a block so the round's replay shows it too. */
+    static void setRecorded(Block b, Material m, boolean physics) {
+        org.bukkit.block.data.BlockData before = b.getBlockData();
+        b.setType(m, physics);
+        com.jace.worlds.Replays.changed(b, before);
+    }
+
     private void start() {
         phase = Phase.PLAYING;
+        com.jace.worlds.Replays.start("Bedwars", map, world);
         com.jace.worlds.GamePause.register(this);
         seconds = 0;
         List<UUID> list = new ArrayList<>(players);
@@ -858,13 +867,13 @@ final class Arena implements com.jace.worlds.GamePause.Host {
     List<org.bukkit.entity.LivingEntity> enemiesOf(Team t) {
         List<org.bukkit.entity.LivingEntity> out = new ArrayList<>();
         for (Player p : online()) if (playing(p) && teamOf(p) != t) out.add(p);
-        for (Bot b : bots) if (b.team != t && b.alive()) out.add(b.body);
+        for (Bot b : bots) if (b.team != t && b.alive() && !b.sittingOut()) out.add(b.body);
         return out;
     }
 
     void botPlace(Block b, Team t) {
         if (protectedSpot(b.getLocation())) return;
-        b.setType(t.wool);
+        setRecorded(b, t.wool, true);
         placed(b);
     }
 
@@ -1151,8 +1160,8 @@ final class Arena implements com.jace.worlds.GamePause.Host {
         Block b = Loc.blockAt(world, map.data().getString("teams." + t.key() + ".bed"));
         if (b == null || !(b.getBlockData() instanceof Bed)) return;
         Block other = Setup.otherHalf(b);
-        b.setType(Material.AIR, false);
-        if (other != null) other.setType(Material.AIR, false);
+        setRecorded(b, Material.AIR, false);
+        if (other != null) setRecorded(other, Material.AIR, false);
     }
 
     // ---------------------------------------------------------------- winning and closing
@@ -1185,6 +1194,7 @@ final class Arena implements com.jace.worlds.GamePause.Host {
                 if ("lobby".equals(JaceWorlds.get().place(o.getWorld())) && com.jace.core.Settings.on(o, "game_messages"))
                     Msg.raw(o, "<dark_gray>[<red>Bedwars</red>]</dark_gray> " + winner.tag() + " <gray>won on <white>" + map.name() + "</white>!");
         }
+        com.jace.worlds.Replays.finish(world, winner == null ? null : winner.display + " won");
         Bukkit.getScheduler().runTaskLater(plugin, this::close, 20L * 8);
     }
 
@@ -1204,6 +1214,7 @@ final class Arena implements com.jace.worlds.GamePause.Host {
     void close() {
         if (phase == Phase.CLOSED) return;
         phase = Phase.CLOSED;
+        com.jace.worlds.Replays.finish(world, null);
         com.jace.worlds.GamePause.unregister(this);
         task.cancel();
         for (Bot b : bots) b.remove();
