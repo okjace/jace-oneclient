@@ -12,7 +12,7 @@ import net.minecraft.util.FormattedCharSequence;
 /**
  * Poly+'s lobby look, taken from its Servers page: see-through grey glass cards with a thin light
  * edge (a blue edge when the pointer is on one), round "pill" buttons (blue for the main thing,
- * slate grey for the rest), blue underlined tabs, and Poppins for the words. Server messages
+ * slate grey for the rest), blue underlined tabs, Poly+'s own Outfit Bold for bold words (Poppins for the rest). Server messages
  * keep Minecraft's own letters and colours, as they do in Poly+.
  */
 final class Look {

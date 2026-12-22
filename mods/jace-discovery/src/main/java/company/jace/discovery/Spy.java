@@ -72,6 +72,8 @@ public final class Spy {
 	/** Poly+'s server list is showing on this screen now. */
 	static boolean serversShowing(Screen screen) {
 		if (screen == null) return false;
+		Boolean page = PolyPlusPage.onServers(screen);
+		if (page != null) return page;
 		String name = screen.getClass().getName();
 		if (name.startsWith(POLYPLUS)) {
 			String simple = screen.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT);
