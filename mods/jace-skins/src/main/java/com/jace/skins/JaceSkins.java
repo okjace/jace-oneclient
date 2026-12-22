@@ -210,6 +210,15 @@ public final class JaceSkins extends JavaPlugin implements Listener {
             } catch (Exception e) {
                 error = e.getMessage();
             }
+            if (found == null) {
+                // The server's own lookup can come back empty (for example in offline mode), so ask Mojang directly.
+                try {
+                    found = fromMojang(lookup);
+                    if (found != null) error = null;
+                } catch (Exception e) {
+                    if (error == null) error = e.getMessage();
+                }
+            }
             Skin result = found;
             String err = error;
             Bukkit.getScheduler().runTask(this, () -> {
@@ -223,6 +232,35 @@ public final class JaceSkins extends JavaPlugin implements Listener {
                 apply(by, t, result);
             });
         });
+    }
+
+    private static final java.net.http.HttpClient HTTP = java.net.http.HttpClient.newBuilder()
+            .connectTimeout(java.time.Duration.ofSeconds(8)).build();
+
+    /** Looks a Java player's skin up at Mojang: name to id, then id to the signed skin. Null if nobody has that name. */
+    private static Skin fromMojang(String name) throws Exception {
+        String a = get("https://api.mojang.com/users/profiles/minecraft/" + name);
+        if (a == null) return null;
+        com.google.gson.JsonObject who = com.google.gson.JsonParser.parseString(a).getAsJsonObject();
+        if (!who.has("id")) return null;
+        String b = get("https://sessionserver.mojang.com/session/minecraft/profile/" + who.get("id").getAsString() + "?unsigned=false");
+        if (b == null) return null;
+        com.google.gson.JsonObject prof = com.google.gson.JsonParser.parseString(b).getAsJsonObject();
+        String real = prof.has("name") ? prof.get("name").getAsString() : name;
+        for (var el : prof.getAsJsonArray("properties")) {
+            com.google.gson.JsonObject pr = el.getAsJsonObject();
+            if (pr.get("name").getAsString().equals("textures"))
+                return new Skin(real, pr.get("value").getAsString(), pr.has("signature") ? pr.get("signature").getAsString() : null);
+        }
+        return null;
+    }
+
+    private static String get(String url) throws Exception {
+        var res = HTTP.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(url)).timeout(java.time.Duration.ofSeconds(10))
+                .header("User-Agent", "JaceSkins").GET().build(), java.net.http.HttpResponse.BodyHandlers.ofString());
+        if (res.statusCode() == 204 || res.statusCode() == 404) return null;
+        if (res.statusCode() != 200) throw new IOException("Mojang answered " + res.statusCode());
+        return res.body();
     }
 
     private boolean cooldownOk(CommandSender by, Player t) {

@@ -291,11 +291,60 @@ final class Nicks implements Listener {
             PlayerProfile np = Bukkit.createProfile(p.getUniqueId(), name);
             np.setProperties(now.getProperties());
             p.setPlayerProfile(np);
+            if (!p.getName().equals(name)) forceName(p, name);
             renameInServer(p, was, name);
         }
         p.displayName(Component.text(name));
         p.playerListName(null);
         refresh(p);
+    }
+
+    private boolean forceWarned;
+
+    /**
+     * Paper keeps the name a player joined with when the profile changes, so put the new name into the server's own
+     * copy of their profile, then show them to everyone again so the nametag and tab list update.
+     */
+    private void forceName(Player p, String name) {
+        try {
+            Object handle = p.getClass().getMethod("getHandle").invoke(p);
+            java.lang.reflect.Field f = null;
+            for (Class<?> c = handle.getClass(); c != null && f == null; c = c.getSuperclass()) {
+                for (java.lang.reflect.Field x : c.getDeclaredFields()) {
+                    if (x.getType().getName().equals("com.mojang.authlib.GameProfile") && !java.lang.reflect.Modifier.isStatic(x.getModifiers())) { f = x; break; }
+                }
+            }
+            if (f == null) throw new NoSuchFieldException("GameProfile");
+            f.setAccessible(true);
+            Object old = f.get(handle);
+            Class<?> gp = old.getClass();
+            Object props = null;
+            for (String m : List.of("properties", "getProperties")) {
+                try { props = gp.getMethod(m).invoke(old); break; } catch (NoSuchMethodException ignored) { }
+            }
+            Object fresh = null;
+            for (var k : gp.getConstructors()) {
+                Class<?>[] t = k.getParameterTypes();
+                if (t.length == 3 && t[0] == UUID.class && t[1] == String.class && props != null && t[2].isInstance(props)) fresh = k.newInstance(p.getUniqueId(), name, props);
+            }
+            if (fresh == null) {
+                fresh = gp.getConstructor(UUID.class, String.class).newInstance(p.getUniqueId(), name);
+                if (props != null) {
+                    Object to = gp.getMethod("getProperties").invoke(fresh);
+                    to.getClass().getMethod("putAll", Class.forName("com.google.common.collect.Multimap")).invoke(to, props);
+                }
+            }
+            f.set(handle, fresh);
+            for (Player o : Bukkit.getOnlinePlayers()) {
+                if (o == p || !o.canSee(p)) continue;
+                o.hidePlayer(plugin, p);
+                o.showPlayer(plugin, p);
+            }
+            if (!p.getName().equals(name)) throw new IllegalStateException("the name is still " + p.getName());
+        } catch (Throwable e) {
+            if (!forceWarned) plugin.getLogger().warning("Couldn't change " + p.getName() + "'s name to " + name + " (" + e + "). The nickname still shows in chat and the tab list.");
+            forceWarned = true;
+        }
     }
 
     private boolean renameWarned;
