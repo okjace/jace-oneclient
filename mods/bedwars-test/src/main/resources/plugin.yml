@@ -1,0 +1,6 @@
+name: JaceBedwarsTest
+version: '1'
+main: com.jace.bwtest.BedwarsTest
+api-version: '26.3'
+depend: [JaceCore, JaceWorlds, JaceBedwars, JaceGames, JaceTrolls]
+description: Test only. Runs the new Bedwars, lobby and bot features with the stand-in player and logs BWTEST lines.

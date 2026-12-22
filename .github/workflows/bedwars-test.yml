@@ -79,10 +79,10 @@ jobs:
           grep -q 'Done (' /tmp/server.log
       - name: Join with the stand-in player and run the tests
         if: hashFiles('mods/bedwars-test/build.gradle.kts') != ''
-        timeout-minutes: 16
+        timeout-minutes: 18
         run: |
           python3 mods/jace-trolls/test/fake_player.py --packets /tmp/gen/out/reports/packets.json \
-            --protocol $PROTOCOL --seconds ${TEST_SECONDS:-600} --out /tmp/packets.json > /tmp/player.log 2>&1 || true
+            --protocol $PROTOCOL --seconds ${TEST_SECONDS:-900} --out /tmp/packets.json > /tmp/player.log 2>&1 || true
           tail -20 /tmp/player.log
       - name: Results
         if: always() && hashFiles('mods/bedwars-test/build.gradle.kts') != ''
