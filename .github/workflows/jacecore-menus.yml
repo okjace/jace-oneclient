@@ -35,7 +35,7 @@ jobs:
       - name: Packages for a screen without a monitor, and a launcher for plain Minecraft
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb imagemagick libgl1-mesa-dri libglx-mesa0 mesa-utils x11-utils xdotool >/dev/null
+          sudo apt-get install -y -qq xvfb imagemagick libgl1-mesa-dri libglx-mesa0 mesa-utils mesa-vulkan-drivers libvulkan1 vulkan-tools x11-utils xdotool >/dev/null
           pip install -q portablemc
           portablemc --version || true
       - name: Build JaceCore and the probe plugin
@@ -122,7 +122,7 @@ jobs:
             enabled: false
           EOF
           echo "eula=true" > eula.txt
-          printf 'online-mode=false\nserver-port=25565\nlevel-type=minecraft\\:flat\ngenerate-structures=false\nview-distance=4\nsimulation-distance=4\nspawn-protection=0\nmotd=Jace Test Server\n' > server.properties
+          printf 'online-mode=false\nserver-port=25565\nlevel-type=minecraft\\:flat\ngenerate-structures=false\nview-distance=4\nsimulation-distance=4\nspawn-protection=0\nmotd=Jace Test Server\nwhite-list=false\nenforce-whitelist=false\n' > server.properties
           (java -Xmx2G -jar paper.jar --nogui > /tmp/server.log 2>&1 &)
           for i in $(seq 1 180); do grep -q 'Done (' /tmp/server.log && break; sleep 2; done
           grep -i 'jacecore\|jace core\|resource pack\|viaversion\|viabackwards\|error\|exception' /tmp/server.log | head -40
