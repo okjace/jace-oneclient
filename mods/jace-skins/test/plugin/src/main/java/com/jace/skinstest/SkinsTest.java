@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Date;
 import java.util.List;
+import java.util.UUID;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.regex.Pattern;
@@ -115,6 +116,17 @@ public final class SkinsTest extends JavaPlugin implements Listener {
         } catch (Throwable t) { getLogger().info("SKINTEST diag dispatcher failed: " + t); }
     }
 
+    private static boolean justice() { return Bukkit.getPluginManager().isPluginEnabled("JaceJustice"); }
+
+    private static UUID justiceId(Player p) {
+        try {
+            Class<?> api = Class.forName("com.jace.justice.JusticeApi", true, Bukkit.getPluginManager().getPlugin("JaceJustice").getClass().getClassLoader());
+            return (UUID) api.getMethod("identity", Player.class).invoke(null, p);
+        } catch (Throwable e) {
+            return new UUID(0, 0);
+        }
+    }
+
     private PlayerData data(Player p) { return JaceCore.get().data().get(p); }
 
     private void first(Player p) {
@@ -133,6 +145,7 @@ public final class SkinsTest extends JavaPlugin implements Listener {
         at(260, () -> {
             check(asks.size() == 1 && asks.get(0).contains("JaceTester"), "/nick CoolGuy asks about a new skin (" + asks + ")");
             check(p.getName().equals("CoolGuy"), "/nick CoolGuy changes the name itself (above their head, tab list, messages): " + p.getName());
+            if (justice()) check(!justiceId(p).equals(p.getUniqueId()), "Jace Justice punishes the nick's own id while nicked (" + justiceId(p) + ")");
             check(plain(p.displayName()).equals("CoolGuy"), "the display name is just the nickname (" + plain(p.displayName()) + ")");
             check(Hooks.name(p).hoverEvent() == null && data(p).nick == null, "nothing shows it's a nickname (no real name on hover)");
             check(Bukkit.getPlayerExact("CoolGuy") == p && Bukkit.getPlayerExact("JaceTester") == null, "commands find them by the nickname, not the real name");
@@ -144,6 +157,7 @@ public final class SkinsTest extends JavaPlugin implements Listener {
         at(340, () -> say(p, "/nick off"));
         at(380, () -> {
             check(asks.size() == 1, "/nick off doesn't ask (" + asks.size() + " asks)");
+            if (justice()) check(justiceId(p).equals(p.getUniqueId()), "after /nick off, Jace Justice uses their real id again");
             check(p.getName().equals("JaceTester") && Bukkit.getPlayerExact("JaceTester") == p, "/nick off gives their own name back (" + p.getName() + ")");
         });
         at(400, () -> say(p, "/nick jeb_"));
