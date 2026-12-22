@@ -24,6 +24,7 @@ pub use oneclient_mc::{
     get_classpath_library, get_library, java_arguments, main_class, minecraft_arguments,
     processor_arguments,
 };
+pub use launch::AFTER_BUNDLES;
 pub mod crashdata;
 pub mod diagnosis;
 pub mod mod_problems;

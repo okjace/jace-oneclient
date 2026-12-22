@@ -2946,40 +2946,47 @@ pub fn update_check_running(cluster_id: ClusterId) -> bool {
         .contains(&cluster_id)
 }
 
+/// Puts this build's Jace mods in a cluster's mods folder (or updates or removes them), per
+/// what the folder has: run before each launch and again once the bundles are installed.
+pub fn refresh_jace_mods(folder_name: &str, mc_version: &str) {
+    let Ok(mods_dir) = oneclient_common::paths::cluster_mods_dir(folder_name) else { return };
+    match crate::jace_menus::refresh(&mods_dir, mc_version) {
+        Ok(true) => tracing::info!(folder_name, "updated the menu editor mod"),
+        Ok(false) => {}
+        Err(err) => tracing::warn!(folder_name, "couldn't update the menu editor mod: {err}"),
+    }
+    // Jace Social in Poly+'s friends and chats: in every cluster that has Poly+
+    match crate::jace_social::refresh(&mods_dir, mc_version) {
+        Ok(true) => tracing::info!(folder_name, "added the Jace Social mod"),
+        Ok(false) => {}
+        Err(err) => tracing::warn!(folder_name, "couldn't add the Jace Social mod: {err}"),
+    }
+    // Server Discovery on Poly+'s server list: in every cluster that has Poly+
+    match crate::jace_discovery::refresh(&mods_dir, mc_version) {
+        Ok(true) => tracing::info!(folder_name, "added the Server Discovery mod"),
+        Ok(false) => {}
+        Err(err) => tracing::warn!(folder_name, "couldn't add the Server Discovery mod: {err}"),
+    }
+    match crate::jace_record::refresh(&mods_dir, mc_version) {
+        Ok(true) => tracing::info!(folder_name, "updated the game recorder mod"),
+        Ok(false) => {}
+        Err(err) => tracing::warn!(folder_name, "couldn't update the game recorder mod: {err}"),
+    }
+    // Jace Social HUD
+    crate::jace_extras::refresh_all(&mods_dir, mc_version);
+}
+
 async fn launch(actions: &Actions, cluster_id: ClusterId, extra_jvm_arg: Option<String>) {
     let Ok(state) = launcher::state() else { return };
     let events = state.services.events.clone();
 
     events.game_stage(cluster_id, oneclient_events::LaunchStage::Checking);
 
-    // A cluster with the menu editor or the game recorder gets this build's copy of them
-    if let Ok(cluster) = state.clusters.get(cluster_id).await
-        && let Ok(mods_dir) = oneclient_common::paths::cluster_mods_dir(&cluster.folder_name)
-    {
-        match crate::jace_menus::refresh(&mods_dir, &cluster.mc_version) {
-            Ok(true) => tracing::info!(?cluster_id, "updated the menu editor mod"),
-            Ok(false) => {}
-            Err(err) => tracing::warn!(?cluster_id, "couldn't update the menu editor mod: {err}"),
-        }
-        // Jace Social in Poly+'s friends and chats: in every cluster that has Poly+
-        match crate::jace_social::refresh(&mods_dir, &cluster.mc_version) {
-            Ok(true) => tracing::info!(?cluster_id, "added the Jace Social mod"),
-            Ok(false) => {}
-            Err(err) => tracing::warn!(?cluster_id, "couldn't add the Jace Social mod: {err}"),
-        }
-        // Server Discovery on Poly+'s server list: in every cluster that has Poly+
-        match crate::jace_discovery::refresh(&mods_dir, &cluster.mc_version) {
-            Ok(true) => tracing::info!(?cluster_id, "added the Server Discovery mod"),
-            Ok(false) => {}
-            Err(err) => tracing::warn!(?cluster_id, "couldn't add the Server Discovery mod: {err}"),
-        }
-        match crate::jace_record::refresh(&mods_dir, &cluster.mc_version) {
-            Ok(true) => tracing::info!(?cluster_id, "updated the game recorder mod"),
-            Ok(false) => {}
-            Err(err) => tracing::warn!(?cluster_id, "couldn't update the game recorder mod: {err}"),
-        }
-        // Jace Social HUD
-        crate::jace_extras::refresh_all(&mods_dir, &cluster.mc_version);
+    // A cluster with the menu editor or the game recorder gets this build's copy of them, and
+    // one with Poly+ gets Jace Social and Server Discovery. Done again once the bundles are in
+    // (core's AFTER_BUNDLES), since on a first launch Poly+ only arrives then.
+    if let Ok(cluster) = state.clusters.get(cluster_id).await {
+        refresh_jace_mods(&cluster.folder_name, &cluster.mc_version);
     }
 
     let current = match state.auth.default_account().await {

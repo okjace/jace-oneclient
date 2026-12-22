@@ -357,3 +357,9 @@ pub fn use_microsoft_login_status() -> Option<LoginProgress> {
         .microsoft_login
         .clone()
 }
+
+/// Lets the launch add this build's Jace mods again once a cluster's bundles are in, so a
+/// first launch (when Poly+ only arrives with the bundles) gets Jace Social and the rest.
+pub fn register_launch_hooks() {
+    let _ = oneclient_core::game::AFTER_BUNDLES.set(actions::refresh_jace_mods);
+}

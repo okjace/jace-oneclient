@@ -43,6 +43,12 @@ pub struct LaunchedGame {
     pub pid: Option<u32>,
 }
 
+/// Run once a cluster's bundle content is in place, just before the game starts, with the
+/// cluster's folder name and Minecraft version. The app sets it to add its own mods that
+/// depend on what the bundles bring (Jace mods that go wherever Poly+ is), so a cluster's
+/// first launch, when the bundles only arrive here, gets them too.
+pub static AFTER_BUNDLES: std::sync::OnceLock<fn(&str, &str)> = std::sync::OnceLock::new();
+
 #[tracing::instrument(skip(state, account))]
 pub async fn launch_cluster(
     state: &Arc<LauncherState>,
@@ -241,6 +247,9 @@ async fn start(
         .await
     {
         tracing::warn!(cluster_id, error = %err, "failed to install bundle content");
+    }
+    if let Some(after_bundles) = AFTER_BUNDLES.get() {
+        after_bundles(&cluster.folder_name, &cluster.mc_version);
     }
     let cluster = match crate::clusters::auto_update_loader(state, &cluster).await {
         Ok(updated) => updated.unwrap_or(cluster),
