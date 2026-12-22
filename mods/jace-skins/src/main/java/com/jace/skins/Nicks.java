@@ -303,6 +303,52 @@ final class Nicks implements Listener {
         p.displayName(Component.text(name));
         p.playerListName(null);
         refresh(p);
+        justiceRefresh(p);
+    }
+
+    // ---------------------------------------------------------------- Jace Justice (bans, mutes, jail, warns)
+
+    private boolean justiceHooked;
+
+    /**
+     * For a nick that works like a second account, Jace Justice punishes a made-up id for that nick instead of the
+     * real player, so a ban, mute or jail given while nicked comes off with the nick. Uses reflection so Jace Skins
+     * still loads without Jace Justice.
+     */
+    void hookJustice() {
+        if (justiceHooked || Bukkit.getPluginManager().getPlugin("JaceJustice") == null) return;
+        try {
+            Class<?> api = Class.forName("com.jace.justice.JusticeApi", true, Bukkit.getPluginManager().getPlugin("JaceJustice").getClass().getClassLoader());
+            java.util.function.Function<Player, UUID> identity = this::nickId;
+            api.getMethod("setIdentity", java.util.function.Function.class).invoke(null, identity);
+            justiceHooked = true;
+            plugin.getLogger().info("Bans, mutes and jail from Jace Justice given while nicked (Mod and up) come off with the nick.");
+            for (Player p : Bukkit.getOnlinePlayers()) if (nicks.containsKey(p.getUniqueId())) justiceRefresh(p);
+        } catch (Throwable e) {
+            plugin.getLogger().warning("Couldn't connect to Jace Justice (" + e + "); punishments given while nicked stay on the real player.");
+        }
+    }
+
+    /** The id Jace Justice uses for this player: one made up for their second-account nick, or null for their own. */
+    UUID nickId(Player p) {
+        Nick n = nicks.get(p.getUniqueId());
+        if (n == null || !n.account()) return null;
+        return UUID.nameUUIDFromBytes(("JaceSkins nick " + p.getUniqueId() + " " + n.since()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private void justiceRefresh(Player p) {
+        if (!justiceHooked) return;
+        try {
+            Class<?> api = Class.forName("com.jace.justice.JusticeApi", true, Bukkit.getPluginManager().getPlugin("JaceJustice").getClass().getClassLoader());
+            api.getMethod("refresh", Player.class).invoke(null, p);
+        } catch (Throwable e) {
+            plugin.getLogger().warning("Couldn't tell Jace Justice about " + realName(p) + "'s nickname (" + e + ").");
+        }
+    }
+
+    @EventHandler
+    public void onPluginEnable(org.bukkit.event.server.PluginEnableEvent e) {
+        if (e.getPlugin().getName().equals("JaceJustice")) hookJustice();
     }
 
     private boolean forceWarned;
@@ -417,6 +463,7 @@ final class Nicks implements Listener {
     /** If another plugin (like a chat plugin) also has /nick, this one wins, so nicknames work the same everywhere. */
     @EventHandler
     public void onLoad(ServerLoadEvent e) {
+        hookJustice();
         mask();
         Bukkit.getScheduler().runTaskTimer(plugin, this::mask, 400, 400);
         if (cmd == null || !plugin.getConfig().getBoolean("nick.take-over-command", true)) return;

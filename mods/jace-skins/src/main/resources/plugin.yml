@@ -5,7 +5,7 @@ api-version: '26.3'
 author: Claude for Jace Server
 description: /skin to wear any player's skin, and /nick for a new name everywhere (a lower rank for MVP-Jace+, a second account for Mod and up). Asks about a skin after /nick.
 depend: [JaceCore]
-softdepend: [floodgate]
+softdepend: [floodgate, JaceJustice]
 permissions:
   jaceskins.command.skin:
     description: Lets players type /skin at all. Who may wear skins is decided by rank (see config.yml), so leave this on.
