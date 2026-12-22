@@ -145,6 +145,10 @@ jobs:
           printf 'guiScale:2\nonboardAccessibility:false\nskipMultiplayerWarning:true\njoinedFirstServer:true\ntutorialStep:none\npauseOnLostFocus:false\nnarrator:0\n' > ~/.minecraft/options.txt
           Xvfb :99 -screen 0 1280x720x24 +extension GLX +extension COMPOSITE +render -noreset >/tmp/xvfb.log 2>&1 &
           export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1
+          # 26.x draws with Vulkan here (Mesa's lavapipe); point the loader at it and wait until it answers
+          icd=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json 2>/dev/null | head -1); [ -n "$icd" ] && export VK_ICD_FILENAMES=$icd
+          for i in $(seq 1 30); do vulkaninfo --summary 2>/dev/null | grep -qi 'llvmpipe\|lavapipe' && break; sleep 1; done
+          vulkaninfo --summary 2>&1 | grep -i 'deviceName\|apiVersion' | head -4 || true
           for i in $(seq 1 30); do glxinfo -B >/dev/null 2>&1 && break; sleep 1; done
           glxinfo -B | grep -i 'renderer\|version' | head -5 || true
           portablemc start --help | grep -E '^ +-' | head -60
