@@ -1,0 +1,47 @@
+# Jace Core: the base all Jace plugins share (player data and the web panel).
+# Each feature has its own plugin and config now: JaceRanks, JaceChat, JaceTeleport, JaceEconomy, JaceKits, JaceAdmin.
+
+# The web panel (/panel), like the LuckPerms web editor but for every Jace plugin.
+web-editor:
+  enabled: true
+  # A free TCP port on the server. 0 = off. (8110 is used by Geyser.)
+  port: 0
+  # The address players use to reach the server.
+  address: mcplay.jace.company
+  # How long each /panel link works.
+  link-minutes: 30
+  # How long you stay logged in after logging in with your panel password (set on the panel's Account tab).
+  login-hours: 12
+  # HTTPS (the lock in the browser), with a free Let's Encrypt certificate that renews by itself.
+  # PebbleHost has no port 80, so Jace Core proves it owns the domain with a short-lived TXT record it adds in Vercel DNS
+  # (and removes again right after). Setup:
+  #   1. Put a Vercel access token in plugins/JaceCore/https/vercel-token.txt
+  #   2. Read Let's Encrypt's terms (https://letsencrypt.org/repository/) and set agree-to-letsencrypt-terms to true
+  #   3. Set enabled to true and restart. Check it with /jacecore https
+  https:
+    enabled: false
+    # The name in the certificate. The panel link uses it too.
+    domain: mcplay.jace.company
+    # The domain as it's added in Vercel, and your Vercel team id (leave empty for a personal account).
+    vercel-domain: jace.company
+    vercel-team-id: ""
+    agree-to-letsencrypt-terms: false
+    # true = Let's Encrypt's test server (browsers won't trust it). Only for trying things out.
+    staging: false
+
+# The server's public website, at the web panel address itself (the panel moved to /panel). Needs web-editor.port.
+site:
+  enabled: true
+  name: Jace Server
+  address: mcplay.jace.company
+  bedrock-port: 8110
+  tagline: "Minigames, PvP, your own realms and a map maker - free to play on Java and Bedrock."
+  # A https:// Discord invite link, or "" for none.
+  discord: ""
+  rules:
+    - "Be kind. No bullying, hate or harassment, in chat or in games."
+    - "No cheats, hacked clients, x-ray or exploits. Report bugs to staff instead."
+    - "No griefing or stealing. Only build and take where you're allowed."
+    - "No spam, ads or links to other servers."
+    - "Keep chat friendly for everyone. No swearing at people or sharing personal info."
+    - "Listen to staff. If something seems unfair, talk to them calmly."
