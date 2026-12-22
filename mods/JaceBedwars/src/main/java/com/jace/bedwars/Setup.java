@@ -91,7 +91,7 @@ final class Setup implements Listener {
         giveTools(p);
         Msg.send(p, "<gray>Bedwars tools: pick a team with the <white>wool</white>, then set its spawn, bed and generator. "
                 + "Add diamond/emerald generators and shops. <white>Sneak + right-click</white> removes. <white>/bw setup</white> shows what's done, "
-                + "<white>/bw teamsize <n></white> sets players per team.");
+                + "<white>/bw teamsize <n></white> sets players per team. <white>Left-click the Item Shop tool</white> (or <white>/bw shop</white>) to pick what the shop sells.");
     }
 
     void stopEditing(Player p) {
@@ -118,7 +118,8 @@ final class Setup implements Listener {
         inv.setItem(5, plugin.tag(Menu.item(Material.EMERALD_BLOCK, "<green><bold>Emerald generator <gray>(right-click a block)",
                 "<gray>Usually in the middle.", "<gray>Sneak + right-click: remove the nearest."), "setup-emerald"));
         inv.setItem(6, plugin.tag(Menu.item(Material.VILLAGER_SPAWN_EGG, "<gold><bold>Item Shop <gray>(right-click a block)",
-                "<gray>A shopkeeper stands here,", "<gray>facing you. One per base is normal.", "<gray>Sneak + right-click: remove the nearest."), "setup-shop"));
+                "<gray>A shopkeeper stands here,", "<gray>facing you. One per base is normal.", "<gray>Sneak + right-click: remove the nearest.",
+                "<yellow>Left-click: <gray>choose what this map's shop sells", "<gray>and for how much."), "setup-shop"));
         inv.setItem(7, plugin.tag(Menu.item(Material.WANDERING_TRADER_SPAWN_EGG, "<light_purple><bold>Team Upgrades <gray>(right-click a block)",
                 "<gray>Upgrades shopkeeper (paid in diamonds).", "<gray>Sneak + right-click: remove the nearest."), "setup-upgrades"));
     }
@@ -135,10 +136,14 @@ final class Setup implements Listener {
         String id = plugin.itemId(e.getItem());
         if (id == null || !id.startsWith("setup-") || id.equals("setup-bed")) return;
         e.setCancelled(true);
-        if (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK) return;
         Player p = e.getPlayer();
         GameMap map = editingMap(p);
         if (map == null) return;
+        if (id.equals("setup-shop") && (e.getAction() == Action.LEFT_CLICK_AIR || e.getAction() == Action.LEFT_CLICK_BLOCK)) {
+            Shop.editor(p, map);
+            return;
+        }
+        if (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK) return;
         Team t = picked.getOrDefault(p.getUniqueId(), Team.RED);
         Block clicked = e.getClickedBlock();
         boolean sneak = p.isSneaking();
@@ -267,35 +272,148 @@ final class Setup implements Listener {
         if (id != null && id.startsWith("setup-")) e.setCancelled(true);
     }
 
-    /** Shows where everything is to players building a Bedwars map. Runs twice a second. */
+    // ---------------------------------------------------------------- what map makers see while building
+
+    /** Preview models in map worlds being built: shopkeepers, spinning generators and labels. By world, then by spot. */
+    private final Map<String, Map<String, org.bukkit.entity.Entity>> markers = new HashMap<>();
+    private int visualTicks;
+
+    /**
+     * Shows where everything is to players building a Bedwars map (runs twice a second): the shopkeepers stand where
+     * they will in the game, diamond and emerald generators spin with their labels, and every team's spawn, bed and
+     * generator has a sign over it. These aren't saved in the map and go away when nobody is building it.
+     */
     void particles() {
+        visualTicks++;
+        java.util.Set<String> building = new java.util.HashSet<>();
         for (Map.Entry<UUID, String> en : editing.entrySet()) {
             Player p = Bukkit.getPlayer(en.getKey());
             if (p == null) continue;
             GameMap map = editingMap(p);
-            if (map == null) continue;
-            World w = p.getWorld();
-            var d = map.data();
-            for (Team t : Team.values()) {
-                Particle.DustOptions dust = new Particle.DustOptions(t.leather, 1.6f);
-                Location s = Loc.parse(w, d.getString("teams." + t.key() + ".spawn"));
-                if (s != null) p.spawnParticle(Particle.DUST, s.clone().add(0, 1, 0), 6, 0.2, 0.5, 0.2, dust);
-                Block g = Loc.blockAt(w, d.getString("teams." + t.key() + ".gen"));
-                if (g != null) p.spawnParticle(Particle.DUST, Loc.top(g), 4, 0.3, 0.1, 0.3, dust);
-            }
-            dots(p, w, d.getStringList("diamond"), Color.AQUA, true);
-            dots(p, w, d.getStringList("emerald"), Color.LIME, true);
-            dots(p, w, d.getStringList("shops"), Color.ORANGE, false);
-            dots(p, w, d.getStringList("upgrades"), Color.PURPLE, false);
+            if (map == null || !building.add(map.worldName())) continue;
+            show(map, p.getWorld());
+        }
+        for (var it = markers.entrySet().iterator(); it.hasNext(); ) {
+            var en = it.next();
+            if (building.contains(en.getKey())) continue;
+            for (org.bukkit.entity.Entity e : en.getValue().values()) e.remove();
+            it.remove();
         }
     }
 
-    private static void dots(Player p, World w, List<String> spots, Color c, boolean blocks) {
-        Particle.DustOptions dust = new Particle.DustOptions(c, 1.6f);
-        for (String s : spots) {
-            Location l = blocks ? Loc.top(Loc.blockAt(w, s)) : Loc.parse(w, s);
-            if (l != null) p.spawnParticle(Particle.DUST, l.clone().add(0, blocks ? 0 : 1, 0), 5, 0.2, 0.4, 0.2, dust);
+    /** Takes every preview model away (plugin turning off). */
+    void clearVisuals() {
+        for (var m : markers.values()) for (org.bukkit.entity.Entity e : m.values()) e.remove();
+        markers.clear();
+    }
+
+    private void show(GameMap map, World w) {
+        var d = map.data();
+        Map<String, Runnable> want = new java.util.LinkedHashMap<>();
+        Map<String, org.bukkit.entity.Entity> have = markers.computeIfAbsent(w.getName(), k -> new HashMap<>());
+        for (Team t : Team.values()) {
+            String spawn = d.getString("teams." + t.key() + ".spawn"), bed = d.getString("teams." + t.key() + ".bed"), gen = d.getString("teams." + t.key() + ".gen");
+            if (spawn != null) {
+                Location l = Loc.parse(w, spawn);
+                marker(want, have, "spawn-icon:" + t.key() + ":" + spawn, () -> item(l.clone().add(0, 1.1, 0), new ItemStack(t.wool), 0.45f, true));
+                marker(want, have, "spawn-text:" + t.key() + ":" + spawn, () -> label(l.clone().add(0, 1.8, 0), t.tag() + " <white>spawn"));
+            }
+            if (bed != null) {
+                Block b = Loc.blockAt(w, bed);
+                if (b != null) marker(want, have, "bed:" + t.key() + ":" + bed, () -> label(b.getLocation().add(0.5, 1.3, 0.5), t.tag() + " <white>bed"));
+            }
+            if (gen != null) {
+                Block b = Loc.blockAt(w, gen);
+                if (b != null) {
+                    Location top = Loc.top(b);
+                    marker(want, have, "gen-icon:" + t.key() + ":" + gen, () -> item(top.clone().add(0, 0.5, 0), new ItemStack(Material.IRON_INGOT), 0.5f, true));
+                    marker(want, have, "gen-text:" + t.key() + ":" + gen, () -> label(top.clone().add(0, 1.2, 0), t.tag() + " <white>generator\n<gray>iron and gold"));
+                }
+            }
         }
+        for (String spot : d.getStringList("diamond")) generator(want, have, w, spot, Material.DIAMOND_BLOCK, "<aqua><bold>Diamond</bold> generator");
+        for (String spot : d.getStringList("emerald")) generator(want, have, w, spot, Material.EMERALD_BLOCK, "<green><bold>Emerald</bold> generator");
+        for (String spot : d.getStringList("shops")) keeper(want, have, w, spot, true);
+        for (String spot : d.getStringList("upgrades")) keeper(want, have, w, spot, false);
+        // Take away what moved or was removed; add what's new (only where the chunk is loaded).
+        for (var it = have.entrySet().iterator(); it.hasNext(); ) {
+            var en = it.next();
+            if (!want.containsKey(en.getKey()) || !en.getValue().isValid()) {
+                en.getValue().remove();
+                it.remove();
+            }
+        }
+        for (var en : want.entrySet()) if (!have.containsKey(en.getKey())) en.getValue().run();
+        // Spin the generator icons.
+        float angle = (float) Math.toRadians((visualTicks * 18) % 360);
+        for (var en : have.entrySet()) {
+            if (!(en.getValue() instanceof org.bukkit.entity.ItemDisplay disp) || !en.getKey().contains("-icon:")) continue;
+            float size = disp.getTransformation().getScale().x();
+            disp.setInterpolationDelay(0);
+            disp.setInterpolationDuration(10);
+            disp.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(), new org.joml.AxisAngle4f(angle, 0, 1, 0),
+                    new org.joml.Vector3f(size, size, size), new org.joml.AxisAngle4f()));
+        }
+    }
+
+    private void generator(Map<String, Runnable> want, Map<String, org.bukkit.entity.Entity> have, World w, String spot, Material block, String text) {
+        Block b = Loc.blockAt(w, spot);
+        if (b == null) return;
+        Location top = Loc.top(b);
+        String kind = block == Material.DIAMOND_BLOCK ? "diamond" : "emerald";
+        marker(want, have, kind + "-icon:" + spot, () -> item(top.clone().add(0, 1.0, 0), new ItemStack(block), 0.6f, false));
+        marker(want, have, kind + "-text:" + spot, () -> label(top.clone().add(0, 1.9, 0), text + "\n<gray>(in the game: a countdown)"));
+    }
+
+    private void keeper(Map<String, Runnable> want, Map<String, org.bukkit.entity.Entity> have, World w, String spot, boolean shop) {
+        Location l = Loc.parse(w, spot);
+        if (l == null) return;
+        marker(want, have, (shop ? "shop:" : "upgrades:") + spot, () -> {
+            if (!w.isChunkLoaded(l.getBlockX() >> 4, l.getBlockZ() >> 4)) return null;
+            return w.spawn(l, org.bukkit.entity.Villager.class, v -> {
+                v.setAI(false);
+                v.setInvulnerable(true);
+                v.setSilent(true);
+                v.setCollidable(false);
+                v.setGravity(false);
+                v.setPersistent(false);
+                v.setProfession(shop ? org.bukkit.entity.Villager.Profession.ARMORER : org.bukkit.entity.Villager.Profession.LIBRARIAN);
+                v.customName(Msg.parse(shop ? "<gold><bold>Item Shop" : "<aqua><bold>Team Upgrades"));
+                v.setCustomNameVisible(true);
+                v.getPersistentDataContainer().set(plugin.key(), org.bukkit.persistence.PersistentDataType.STRING, "preview");
+            });
+        });
+    }
+
+    /** Adds a wanted marker; the maker runs only if it's missing. */
+    private static void marker(Map<String, Runnable> want, Map<String, org.bukkit.entity.Entity> have, String key, java.util.function.Supplier<org.bukkit.entity.Entity> make) {
+        want.put(key, () -> {
+            org.bukkit.entity.Entity e = make.get();
+            if (e != null) have.put(key, e);
+        });
+    }
+
+    private org.bukkit.entity.Entity item(Location l, ItemStack it, float size, boolean billboard) {
+        if (!l.getWorld().isChunkLoaded(l.getBlockX() >> 4, l.getBlockZ() >> 4)) return null;
+        return l.getWorld().spawn(l, org.bukkit.entity.ItemDisplay.class, d -> {
+            d.setItemStack(it);
+            d.setPersistent(false);
+            if (billboard) d.setBillboard(org.bukkit.entity.Display.Billboard.VERTICAL);
+            d.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(), new org.joml.AxisAngle4f(),
+                    new org.joml.Vector3f(size, size, size), new org.joml.AxisAngle4f()));
+            d.getPersistentDataContainer().set(plugin.key(), org.bukkit.persistence.PersistentDataType.STRING, "preview");
+        });
+    }
+
+    private org.bukkit.entity.Entity label(Location l, String text) {
+        if (!l.getWorld().isChunkLoaded(l.getBlockX() >> 4, l.getBlockZ() >> 4)) return null;
+        return l.getWorld().spawn(l, org.bukkit.entity.TextDisplay.class, d -> {
+            d.text(Msg.parse(text));
+            d.setBillboard(org.bukkit.entity.Display.Billboard.CENTER);
+            d.setPersistent(false);
+            d.setSeeThrough(false);
+            d.getPersistentDataContainer().set(plugin.key(), org.bukkit.persistence.PersistentDataType.STRING, "preview");
+        });
     }
 
     /** /bw setup: what's done on the map being built. */

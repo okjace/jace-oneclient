@@ -35,9 +35,11 @@ import org.bukkit.util.Vector;
  */
 final class Bot {
     enum Level {
-        EASY(0.22, 8, 5, 2, 30, 0.3),
-        NORMAL(0.26, 12, 4, 1, 15, 0.6),
-        HARD(0.30, 16, 3, 1, 5, 0.9);
+        // Hard used to be faster at everything, which made it rush with a wooden sword and fall off its own
+        // bridges, so it lost to Easy. Now harder bots bridge faster but safely, gear up first and fight better.
+        EASY(0.21, 8, 6, 3, 75, 0.25, 0.10, 0),
+        NORMAL(0.23, 12, 4, 2, 40, 0.6, 0.15, 1),
+        HARD(0.25, 18, 3, 1, 25, 0.95, 0.21, 2);
 
         final double speed;
         final int sight;          // blocks: how far it notices enemies
@@ -45,8 +47,12 @@ final class Bot {
         final int stepEvery;      // arena ticks between bridge blocks
         final int attackAfter;    // seconds into the round before rushers go for beds
         final double smart;       // chance to do the "good player" things (cover the bed, buy armor)
+        final double bridgeSpeed; // blocks per game tick while bridging
+        final int gearBeforeRush; // 0: rush with anything, 1: a stone sword first, 2: a stone sword and chain armor
 
-        Level(double speed, int sight, int hitEvery, int stepEvery, int attackAfter, double smart) {
+        Level(double speed, int sight, int hitEvery, int stepEvery, int attackAfter, double smart, double bridgeSpeed, int gearBeforeRush) {
+            this.bridgeSpeed = bridgeSpeed;
+            this.gearBeforeRush = gearBeforeRush;
             this.speed = speed;
             this.sight = sight;
             this.hitEvery = hitEvery;
@@ -166,6 +172,16 @@ final class Bot {
         com.jace.core.Clients.showBot(JaceBedwars.get(), body, skin);
         lastPos = body.getLocation();
         stuck = 0;
+        walkTo = null;
+        keepAwake();
+    }
+
+    /**
+     * Paper stops ticking mobs that are far from every player (entity activation range), which froze bots on big
+     * maps. A mob that has a target keeps ticking, so the body "targets" its own skin (it has no brain to act on it).
+     */
+    private void keepAwake() {
+        if (body != null && skin != null && skin.isValid() && body.getTarget() != skin) body.setTarget(skin);
     }
 
     /** Puts the current sword and armor on the body (stats) and the skin (looks). */
@@ -214,9 +230,28 @@ final class Bot {
         if (skin == null || !skin.isValid()) return;
         if (body == null || !body.isValid() || body.isDead()) { skin.remove(); skin = null; return; }
         if (++viewTicks % 10 == 0) com.jace.core.Clients.showBot(JaceBedwars.get(), body, skin);
+        walk();
         Location b = body.getLocation(), s = skin.getLocation();
         if (b.distanceSquared(s) > 0.0004 || Math.abs(b.getYaw() - s.getYaw()) > 1 || Math.abs(b.getPitch() - s.getPitch()) > 1) skin.teleport(b);
         skin.setBodyYaw(body.getBodyYaw());
+    }
+
+    /** Bridging: where it's stepping to (a block it just put a floor under), moved a little every game tick. */
+    private Location walkTo;
+    private int walkTicks;
+
+    private void walk() {
+        if (walkTo == null || body == null) return;
+        Location here = body.getLocation();
+        Vector d = new Vector(walkTo.getX() - here.getX(), 0, walkTo.getZ() - here.getZ());
+        double len = d.length();
+        if (len < 0.06 || ++walkTicks > 30) { walkTo = null; body.setVelocity(new Vector(0, body.getVelocity().getY(), 0)); return; }
+        d.multiply(Math.min(len, level.bridgeSpeed) / len);
+        body.setVelocity(new Vector(d.getX(), body.getVelocity().getY(), d.getZ()));
+    }
+
+    boolean ownSkin(org.bukkit.entity.Entity e) {
+        return skin != null && skin.equals(e);
     }
 
     void hurtAnimation() {
@@ -240,6 +275,7 @@ final class Bot {
             return;
         }
         pickUp(here);
+        if (ticks % 4 == 0) keepAwake();
 
         // 1. Fight: whoever hit us, anyone close, or anyone near our bed.
         LivingEntity enemy = grudge != null && grudge.isValid() && !grudge.isDead() && ticks < grudgeUntil
@@ -268,6 +304,7 @@ final class Bot {
                 Location home = arena.spawnOf(team);
                 if (home == null || home.distanceSquared(here) < 16) newGoal(seconds);
                 else if (stuck > 40 && blocks <= 0) { goal = Goal.ATTACK; goalTicks = 0; stuck = 0; }   // cut off: go fight instead
+                else if (stuck > 80) unstick(home);
                 else go(home);
             }
         }
@@ -281,7 +318,9 @@ final class Bot {
         boolean careful = !rusher || ThreadLocalRandom.current().nextDouble() < level.smart * 0.5;
         if (!bedCovered && bed != null && blocks >= 12 && careful) { goal = Goal.COVER_BED; return; }
         // Rushers go as soon as they have enough blocks to bridge over; the others wait for a sword too.
-        boolean ready = rusher ? blocks >= blockGoal() : blocks >= Math.min(blockGoal(), 16 + seconds / 10) && (swordTier >= 1 || seconds > level.attackAfter * 3);
+        boolean geared = swordTier >= Math.min(1, level.gearBeforeRush) && armorTier >= Math.max(0, level.gearBeforeRush - 1);
+        if (!geared && seconds > level.attackAfter * 4) geared = true;   // never wait forever
+        boolean ready = (rusher ? blocks >= blockGoal() : blocks >= Math.min(blockGoal(), 16 + seconds / 10) && (swordTier >= 1 || seconds > level.attackAfter * 3)) && geared;
         if (ready && seconds >= (rusher ? level.attackAfter : level.attackAfter * 3)) { goal = Goal.ATTACK; return; }
         goal = Goal.COLLECT;
     }
@@ -292,7 +331,10 @@ final class Bot {
     private void collect(int seconds, Location here) {
         Location gen = arena.genOf(team);
         if (gen == null) { newGoal(seconds); return; }
-        if (gen.distanceSquared(here) > 2.2) { go(gen); return; }
+        if (gen.distanceSquared(here) > 2.2) {
+            if (!go(gen) || stuck > 40) unstick(gen);
+            return;
+        }
         body.getPathfinder().stopPathfinding();
         if (ticks % 8 == 0) body.lookAt(gen.clone().add(ThreadLocalRandom.current().nextDouble(-4, 4), 1.5, ThreadLocalRandom.current().nextDouble(-4, 4)));
         if (wantsToBuy() != null && iron + gold * 3 >= 12) { goal = Goal.SHOP; goalTicks = 0; }
@@ -302,12 +344,18 @@ final class Bot {
     private void shop(int seconds, Location here) {
         Location shop = arena.shopNear(team);
         String want = wantsToBuy();
-        if (shop == null || want == null) { newGoal(seconds); return; }
+        if (want == null) { newGoal(seconds); return; }
+        if (shop == null) {   // a map without an Item Shop: buy anyway, so the bot doesn't stand around
+            if (ticks % 3 == 0) buy(want);
+            if (wantsToBuy() == null) newGoal(seconds);
+            return;
+        }
         // Stand in front of the shopkeeper (not on it); if the way is blocked for a while, buy from a little further.
         if (shop.distanceSquared(here) > (stuck > 10 ? 6 * 6 : 3.2 * 3.2)) {
             Location home = arena.spawnOf(team);
-            Location front = home == null ? shop : shop.clone().add(home.toVector().subtract(shop.toVector()).setY(0).normalize().multiply(1.5));
-            go(front);
+            Location front = home == null || home.toVector().subtract(shop.toVector()).setY(0).lengthSquared() < 0.01 ? shop
+                    : shop.clone().add(home.toVector().subtract(shop.toVector()).setY(0).normalize().multiply(1.5));
+            if ((!go(front) && blocks <= 0) || stuck > 40) unstick(front);
             return;
         }
         body.getPathfinder().stopPathfinding();
@@ -332,6 +380,7 @@ final class Bot {
         if (blocks < 16 && iron >= 4) return "wool";
         if (rusher && blocks < blockGoal() && iron >= 4 && (swordTier >= 1 || iron >= 14)) return "wool";
         if (swordTier < 1 && iron >= 10) return "stone";
+        if (armorTier < 1 && level.gearBeforeRush >= 2 && iron >= 24) return "chain";
         if (armorTier < 1 && iron >= 24 && ThreadLocalRandom.current().nextDouble() < 0.5 + level.smart / 2) return "chain";
         if (swordTier < 2 && gold >= 7) return "iron";
         if (armorTier < 2 && gold >= 12) return "ironarmor";
@@ -460,6 +509,10 @@ final class Bot {
                 case EMERALD -> emeralds += n;
                 default -> { continue; }
             }
+            if (arena.isGenDrop(it)) {
+                Location gen = arena.genOf(team);
+                if (gen != null && gen.distanceSquared(it.getLocation()) < 2.5 * 2.5) arena.shareGen(team, s.getType(), n, null, this, gen);
+            }
             it.remove();
         }
     }
@@ -483,8 +536,9 @@ final class Bot {
     private boolean go(Location to) {
         Location here = body.getLocation();
         Pathfinder pf = body.getPathfinder();
-        if (here.distanceSquared(lastPos) < 0.04) stuck++; else stuck = 0;
+        if (here.distanceSquared(lastPos) < 0.04 && walkTo == null) stuck++; else stuck = 0;
         lastPos = here;
+        if (walkTo != null) return true;   // still stepping onto the last bridge block
         if (ticks % 2 == 0 && stuck < 6) {
             Pathfinder.PathResult r = pf.findPath(to);
             if (r != null && r.canReachFinalPoint() && r.getFinalPoint() != null && r.getFinalPoint().distanceSquared(to) < 4) {
@@ -499,6 +553,26 @@ final class Bot {
         return true;
     }
 
+    /**
+     * Can't get somewhere at home (a generator or shop behind a wall, a gap with no blocks): it finds its way there,
+     * like a player would by going round. Only near its own base, so it never skips a fight or a bridge.
+     */
+    private void unstick(Location target) {
+        Location home = arena.spawnOf(team);
+        if (home == null || target == null || !target.getWorld().equals(home.getWorld()) || target.distanceSquared(home) > 40 * 40) return;
+        Location to = arena.safe(target.clone());
+        if (to == null) return;
+        body.getPathfinder().stopPathfinding();
+        walkTo = null;
+        body.teleport(to);
+        stuck = 0;
+        lastPos = to;
+    }
+
+    /**
+     * Bridging, one block at a time: put a floor block in front, then step onto it (moved by hand each game tick, so
+     * it never walks off the edge). Goes down a step at a time to lower targets and pillars up to higher ones.
+     */
     private void bridge(Location to) {
         Location here = body.getLocation();
         Block feet = here.getBlock();
@@ -506,19 +580,29 @@ final class Bot {
         if (ticks - lastStep < level.stepEvery) return;
         lastStep = ticks;
         hold(true);
+        body.getPathfinder().stopPathfinding();
 
-        double dx = to.getX() - here.getX(), dz = to.getZ() - here.getZ();
-        if (dx * dx + dz * dz < 1) return;
+        double dx = to.getX() - here.getX(), dz = to.getZ() - here.getZ(), dy = to.getY() - here.getY();
+        // Wanting to go up a lot (a tower or a high island): pillar up.
+        if (dy > 1.5 && feet.getRelative(0, 2, 0).isPassable() && body.isOnGround()) {
+            body.setVelocity(new Vector(0, 0.42, 0));
+            Bukkit.getScheduler().runTaskLater(JaceBedwars.get(), () -> {
+                if (alive() && feet.isEmpty() && blocks > 0) { arena.botPlace(feet, team); blocks--; }
+            }, 6L);
+            return;
+        }
+        if (dx * dx + dz * dz < 0.5) return;   // right above or below it
         int sx = 0, sz = 0;
         boolean alongX = Math.abs(dx) >= Math.abs(dz);
         if (stuck >= 6) { alongX = !alongX; sideStep++; stuck = 0; }   // blocked: try the other way for a bit
         if (sideStep > 0) { alongX = !alongX; sideStep = (sideStep + 1) % 4; }
         if (alongX) sx = dx > 0 ? 1 : -1; else sz = dz > 0 ? 1 : -1;
 
-        Block next = feet.getRelative(sx, 0, sz);
+        boolean down = dy < -1.5 && Math.sqrt(dx * dx + dz * dz) < Math.abs(dy) * 3 + 6;   // close to a lower target: go down a step
+        Block next = feet.getRelative(sx, down ? -1 : 0, sz);
         Block head = next.getRelative(0, 1, 0);
         // Something in the way: break it if a player placed it, otherwise climb.
-        for (Block b : List.of(head, next)) {
+        for (Block b : down ? List.of(head.getRelative(0, 1, 0), head, next) : List.of(head, next)) {
             if (!b.isPassable()) {
                 if (arena.placedByPlayer(b)) {
                     swing();
@@ -526,28 +610,27 @@ final class Bot {
                     b.setType(Material.AIR);
                     return;
                 }
-                if (b == next && head.isPassable() && next.getRelative(0, 2, 0).isPassable()) {
+                if (b == next && head.isPassable() && next.getRelative(0, 2, 0).isPassable() && !down) {
                     body.setVelocity(new Vector(sx * 0.2, 0.42, sz * 0.2));   // hop up one block
                     return;
                 }
+                if (!down) return;   // a wall it can't break: the sideways step above tries another way
             }
         }
-        // Wanting to go up a lot (a tower): pillar up.
-        if (to.getY() - here.getY() > 2.5 && feet.getRelative(0, 2, 0).isPassable() && body.isOnGround()) {
-            body.setVelocity(new Vector(0, 0.42, 0));
-            Bukkit.getScheduler().runTaskLater(JaceBedwars.get(), () -> {
-                if (alive() && feet.isEmpty() && blocks > 0) { arena.botPlace(feet, team); blocks--; }
-            }, 6L);
-            return;
-        }
         Block floor = next.getRelative(0, -1, 0);
-        if (floor.isEmpty()) {
-            swing();
-            arena.botPlace(floor, team);
-            blocks--;
+        if (floor.isPassable()) {
+            if (floor.getType().isAir() || floor.isReplaceable()) {
+                if (arena.protectedSpot(floor.getLocation())) { stuck = 6; return; }
+                swing();
+                arena.botPlace(floor, team);
+                blocks--;
+            } else {
+                return;
+            }
         }
         body.lookAt(next.getLocation().add(0.5, 0, 0.5));
-        body.getPathfinder().moveTo(next.getLocation().add(0.5, 0, 0.5), 1.0);
+        walkTo = next.getLocation().add(0.5, 0, 0.5);
+        walkTicks = 0;
     }
 
     /** Hit by someone: fight back right away. */
@@ -555,6 +638,17 @@ final class Bot {
         grudge = attacker;
         grudgeUntil = ticks + 4 * 8;
         lastHit = ticks - level.hitEvery + 1;
+    }
+
+    /** Teammates' generator share (see Arena.shareGen). */
+    void give(Material m, int n) {
+        switch (m) {
+            case IRON_INGOT -> iron += n;
+            case GOLD_INGOT -> gold += n;
+            case DIAMOND -> diamonds += n;
+            case EMERALD -> emeralds += n;
+            default -> { }
+        }
     }
 
     /** What a player gets for killing this bot (like taking someone's resources). */
@@ -570,7 +664,7 @@ final class Bot {
     String debug() {
         Location l = body == null ? null : body.getLocation();
         return name + " " + team.key() + (rusher ? " rusher" : " defender") + " goal=" + goal + " iron=" + iron + " gold=" + gold + " blocks=" + blocks
-                + " sword=" + swordTier + " armor=" + armorTier + " covered=" + bedCovered + " stuck=" + stuck
+                + " sword=" + swordTier + " armor=" + armorTier + " covered=" + bedCovered + " stuck=" + stuck + " level=" + level
                 + (l == null ? " dead" : String.format(java.util.Locale.ROOT, " at %.0f,%.0f,%.0f", l.getX(), l.getY(), l.getZ()));
     }
 

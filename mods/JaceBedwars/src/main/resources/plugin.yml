@@ -9,3 +9,6 @@ permissions:
   jacebedwars.admin:
     description: Force-start or stop Bedwars rounds and use the Bedwars tab of the web panel.
     default: op
+  jacebedwars.owner:
+    description: In creative mode, break and place any block in a Bedwars round (to fix a map while it's being played).
+    default: op

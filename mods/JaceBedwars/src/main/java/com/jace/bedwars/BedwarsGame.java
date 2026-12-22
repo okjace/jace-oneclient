@@ -382,7 +382,8 @@ final class BedwarsGame implements Game, OwnTeleport, Listener {
     @EventHandler(ignoreCancelled = true)
     public void onBotTarget(org.bukkit.event.entity.EntityTargetEvent e) {
         Arena a = arenaIn(e.getEntity().getWorld());
-        if (a != null && a.botOf(e.getEntity()) != null) e.setCancelled(true);   // bots pick their own fights
+        Bot b = a == null ? null : a.botOf(e.getEntity());
+        if (b != null && !b.ownSkin(e.getTarget())) e.setCancelled(true);   // bots pick their own fights (see Bot.keepAwake)
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -430,6 +431,7 @@ final class BedwarsGame implements Game, OwnTeleport, Listener {
         if (a == null) return;
         Player p = e.getPlayer();
         if (!a.has(p) || !a.playing(p)) {
+            if (p.getGameMode() == org.bukkit.GameMode.CREATIVE && p.hasPermission("jacebedwars.owner")) { a.placed(e.getBlockPlaced()); return; }
             e.setCancelled(true);
             return;
         }
@@ -459,6 +461,14 @@ final class BedwarsGame implements Game, OwnTeleport, Listener {
         if (a == null) return;
         Player p = e.getPlayer();
         Block b = e.getBlock();
+        if (p.getGameMode() == org.bukkit.GameMode.CREATIVE && p.hasPermission("jacebedwars.owner")) {
+            // Owners in creative can break anything (to fix a map mid-round); beds still count as broken.
+            Team owner = a.bedOwner(b);
+            if (owner != null && a.state(owner).bed) a.breakBedByOwner(p, owner);
+            a.unplaced(b);
+            e.setDropItems(false);
+            return;
+        }
         if (!a.has(p) || !a.playing(p)) {
             e.setCancelled(true);
             return;
@@ -572,6 +582,7 @@ final class BedwarsGame implements Game, OwnTeleport, Listener {
             ItemStack it = e.getItem();
             it.setAmount(it.getAmount() - 1);
             Fireball fb = p.launchProjectile(Fireball.class);
+            plugin.gadgets().marked(fb);
             fb.setYield(2f);
             fb.setIsIncendiary(false);
             fb.setVelocity(p.getLocation().getDirection().multiply(1.4));

@@ -107,6 +107,11 @@ final class Arena implements com.jace.worlds.GamePause.Host {
     private final List<Bot> bots = new ArrayList<>();
     private Bot.Level botLevel;
     private boolean practice;
+    /** Per-team bot levels for bots-only test matches (/bw botmatch map hard,easy). */
+    private List<Bot.Level> teamLevels;
+    /** Snow golems and Dream Defenders, and when they go away (round seconds). */
+    private final Map<org.bukkit.entity.LivingEntity, Team> golems = new HashMap<>();
+    private final Map<org.bukkit.entity.LivingEntity, Integer> golemUntil = new HashMap<>();
 
     Arena(JaceBedwars plugin, BedwarsGame game, GameMap map, World world, Mode mode) {
         this.plugin = plugin;
@@ -126,6 +131,7 @@ final class Arena implements com.jace.worlds.GamePause.Host {
             bt.color(t.color);
             bt.prefix(Msg.parse("<" + t.mm + "><bold>" + t.letter() + "</bold> "));
             bt.setAllowFriendlyFire(false);
+            bt.setOption(org.bukkit.scoreboard.Team.Option.COLLISION_RULE, org.bukkit.scoreboard.Team.OptionStatus.FOR_OTHER_TEAMS);   // no pushing teammates
         }
         this.task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 5L, 5L);
     }
@@ -389,6 +395,20 @@ final class Arena implements com.jace.worlds.GamePause.Host {
         start();
     }
 
+    /** Bots-only test match with a level per team, in island order (/bw botmatch). */
+    void startWithBots(List<Bot.Level> levels) {
+        teamLevels = levels;
+        startWithBots(levels.get(0));
+    }
+
+    private Bot.Level levelFor(Team t) {
+        if (teamLevels == null) return botLevel;
+        return teamLevels.get(Math.min(teamLevels.size() - 1, teams.indexOf(t)));
+    }
+
+    List<Team> teams() { return teams; }
+    int seconds() { return seconds; }
+
     /** "Try it solo": just this player, no win, no stats. */
     boolean startPractice() {
         if (phase != Phase.WAITING && phase != Phase.COUNTDOWN || players.size() != 1) return false;
@@ -421,12 +441,12 @@ final class Arena implements com.jace.worlds.GamePause.Host {
                 long humans = teamOf.values().stream().filter(x -> x == t).count();
                 for (long n = humans; n < teamSize && made < cap; n++) {
                     // Half the bots on a team rush, the others defend first; a bot alone on a team does both.
-                    bots.add(new Bot(this, t, botLevel, made++, teamSize == 1 || n % 2 == 0));
+                    bots.add(new Bot(this, t, levelFor(t), made++, teamSize == 1 || n % 2 == 0));
                 }
             }
             if (!list.isEmpty() && bots.stream().noneMatch(b -> b.team != teamOf.get(list.get(0)))) {
                 // Every place was taken by people: still add one bot team.
-                for (Team t : teams) if (!teamOf.containsValue(t)) { bots.add(new Bot(this, t, botLevel, made++, true)); break; }
+                for (Team t : teams) if (!teamOf.containsValue(t)) { bots.add(new Bot(this, t, levelFor(t), made++, true)); break; }
             }
         } else {
             int used = Math.max(1, Math.min(teams.size(), (int) Math.ceil(list.size() / (double) teamSize)));
@@ -543,6 +563,7 @@ final class Arena implements com.jace.worlds.GamePause.Host {
 
     private void playSecond() {
         seconds++;
+        golemSecond();
         for (Player p : online()) {
             if (!playing(p)) continue;
             TeamState s = state(teamOf(p));
@@ -607,6 +628,7 @@ final class Arena implements com.jace.worlds.GamePause.Host {
             if (near >= cap(g)) continue;
             Item drop = world.dropItem(g.at, new ItemStack(g.type));
             drop.setVelocity(new Vector());
+            if (g.team != null) drop.getPersistentDataContainer().set(plugin.key(), PersistentDataType.STRING, "gen");
         }
     }
 
@@ -932,6 +954,94 @@ final class Arena implements com.jace.worlds.GamePause.Host {
         }, 20L * wait);
     }
 
+    // ---------------------------------------------------------------- golems (Snow Golem and Dream Defender)
+
+    void spawnGolem(Location at, Team t, boolean iron, Player owner) {
+        if (t == null) return;
+        Class<? extends org.bukkit.entity.LivingEntity> type = iron ? org.bukkit.entity.IronGolem.class : org.bukkit.entity.Snowman.class;
+        org.bukkit.entity.LivingEntity g = world.spawn(at, type, e -> {
+            e.setPersistent(false);
+            e.setRemoveWhenFarAway(false);
+            e.customName(Msg.parse("<" + t.mm + ">" + owner.getName() + "'s " + (iron ? "Dream Defender" : "Snow Golem")));
+            e.setCustomNameVisible(true);
+            e.getPersistentDataContainer().set(plugin.key(), PersistentDataType.STRING, "golem:" + t.key());
+            if (e instanceof org.bukkit.entity.IronGolem ig) ig.setPlayerCreated(true);
+            if (e instanceof org.bukkit.entity.Snowman sm) sm.setDerp(false);
+        });
+        golems.put(g, t);
+        golemUntil.put(g, seconds + (iron ? 240 : 120));
+        var bt = board.getTeam(t.key());
+        if (bt != null) bt.addEntry(g.getUniqueId().toString());
+        world.playSound(at, iron ? Sound.ENTITY_IRON_GOLEM_REPAIR : Sound.ENTITY_SNOW_GOLEM_AMBIENT, 1f, 1f);
+        teamMessage(t, "<green>" + owner.getName() + " placed a " + (iron ? "Dream Defender" : "Snow Golem") + "!");
+    }
+
+    /** The team a golem fights for, or null if it isn't one of ours. */
+    Team golemTeam(Entity e) {
+        return e instanceof org.bukkit.entity.LivingEntity le ? golems.get(le) : null;
+    }
+
+    /** Whether something is fair game for a team: a player, bot or golem of another team. */
+    boolean enemyOf(Team t, org.bukkit.entity.LivingEntity e) {
+        if (e instanceof Player p) return playing(p) && teamOf(p) != t;
+        Bot b = botOf(e);
+        if (b != null) return b.team != t && b.alive();
+        Team g = golems.get(e);
+        return g != null && g != t;
+    }
+
+    /** Every second: golems time out, fall out, and pick the closest enemy. */
+    private void golemSecond() {
+        for (var it = golems.entrySet().iterator(); it.hasNext(); ) {
+            var en = it.next();
+            org.bukkit.entity.LivingEntity g = en.getKey();
+            Integer until = golemUntil.get(g);
+            if (!g.isValid() || g.isDead() || g.getLocation().getY() < voidY || (until != null && seconds >= until)) {
+                if (g.isValid()) {
+                    world.spawnParticle(org.bukkit.Particle.POOF, g.getLocation().add(0, 1, 0), 12, 0.3, 0.6, 0.3, 0.02);
+                    g.remove();
+                }
+                golemUntil.remove(g);
+                it.remove();
+                continue;
+            }
+            if (!(g instanceof org.bukkit.entity.Mob mob)) continue;
+            org.bukkit.entity.LivingEntity best = null;
+            double bestD = 16 * 16;
+            for (org.bukkit.entity.LivingEntity e : enemiesOf(en.getValue())) {
+                if (!e.getWorld().equals(world)) continue;
+                double d = e.getLocation().distanceSquared(g.getLocation());
+                if (d < bestD) { bestD = d; best = e; }
+            }
+            for (var other : golems.entrySet()) {
+                if (other.getValue() == en.getValue() || !other.getKey().isValid()) continue;
+                double d = other.getKey().getLocation().distanceSquared(g.getLocation());
+                if (d < bestD) { bestD = d; best = other.getKey(); }
+            }
+            if (best != mob.getTarget()) mob.setTarget(best);
+        }
+    }
+
+    // ---------------------------------------------------------------- sharing at the generator
+
+    boolean isGenDrop(Item it) {
+        return "gen".equals(it.getPersistentDataContainer().get(plugin.key(), PersistentDataType.STRING));
+    }
+
+    /** Someone on a team picked up generator drops: teammates (and teammate bots) standing on the generator get the same. */
+    void shareGen(Team t, Material m, int n, Player byPlayer, Bot byBot, Location gen) {
+        if (n <= 0 || t == null || gen == null) return;
+        for (Player p : online()) {
+            if (p == byPlayer || teamOf(p) != t || !playing(p) || !p.getWorld().equals(world) || p.getLocation().distanceSquared(gen) > 2.5 * 2.5) continue;
+            p.getInventory().addItem(new ItemStack(m, n)).values().forEach(left -> world.dropItem(p.getLocation(), left));
+            p.playSound(p.getLocation(), Sound.ENTITY_ITEM_PICKUP, 0.3f, 1.6f);
+        }
+        for (Bot b : bots) {
+            if (b == byBot || b.team != t || !b.alive() || b.body.getLocation().distanceSquared(gen) > 2.5 * 2.5) continue;
+            b.give(m, n);
+        }
+    }
+
     // ---------------------------------------------------------------- blocks
 
     boolean placedByPlayer(Block b) {
@@ -1029,6 +1139,14 @@ final class Arena implements com.jace.worlds.GamePause.Host {
         return true;
     }
 
+    /** An owner in creative broke a bed (see BedwarsGame.onBreak). */
+    void breakBedByOwner(Player p, Team owner) {
+        TeamState s = state(owner);
+        if (!s.bed) return;
+        s.bed = false;
+        say("<bold>BED DESTROYED!</bold> " + owner.tag() + " <gray>bed was broken by <white>" + p.getName() + "</white> <dark_gray>(owner)<gray>!");
+    }
+
     private void breakBed(Team t) {
         Block b = Loc.blockAt(world, map.data().getString("teams." + t.key() + ".bed"));
         if (b == null || !(b.getBlockData() instanceof Bed)) return;
@@ -1089,6 +1207,8 @@ final class Arena implements com.jace.worlds.GamePause.Host {
         com.jace.worlds.GamePause.unregister(this);
         task.cancel();
         for (Bot b : bots) b.remove();
+        for (var g : golems.keySet()) g.remove();
+        golems.clear();
         game.forget(this);
         for (Player p : online()) {
             p.setScoreboard(Bukkit.getScoreboardManager().getMainScoreboard());

@@ -29,6 +29,9 @@ public final class JaceBedwars extends JavaPlugin {
     private Stats stats;
     private Setup setup;
     private BedwarsGame game;
+    private Gadgets gadgets;
+
+    Gadgets gadgets() { return gadgets; }
 
     static JaceBedwars get() { return instance; }
     NamespacedKey key() { return key; }
@@ -45,12 +48,14 @@ public final class JaceBedwars extends JavaPlugin {
         JaceWorlds.get().register(game);
         Bukkit.getPluginManager().registerEvents(setup, this);
         Bukkit.getPluginManager().registerEvents(game, this);
+        gadgets = new Gadgets(this, game);
+        Bukkit.getPluginManager().registerEvents(gadgets, this);
         Bukkit.getScheduler().runTaskTimer(this, setup::particles, 10L, 10L);
         Bukkit.getScheduler().runTaskTimer(this, game::syncBots, 1L, 1L);
         JaceCore.get().registerCommands(this, List.of(
                 JCmd.of("bedwars", "Bedwars: stats, top players, leave, map setup").aliases("bw").perm(null)
                         .usage("/bw [stats [player]|top [wins|kills|finals|beds]|leave|setup|teamsize <1-4>|start|stop]").run(this::command)
-                        .complete((s, a) -> a.length == 1 ? List.of("stats", "top", "leave", "setup", "teamsize", "start", "stop", "makemap", "botmatch")
+                        .complete((s, a) -> a.length == 1 ? List.of("stats", "top", "leave", "setup", "shop", "teamsize", "start", "stop", "makemap", "botmatch")
                                 : a.length == 2 && a[0].equalsIgnoreCase("top") ? Stats.KINDS : List.of())));
         JaceCore.get().webEditor().register(new Panel());
         tidyMapNames();
@@ -81,6 +86,7 @@ public final class JaceBedwars extends JavaPlugin {
     @Override
     public void onDisable() {
         if (game != null) game.closeAll();
+        if (setup != null) setup.clearVisuals();
         if (stats != null) stats.save();
         JaceWorlds w = JaceWorlds.get();
         if (w != null) w.unregister("bedwars");
@@ -130,6 +136,12 @@ public final class JaceBedwars extends JavaPlugin {
             case "setup" -> {
                 if (p != null) setup.info(p);
             }
+            case "shop" -> {
+                if (p == null) return;
+                GameMap map = setup.editingMap(p);
+                if (map == null) { Msg.error(s, "Go into the Bedwars map you're building first, then use /bw shop to pick what its shop sells."); return; }
+                Shop.editor(p, map);
+            }
             case "teamsize" -> {
                 if (p == null) return;
                 try {
@@ -165,15 +177,20 @@ public final class JaceBedwars extends JavaPlugin {
             case "botmatch" -> {
                 if (!s.hasPermission("jacebedwars.admin")) { Msg.error(s, "You can't do that."); return; }
                 GameMap m = a.length > 1 ? JaceWorlds.get().maps().get(a[1]) : null;
-                if (m == null || !m.game().equals("bedwars") || Setup.completeTeams(m).size() < 2) { Msg.error(s, "Usage: /bw botmatch <bedwars map id> [easy|normal|hard] [1v1|2v2|3v3|4v4|solo|doubles]"); return; }
-                Bot.Level lv = Bot.Level.NORMAL;
-                if (a.length > 2) try { lv = Bot.Level.valueOf(a[2].toUpperCase(Locale.ROOT)); } catch (IllegalArgumentException ignore) { }
+                if (m == null || !m.game().equals("bedwars") || Setup.completeTeams(m).size() < 2) {
+                    Msg.error(s, "Usage: /bw botmatch <bedwars map id> [easy|normal|hard, or one per team like hard,easy] [1v1|2v2|3v3|4v4|solo|doubles]");
+                    return;
+                }
+                List<Bot.Level> levels = new ArrayList<>();
+                if (a.length > 2) for (String one : a[2].split(",")) try { levels.add(Bot.Level.valueOf(one.trim().toUpperCase(Locale.ROOT))); } catch (IllegalArgumentException ignore) { }
+                if (levels.isEmpty()) levels.add(Bot.Level.NORMAL);
+                Bot.Level lv = levels.get(0);
                 Mode mode = null;
                 if (a.length > 3) for (Mode x : Mode.values()) if (x.nice.equalsIgnoreCase(a[3]) || x.name().equalsIgnoreCase(a[3])) mode = x;
                 Arena ar = game.newArena(m, mode);
                 if (ar == null) { Msg.error(s, "Couldn't copy that map."); return; }
-                ar.startWithBots(lv);
-                Msg.ok(s, "Bots-only match on " + m.name() + " in world " + ar.world.getName() + ". Watch with /jw tp " + ar.world.getName() + " (spectator mode recommended).");
+                if (levels.size() > 1) ar.startWithBots(levels); else ar.startWithBots(lv);
+                Msg.ok(s, "Bots-only match (" + String.join(" vs ", levels.stream().map(Bot.Level::nice).toList()) + ") on " + m.name() + " in world " + ar.world.getName() + ". Watch with /jw tp " + ar.world.getName() + " (spectator mode recommended).");
             }
             case "botinfo" -> {
                 if (!s.hasPermission("jacebedwars.admin")) { Msg.error(s, "You can't do that."); return; }
