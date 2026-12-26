@@ -85,7 +85,7 @@ static void Get(const json& j, const char* key, T& out) {
 
 void LoadConfig() {
   ResetModules();
-  std::ifstream f(fs::path(ConfigPath()));
+  std::ifstream f{fs::path(ConfigPath())};
   if (!f.good()) return;
   json j = json::parse(f, nullptr, false);
   if (j.is_discarded() || !j.is_object()) return;
