@@ -35,8 +35,77 @@ static void Trim(std::deque<Clock::time_point>& d, Clock::time_point now) {
   while (!d.empty() && now - d.front() > std::chrono::seconds(1)) d.pop_front();
 }
 
+// ---- toggle sprint ----
+// Minecraft keeps you sprinting once sprint starts, until you stop, bump into something or
+// get hungry. So while toggle sprint is on and you walk forward, this taps the game's sprint
+// key for a moment (and again every 400 ms, to pick sprint back up after a stop): the same
+// as pressing it yourself. It never holds the key down, so Ctrl+key shortcuts aren't affected.
+static std::atomic<bool> g_sprintOn{true};
+bool SprintToggled() { return g_sprintOn; }
+void SetSprintToggled(bool on) { g_sprintOn = on; }
+
+static void SendKey(int vk, bool down) {
+  INPUT in{};
+  in.type = INPUT_KEYBOARD;
+  in.ki.wScan = static_cast<WORD>(MapVirtualKeyW(vk, MAPVK_VK_TO_VSC));
+  in.ki.dwFlags = KEYEVENTF_SCANCODE | (down ? 0 : KEYEVENTF_KEYUP);
+  if (vk == VK_RCONTROL || vk == VK_RMENU || vk == VK_INSERT || vk == VK_DELETE || vk == VK_HOME || vk == VK_END ||
+      vk == VK_PRIOR || vk == VK_NEXT || vk == VK_LEFT || vk == VK_RIGHT || vk == VK_UP || vk == VK_DOWN)
+    in.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+  SendInput(1, &in, sizeof(in));
+}
+
+// True while the game has hidden the mouse pointer, i.e. you're playing, not in a menu or chat.
+static bool PointerHidden() {
+  CURSORINFO ci{sizeof(ci)};
+  if (!GetCursorInfo(&ci)) return false;
+  return !(ci.flags & CURSOR_SHOWING) || ci.hCursor == nullptr;
+}
+
+static bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+
+struct SprintState {
+  bool wasToggle = false, wasForward = false, tapping = false;
+  int tapKey = 0;
+  Clock::time_point lastTap{}, releaseAt{}, ignoreUntil{};
+};
+
+static void SprintTick(SprintState& st, bool focused, Clock::time_point now) {
+  const auto& c = config();
+  bool enabled = false;
+  for (auto& m : c.modules)
+    if (m.id == "sprint") enabled = m.enabled;
+  if (st.tapping && now >= st.releaseAt) {
+    SendKey(st.tapKey, false);
+    st.tapping = false;
+    st.ignoreUntil = now + std::chrono::milliseconds(60);
+  }
+  if (!enabled || !focused) {
+    st.wasToggle = st.wasForward = false;
+    return;
+  }
+  bool ours = st.tapping || now < st.ignoreUntil;  // our own tap shows up as a key press
+  bool toggle = Down(c.sprintToggleKey);
+  if (!ours) {
+    if (toggle && !st.wasToggle) g_sprintOn = !g_sprintOn;
+    st.wasToggle = toggle;
+  }
+  bool forward = Down(c.forwardKey) && (!c.sprintOnlyInGame || PointerHidden());
+  bool userHoldsSprint = !ours && Down(c.sprintKey);
+  if (g_sprintOn && forward && !userHoldsSprint && !st.tapping &&
+      (!st.wasForward || now - st.lastTap > std::chrono::milliseconds(400))) {
+    st.tapKey = c.sprintKey;
+    SendKey(st.tapKey, true);
+    st.tapping = true;
+    st.lastTap = now;
+    st.releaseAt = now + std::chrono::milliseconds(30);
+  }
+  st.wasForward = forward;
+}
+
 static DWORD WINAPI Loop(LPVOID) {
   bool wasL = false, wasR = false;
+  SprintState sprint;
   // Mouse buttons can be swapped in Windows settings; GetAsyncKeyState reports physical buttons.
   while (g_running) {
     bool focused = GameFocused() && !MenuOpen();
@@ -52,8 +121,10 @@ static DWORD WINAPI Loop(LPVOID) {
     }
     wasL = l;
     wasR = r;
+    SprintTick(sprint, focused, now);
     Sleep(1);
   }
+  if (sprint.tapping) SendKey(sprint.tapKey, false);
   return 0;
 }
 

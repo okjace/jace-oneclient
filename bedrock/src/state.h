@@ -32,6 +32,13 @@ struct Config {
   bool keystrokesShowSpace = true;
   bool keystrokesShowCps = true;
   bool fpsShowFrameTime = false;
+  // Toggle sprint (the "sprint" module's enabled flag turns the feature on)
+  int sprintKey = VK_LCONTROL;        // the game's sprint key (Settings > Keyboard in Minecraft)
+  int sprintToggleKey = VK_LCONTROL;  // flips toggle sprint on/off
+  int forwardKey = 'W';
+  bool sprintShowHud = true;
+  bool sprintOnlyInGame = true;       // only while the mouse pointer is hidden (not in menus/chat)
+  bool sprintToggled = true;
   std::vector<ModuleConfig> modules;
 
   ModuleConfig& module(const char* id);
@@ -48,6 +55,8 @@ void StartInputThread();
 void StopInputThread();
 int LeftCps();
 int RightCps();
+bool SprintToggled();
+void SetSprintToggled(bool on);
 bool KeyHeld(int vk);  // only true while the game window is in front
 bool GameFocused();
 void SetGameWindow(HWND hwnd);

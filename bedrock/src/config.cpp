@@ -32,6 +32,7 @@ void ResetModules() {
   c.modules.push_back({"clock", true, 0.880f, 0.015f, 1.0f});
   c.modules.push_back({"keystrokes", true, 0.010f, 0.700f, 1.0f});
   c.modules.push_back({"session", false, 0.880f, 0.065f, 1.0f});
+  c.modules.push_back({"sprint", false, 0.010f, 0.115f, 1.0f});
 }
 
 static fs::path DllFolder() {
@@ -99,6 +100,12 @@ void LoadConfig() {
   Get(j, "keystrokesShowSpace", c.keystrokesShowSpace);
   Get(j, "keystrokesShowCps", c.keystrokesShowCps);
   Get(j, "fpsShowFrameTime", c.fpsShowFrameTime);
+  Get(j, "sprintKey", c.sprintKey);
+  Get(j, "sprintToggleKey", c.sprintToggleKey);
+  Get(j, "forwardKey", c.forwardKey);
+  Get(j, "sprintShowHud", c.sprintShowHud);
+  Get(j, "sprintOnlyInGame", c.sprintOnlyInGame);
+  Get(j, "sprintToggled", c.sprintToggled);
   if (auto a = j.find("accent"); a != j.end() && a->is_array() && a->size() == 3)
     for (int i = 0; i < 3; i++)
       if ((*a)[i].is_number()) c.accent[i] = (*a)[i].get<float>();
@@ -113,6 +120,10 @@ void LoadConfig() {
     }
   }
   if (c.menuKey <= 0 || c.menuKey > 0xFE) c.menuKey = VK_RSHIFT;
+  if (c.sprintKey <= 0 || c.sprintKey > 0xFE) c.sprintKey = VK_LCONTROL;
+  if (c.sprintToggleKey <= 0 || c.sprintToggleKey > 0xFE) c.sprintToggleKey = VK_LCONTROL;
+  if (c.forwardKey <= 0 || c.forwardKey > 0xFE) c.forwardKey = 'W';
+  SetSprintToggled(c.sprintToggled);
   if (c.uiScale < 0.5f || c.uiScale > 2.5f) c.uiScale = 1.0f;
 }
 
@@ -129,6 +140,12 @@ void SaveConfig() {
   j["keystrokesShowSpace"] = c.keystrokesShowSpace;
   j["keystrokesShowCps"] = c.keystrokesShowCps;
   j["fpsShowFrameTime"] = c.fpsShowFrameTime;
+  j["sprintKey"] = c.sprintKey;
+  j["sprintToggleKey"] = c.sprintToggleKey;
+  j["forwardKey"] = c.forwardKey;
+  j["sprintShowHud"] = c.sprintShowHud;
+  j["sprintOnlyInGame"] = c.sprintOnlyInGame;
+  j["sprintToggled"] = SprintToggled();
   json mods = json::object();
   for (auto& m : c.modules) mods[m.id] = {{"enabled", m.enabled}, {"x", m.x}, {"y", m.y}, {"scale", m.scale}};
   j["modules"] = mods;

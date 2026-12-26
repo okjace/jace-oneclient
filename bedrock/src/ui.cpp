@@ -34,6 +34,7 @@ static ImFont *fBody, *fBold, *fTitle, *fSmall, *fHud;
 static const auto g_start = std::chrono::steady_clock::now();
 static int g_tab = 0;
 static bool g_binding = false;
+static int* g_bindTarget = nullptr;  // which key setting is waiting for a key press
 static bool g_prevKeys[256];
 static float g_pendingScale = 1.0f;
 
@@ -310,6 +311,7 @@ static const ModuleInfo kModules[] = {
     {"keystrokes", "Keystrokes", "Shows W A S D, mouse buttons and space as you press them."},
     {"clock", "Clock", "The time on your computer."},
     {"session", "Session timer", "How long this game session has been running."},
+    {"sprint", "Toggle sprint", "Keeps you sprinting while you walk forward, without holding the sprint key."},
 };
 
 static std::string ClockText() {
@@ -353,6 +355,9 @@ static void ModuleText(const char* id, std::string& value, std::string& unit) {
   } else if (sid == "clock") {
     value = ClockText();
     unit = "";
+  } else if (sid == "sprint") {
+    value = SprintToggled() ? "Toggled" : "Off";
+    unit = "Sprint";
   } else if (sid == "session") {
     value = SessionText();
     unit = "Played";
@@ -470,10 +475,14 @@ static ImVec2 ModulePos(const ModuleConfig& m, ImVec2 size) {
   return {std::floor(x), std::floor(y)};
 }
 
+static bool OnHud(const ModuleConfig& m) {
+  return m.enabled && (m.id != "sprint" || config().sprintShowHud);
+}
+
 static void DrawHud() {
   ImDrawList* dl = ImGui::GetBackgroundDrawList();
   for (auto& m : config().modules) {
-    if (!m.enabled) continue;
+    if (!OnHud(m)) continue;
     float s = ModuleScale(m);
     ImVec2 size = ModuleSize(m, s);
     DrawModule(dl, m, ModulePos(m, size), s);
@@ -508,7 +517,7 @@ static void DrawHudEditor() {
                    ImGuiWindowFlags_NoFocusOnAppearing);
   ImDrawList* fg = ImGui::GetWindowDrawList();
   for (auto& m : config().modules) {
-    if (!m.enabled) continue;
+    if (!OnHud(m)) continue;
     float ms = ModuleScale(m);
     ImVec2 size = ModuleSize(m, ms);
     ImVec2 p = ModulePos(m, size);
@@ -581,6 +590,27 @@ static void DrawHudEditor() {
   ImGui::PopStyleVar(2);
 }
 
+static void StartBinding(int* target) {
+  g_binding = true;
+  g_bindTarget = target;
+  for (int vk = 0; vk < 256; vk++) g_prevKeys[vk] = (GetAsyncKeyState(vk) & 0x8000) != 0;
+}
+
+// "Label ............ [Key]" - click the pill, then press a key.
+static void KeyRow(const char* label, int* key) {
+  float s = Scale();
+  ImGui::PushID(label);
+  float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted(label);
+  bool waiting = g_binding && g_bindTarget == key;
+  std::string text = (waiting ? std::string("Press a key...") : KeyName(*key)) + "##bind";
+  float bw = 150 * s;
+  ImGui::SameLine(right - bw);
+  if (PillButton(text.c_str(), waiting, bw)) StartBinding(key);
+  ImGui::PopID();
+}
+
 // ---- menu pages ----
 static void PageMods() {
   Heading("Mods");
@@ -610,6 +640,19 @@ static void PageMods() {
       std::string id = mi.id;
       bool changed = false;
       if (id == "fps") changed |= ToggleRow("Frame time", "ms per frame", &c.fpsShowFrameTime);
+      if (id == "sprint") {
+        bool on = SprintToggled();
+        if (ToggleRow("Sprinting now", "or press the toggle key in the game", &on)) {
+          SetSprintToggled(on);
+          changed = true;
+        }
+        changed |= ToggleRow("Show on HUD", nullptr, &c.sprintShowHud);
+        changed |= ToggleRow("Only while playing", "not in menus or chat", &c.sprintOnlyInGame);
+        KeyRow("Toggle key", &c.sprintToggleKey);
+        KeyRow("Game's sprint key", &c.sprintKey);
+        KeyRow("Walk forward key", &c.forwardKey);
+        Muted("Set the last two to match Minecraft's own keyboard controls (Left Ctrl and W at first).");
+      }
       if (id == "clock") {
         changed |= ToggleRow("24-hour", nullptr, &c.clock24h);
         changed |= ToggleRow("Seconds", nullptr, &c.clockSeconds);
@@ -712,14 +755,12 @@ static void PageSettings() {
   float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
   ImGui::AlignTextToFramePadding();
   ImGui::TextUnformatted("Menu key");
-  std::string label = g_binding ? "Press a key..." : KeyName(c.menuKey);
+  bool waiting = g_binding && g_bindTarget == &c.menuKey;
+  std::string label = waiting ? "Press a key..." : KeyName(c.menuKey);
   label += "##bind";
   float bw = 170 * s;
   ImGui::SameLine(right - bw);
-  if (PillButton(label.c_str(), g_binding, bw)) {
-    g_binding = true;
-    for (int vk = 0; vk < 256; vk++) g_prevKeys[vk] = (GetAsyncKeyState(vk) & 0x8000) != 0;
-  }
+  if (PillButton(label.c_str(), waiting, bw)) StartBinding(&c.menuKey);
   Muted("Esc also closes the menu. Esc while choosing a key cancels.");
   EndCard();
 }
@@ -881,8 +922,9 @@ static void HandleKeys() {
       g_prevKeys[vk] = down;
       if (!pressed || vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON) continue;
       if (vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU) continue;  // wait for the left/right version
-      if (vk != VK_ESCAPE) c.menuKey = vk;
+      if (vk != VK_ESCAPE && g_bindTarget) *g_bindTarget = vk;
       g_binding = false;
+      g_bindTarget = nullptr;
       g_menuKeyWasDown = true;
       SaveConfig();
       break;

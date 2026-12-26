@@ -2,7 +2,7 @@
 
 An overlay for **Minecraft Bedrock Edition 1.26.71.1 on Windows (64-bit)**, in the Jace
 OneClient style: a mod menu, an FPS counter, keystrokes with clicks per second, a clock, a
-session timer and a HUD editor to move and resize them.
+session timer, toggle sprint and a HUD editor to move and resize them.
 
 Everything it adds is drawn on your screen only. It does not change how the game plays: no
 cheats, nothing that helps in fights or movement, and nothing that servers can see.
@@ -42,6 +42,13 @@ You need to run the injector each time you start the game.
 - It's easiest to open the menu from the pause screen (press Esc in the game first), where
   the game lets go of the mouse.
 - **Mods**: switch each HUD module on or off and pick its options.
+- **Toggle sprint** (switch it on in **Mods**): walk forward and you sprint, without holding
+  Ctrl. Press **Left Ctrl** in the game to turn it on or off; the HUD shows "Toggled" or "Off".
+  It works by tapping the game's sprint key for you when you start walking (and every so
+  often, to start sprinting again after you stop), exactly as if you pressed it yourself. If
+  you changed Minecraft's sprint or forward key, set the same keys in its options. It only acts
+  while the mouse pointer is hidden (playing, not in menus or chat); if it never kicks in,
+  try switching off "Only while playing".
 - **HUD**: click **Edit HUD layout**, then drag modules around and scroll over one to make it
   bigger or smaller. Click **Done** (or press Right Shift) when you're happy.
 - **Settings**: accent colour, HUD background, menu and HUD size, menu key.
