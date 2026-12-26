@@ -7,7 +7,6 @@
 #include <chrono>
 #include <deque>
 #include <mutex>
-#include <thread>
 
 namespace jace {
 
@@ -15,7 +14,8 @@ using Clock = std::chrono::steady_clock;
 
 static std::atomic<HWND> g_hwnd{nullptr};
 static std::atomic<bool> g_running{false};
-static std::thread g_thread;
+// A plain Win32 thread: a std::thread still running when the game quits would abort it.
+static HANDLE g_thread = nullptr;
 static std::mutex g_mutex;
 static std::deque<Clock::time_point> g_left, g_right;
 
@@ -35,7 +35,7 @@ static void Trim(std::deque<Clock::time_point>& d, Clock::time_point now) {
   while (!d.empty() && now - d.front() > std::chrono::seconds(1)) d.pop_front();
 }
 
-static void Loop() {
+static DWORD WINAPI Loop(LPVOID) {
   bool wasL = false, wasR = false;
   // Mouse buttons can be swapped in Windows settings; GetAsyncKeyState reports physical buttons.
   while (g_running) {
@@ -52,19 +52,24 @@ static void Loop() {
     }
     wasL = l;
     wasR = r;
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    Sleep(1);
   }
+  return 0;
 }
 
 void StartInputThread() {
   if (g_running.exchange(true)) return;
   timeBeginPeriod(1);
-  g_thread = std::thread(Loop);
+  g_thread = CreateThread(nullptr, 0, Loop, nullptr, 0, nullptr);
 }
 
 void StopInputThread() {
   if (!g_running.exchange(false)) return;
-  if (g_thread.joinable()) g_thread.join();
+  if (g_thread) {
+    WaitForSingleObject(g_thread, 2000);
+    CloseHandle(g_thread);
+    g_thread = nullptr;
+  }
   timeEndPeriod(1);
 }
 
