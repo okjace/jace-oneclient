@@ -1,0 +1,66 @@
+name: Bedrock (Windows DLL)
+
+# Builds Jace OneClient for Minecraft Bedrock Edition (bedrock/): the overlay DLL and the
+# injector, on Windows with MSVC. Then runs the smoke test, which loads the DLL into a small
+# stand-in "game" drawing with D3D11 and with D3D12 (WARP software renderer), opens the menu
+# and HUD editor, resizes the window and saves screenshots. Download the build from the run's
+# Artifacts ("JaceOneClient-Bedrock"); screenshots are in "bedrock-smoke-screenshots".
+on:
+  push:
+    branches: [main, bedrock]
+    paths: ["bedrock/**", ".github/workflows/bedrock.yml"]
+  pull_request:
+    paths: ["bedrock/**", ".github/workflows/bedrock.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: bedrock-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure
+        run: cmake -S bedrock -B build -A x64
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Smoke test (DirectX 11)
+        timeout-minutes: 5
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          build\Release\JaceSmokeTest.exe "$PWD\build\Release\JaceOneClientBedrock.dll" d3d11 "$PWD\shots\d3d11"
+
+      - name: Smoke test (DirectX 12)
+        timeout-minutes: 5
+        run: build\Release\JaceSmokeTest.exe "$PWD\build\Release\JaceOneClientBedrock.dll" d3d12 "$PWD\shots\d3d12"
+
+      - name: Package
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item build\Release\JaceOneClientBedrock.dll, build\Release\JaceInjector.exe dist\
+          Copy-Item bedrock\README.md dist\README.md
+          Copy-Item bedrock\CREDITS.md dist\CREDITS.md
+          Copy-Item LICENSE dist\LICENSE.txt
+          Copy-Item bedrock\assets\fonts\OFL.txt dist\Outfit-OFL.txt
+          Get-ChildItem dist
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: JaceOneClient-Bedrock
+          path: dist/
+
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: bedrock-smoke-screenshots
+          path: shots/
+          if-no-files-found: ignore
