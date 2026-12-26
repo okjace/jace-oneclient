@@ -550,7 +550,8 @@ static void DrawHudEditor() {
 
   // Toolbar
   ImGui::SetNextWindowPos({ds.x / 2, 24 * s}, ImGuiCond_Always, {0.5f, 0});
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 99);
+  // ImGui makes a window at least as tall as its rounding, so round to exactly half the height.
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, (fBold->FontSize + 16 * s + 20 * s) / 2);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18 * s, 10 * s));
   ImGui::Begin("##hud-toolbar", nullptr,
                ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove |

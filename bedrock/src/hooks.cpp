@@ -16,6 +16,7 @@
 #include <imgui_impl_win32.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <mutex>
 #include <string>
@@ -342,6 +343,25 @@ static void DrawImGuiFrame() {
   ImGui::Render();
 }
 
+// ImGui works in window (client) pixels, so the mouse lines up. If the game's picture is a
+// different size than its window (render scaling, a window clamped to a small screen), stretch
+// what ImGui drew to the picture's size.
+static void FitDrawDataToBuffer(IDXGISwapChain* sc) {
+  ImDrawData* dd = ImGui::GetDrawData();
+  DXGI_SWAP_CHAIN_DESC d{};
+  if (!dd || FAILED(sc->GetDesc(&d)) || dd->DisplaySize.x <= 0 || dd->DisplaySize.y <= 0) return;
+  ImVec2 buf{static_cast<float>(d.BufferDesc.Width), static_cast<float>(d.BufferDesc.Height)};
+  if (std::fabs(buf.x - dd->DisplaySize.x) < 0.5f && std::fabs(buf.y - dd->DisplaySize.y) < 0.5f) return;
+  ImVec2 k{buf.x / dd->DisplaySize.x, buf.y / dd->DisplaySize.y};
+  for (ImDrawList* list : dd->CmdLists)
+    for (ImDrawVert& v : list->VtxBuffer) {
+      v.pos.x = (v.pos.x - dd->DisplayPos.x) * k.x + dd->DisplayPos.x;
+      v.pos.y = (v.pos.y - dd->DisplayPos.y) * k.y + dd->DisplayPos.y;
+    }
+  dd->ScaleClipRects(k);
+  dd->DisplaySize = buf;
+}
+
 static void OnPresent(IDXGISwapChain* sc) {
   if (g_unloadRequested) {
     if (!g_rendererGone) {
@@ -364,6 +384,7 @@ static void OnPresent(IDXGISwapChain* sc) {
   if (g_api == Api::D3D11) g_ctx->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, oldRtv, &oldDsv);
 
   DrawImGuiFrame();
+  FitDrawDataToBuffer(sc);
 
   if (g_api == Api::D3D11) {
     g_ctx->OMSetRenderTargets(1, &g_rtv11, nullptr);
